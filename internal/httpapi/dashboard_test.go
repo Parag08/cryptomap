@@ -348,6 +348,20 @@ func TestDashboardFindings(t *testing.T) {
 			t.Errorf("%s: %d rows, want %d", query, n, want)
 		}
 	}
+	// htmx keeps no snapshots of pages (they would outlive the session), so
+	// Back asks again and gets the whole page, with the filters of its URL.
+	if cfg, _ := doc.Find("meta[name='htmx-config']").Attr("content"); !strings.Contains(cfg, `"historyCacheSize":0`) || !strings.Contains(cfg, `"refreshOnHistoryMiss":true`) {
+		t.Errorf("htmx config keeps history snapshots: %s", cfg)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/findings?status=open&severity=high", nil)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-History-Restore-Request", "true")
+	req.AddCookie(requestCookie(a.session.Name, a.session.Value))
+	restored := a.parse(a.do(req), "history restore", 200)
+	if got, _ := restored.Find("#f-severity option[selected]").Attr("value"); got != "high" || restored.Find("nav.sidebar").Length() != 1 {
+		t.Errorf("history restore: severity filter %q, or not the whole page", got)
+	}
+
 	// A filter the server refuses is explained, in the page and the partial.
 	for _, query := range []string{"severity=urgent", "source=nope", "sort=colour", "cursor=nope"} {
 		for _, doc := range []*goquery.Document{a.page("/findings?"+query, 400), a.partial("/findings?"+query, 400)} {

@@ -301,9 +301,12 @@ func (d *Dashboard) options(ctx context.Context, orgID uuid.UUID) (sources, owne
 	return sources, owners, nil
 }
 
-// isPartial reports whether htmx asked for the table alone.
+// isPartial reports whether htmx asked for the table alone. A history
+// restore wants the whole page: htmx keeps no snapshots (they would outlive
+// the session), so Back asks the server again.
 func isPartial(r *http.Request) bool {
-	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") == ""
+	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") == "" &&
+		r.Header.Get("HX-History-Restore-Request") == ""
 }
 
 func (d *Dashboard) findings(w http.ResponseWriter, r *http.Request) {
