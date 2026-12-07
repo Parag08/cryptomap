@@ -170,7 +170,7 @@ type CryptoUse struct {       // one use of one algorithm by one asset
     ID          uuid.UUID
     AssetID     uuid.UUID
     Algorithm   string         // canonical id from algorithms.yaml, e.g. "ecdhe-x25519", "rsa-2048", "x25519mlkem768"
-    Purpose     Purpose        // KeyExchange, Signature, Encryption, Hash, KeyWrap, Unknown
+    Purpose     Purpose        // KeyExchange, Signature, Encryption, Hash, KeyWrap, MAC, Unknown
     Status      QuantumStatus  // Vulnerable, Weakened, Safe, Hybrid, Unknown
     Context     string         // "negotiated", "supported", "configured", "code-call", "cert-key", "cert-sig"
     Confidence  float64        // 0..1, see RISK_MODEL.md

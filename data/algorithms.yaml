@@ -1,0 +1,448 @@
+# Algorithm registry. docs/CLASSIFICATION.md defines the format and the statuses.
+#
+# - Matching is case-insensitive. An entry's id always resolves to itself.
+# - TLS codepoints are listed once in hex ("0x11ec"); the decimal form (4588)
+#   resolves too.
+# - prefixes match any spelling that starts with them, after exact aliases.
+# - alias_params are aliases that also carry the parameter (key size or curve).
+# - Bump version whenever a status changes, so stored results can be recomputed.
+version: 1
+
+# Curve names collectors may report, mapped to one spelling.
+curves:
+  P-256: [secp256r1, prime256v1, nistp256, P256]
+  P-384: [secp384r1, nistp384, P384]
+  P-521: [secp521r1, nistp521, P521]
+  secp256k1: [P256K1, P-256K]
+
+algorithms:
+  # --- Key exchange: hybrid and post-quantum ---
+  - id: x25519mlkem768
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    aliases: [X25519MLKEM768, "0x11ec"]
+    standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: secp256r1mlkem768
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    aliases: ["0x11eb"]
+    standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: secp384r1mlkem1024
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    aliases: ["0x11ed"]
+    standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: x25519kyber768draft00
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    deprecated: true
+    aliases: ["0x6399"]
+    standards: [draft-tls-westerbaan-xyber768d00]
+    recommendation: "Pre-standard Kyber draft. Upgrade to X25519MLKEM768."
+  - id: mlkem768x25519-sha256
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: sntrup761x25519-sha512
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    aliases: ["sntrup761x25519-sha512@openssh.com"]
+    recommendation: "Quantum-safe. Prefer mlkem768x25519-sha256 where OpenSSH 9.9+ is available."
+  - id: mlkem512
+    family: ml-kem
+    purpose: key-exchange
+    status: safe
+    aliases: [ML-KEM-512, ML_KEM_512, "0x0200"]
+    standards: [FIPS-203]
+  - id: mlkem768
+    family: ml-kem
+    purpose: key-exchange
+    status: safe
+    aliases: [ML-KEM-768, ML_KEM_768, "0x0201"]
+    standards: [FIPS-203]
+  - id: mlkem1024
+    family: ml-kem
+    purpose: key-exchange
+    status: safe
+    aliases: [ML-KEM-1024, ML_KEM_1024, "0x0202"]
+    standards: [FIPS-203]
+
+  # --- Key exchange: classical ---
+  - id: ecdhe-x25519
+    family: ecdh
+    purpose: key-exchange
+    status: vulnerable
+    aliases: [X25519, curve25519-sha256, "curve25519-sha256@libssh.org", "0x001d"]
+    recommendation: "Enable hybrid X25519MLKEM768 alongside X25519."
+  - id: ecdhe-x448
+    family: ecdh
+    purpose: key-exchange
+    status: vulnerable
+    aliases: [X448, curve448-sha512, "0x001e"]
+    recommendation: "Enable hybrid X25519MLKEM768."
+  - id: ecdhe-p256
+    family: ecdh
+    purpose: key-exchange
+    status: vulnerable
+    aliases: [P-256, secp256r1, prime256v1, ecdh-sha2-nistp256, "0x0017"]
+    recommendation: "Enable hybrid X25519MLKEM768 or SecP256r1MLKEM768."
+  - id: ecdhe-p384
+    family: ecdh
+    purpose: key-exchange
+    status: vulnerable
+    aliases: [P-384, secp384r1, ecdh-sha2-nistp384, "0x0018"]
+    recommendation: "Enable hybrid SecP384r1MLKEM1024."
+  - id: ecdhe-p521
+    family: ecdh
+    purpose: key-exchange
+    status: vulnerable
+    aliases: [P-521, secp521r1, ecdh-sha2-nistp521, "0x0019"]
+    recommendation: "Enable a hybrid ML-KEM group."
+  - id: dh
+    family: dh
+    purpose: key-exchange
+    status: vulnerable
+    aliases:
+      - DHE
+      - ffdhe2048
+      - ffdhe3072
+      - ffdhe4096
+      - ffdhe6144
+      - ffdhe8192
+      - "0x0100"
+      - "0x0101"
+      - "0x0102"
+      - "0x0103"
+      - "0x0104"
+      - diffie-hellman-group1-sha1
+      - diffie-hellman-group14-sha1
+      - diffie-hellman-group14-sha256
+      - diffie-hellman-group16-sha512
+      - diffie-hellman-group18-sha512
+      - diffie-hellman-group-exchange-sha1
+      - diffie-hellman-group-exchange-sha256
+    recommendation: "Replace finite-field Diffie-Hellman with a hybrid ML-KEM key exchange."
+  - id: rsa-kex
+    family: rsa
+    purpose: key-exchange
+    status: vulnerable
+    prefixes: [TLS_RSA_WITH_]
+    recommendation: "Disable static RSA key transport; it has no forward secrecy. Use TLS 1.3 with a hybrid group."
+
+  # --- Signatures and public keys ---
+  - id: rsa
+    family: rsa
+    purpose: [signature, encryption, key-wrap]
+    status: vulnerable
+    parameterized: bits
+    aliases:
+      - rsaEncryption
+      - sha1WithRSAEncryption
+      - sha256WithRSAEncryption
+      - sha384WithRSAEncryption
+      - sha512WithRSAEncryption
+      - RSASSA-PSS
+      - SHA1-RSA
+      - SHA256-RSA
+      - SHA384-RSA
+      - SHA512-RSA
+      - SHA256-RSAPSS
+      - SHA384-RSAPSS
+      - SHA512-RSAPSS
+      - ssh-rsa
+      - rsa-sha2-256
+      - rsa-sha2-512
+      - RS256
+      - RS384
+      - RS512
+      - PS256
+      - PS384
+      - PS512
+    prefixes: [RSA_SIGN_, RSA_DECRYPT_]
+    alias_params:
+      RSA_1024: 1024
+      RSA_2048: 2048
+      RSA_3072: 3072
+      RSA_4096: 4096
+      rsa-1024: 1024
+      rsa-2048: 2048
+      rsa-3072: 3072
+      rsa-4096: 4096
+    recommendation: "Plan migration to ML-DSA (signatures) or ML-KEM (key transport). RSA-3072+ is acceptable classically until migration."
+  - id: ecdsa
+    family: ecdsa
+    purpose: signature
+    status: vulnerable
+    parameterized: curve
+    aliases:
+      - id-ecPublicKey
+      - ecdsa-with-SHA256
+      - ecdsa-with-SHA384
+      - ecdsa-with-SHA512
+      - ECDSA-SHA1
+      - ECDSA-SHA256
+      - ECDSA-SHA384
+      - ECDSA-SHA512
+    alias_params:
+      ecdsa-sha2-nistp256: P-256
+      ecdsa-sha2-nistp384: P-384
+      ecdsa-sha2-nistp521: P-521
+      ES256: P-256
+      ES384: P-384
+      ES512: P-521
+      EC_prime256v1: P-256
+      EC_secp384r1: P-384
+      EC_secp521r1: P-521
+      ECC_NIST_P256: P-256
+      ECC_NIST_P384: P-384
+      ECC_NIST_P521: P-521
+      ECC_SECG_P256K1: secp256k1
+    recommendation: "Plan migration to ML-DSA. Public WebPKI certificates cannot use it yet."
+  - id: ed25519
+    family: eddsa
+    purpose: signature
+    status: vulnerable
+    aliases: [ssh-ed25519, EdDSA, PureEd25519]
+    recommendation: "Plan migration to ML-DSA."
+  - id: ed448
+    family: eddsa
+    purpose: signature
+    status: vulnerable
+    aliases: [ssh-ed448]
+    recommendation: "Plan migration to ML-DSA."
+  - id: dsa
+    family: dsa
+    purpose: signature
+    status: vulnerable
+    hygiene: broken
+    aliases: [ssh-dss, DSA-SHA1, DSA-SHA256]
+    recommendation: "DSA is obsolete. Replace now; plan migration to ML-DSA."
+  - id: ml-dsa-44
+    family: ml-dsa
+    purpose: signature
+    status: safe
+    aliases: [ML_DSA_44, id-ml-dsa-44, MLDSA44]
+    standards: [FIPS-204]
+  - id: ml-dsa-65
+    family: ml-dsa
+    purpose: signature
+    status: safe
+    aliases: [ML_DSA_65, id-ml-dsa-65, MLDSA65]
+    standards: [FIPS-204]
+  - id: ml-dsa-87
+    family: ml-dsa
+    purpose: signature
+    status: safe
+    aliases: [ML_DSA_87, id-ml-dsa-87, MLDSA87]
+    standards: [FIPS-204]
+  - id: slh-dsa
+    family: slh-dsa
+    purpose: signature
+    status: safe
+    aliases: [SPHINCS+]
+    prefixes: [SLH-DSA-, SLH_DSA_, id-slh-dsa-, SPHINCS+-]
+    standards: [FIPS-205]
+  - id: fn-dsa
+    family: fn-dsa
+    purpose: signature
+    status: safe
+    parameterized: bits
+    aliases: [Falcon]
+    alias_params:
+      FN-DSA-512: 512
+      FN-DSA-1024: 1024
+      Falcon-512: 512
+      Falcon-1024: 1024
+    standards: [FIPS-206-draft]
+  - id: lms
+    family: hash-based-signature
+    purpose: signature
+    status: safe
+    aliases: [HSS, HSS/LMS]
+    standards: [SP-800-208]
+  - id: xmss
+    family: hash-based-signature
+    purpose: signature
+    status: safe
+    aliases: [XMSS^MT]
+    standards: [SP-800-208]
+  - id: composite-mldsa
+    family: composite-signature
+    purpose: signature
+    status: hybrid
+    prefixes: [id-MLDSA44-, id-MLDSA65-, id-MLDSA87-, MLDSA44-, MLDSA65-, MLDSA87-]
+    standards: [draft-ietf-lamps-pq-composite-sigs]
+
+  # --- Symmetric encryption ---
+  - id: aes-128-gcm
+    family: aes
+    purpose: encryption
+    status: weakened
+    aliases: [AES128-GCM, AES_128_GCM, "aes128-gcm@openssh.com"]
+    recommendation: "Move to AES-256 when convenient."
+  - id: aes-128-cbc
+    family: aes
+    purpose: encryption
+    status: weakened
+    aliases: [AES128-CBC, AES_128_CBC]
+    recommendation: "Move to AES-256-GCM when convenient."
+  - id: aes-128-ccm
+    family: aes
+    purpose: encryption
+    status: weakened
+    aliases: [AES128-CCM, AES_128_CCM]
+    recommendation: "Move to AES-256 when convenient."
+  - id: aes-128-ctr
+    family: aes
+    purpose: encryption
+    status: weakened
+    aliases: [aes128-ctr]
+    recommendation: "Move to AES-256 when convenient."
+  - id: aes-192-gcm
+    family: aes
+    purpose: encryption
+    status: safe
+    aliases: [AES_192_GCM]
+  - id: aes-192-cbc
+    family: aes
+    purpose: encryption
+    status: safe
+    aliases: [aes192-cbc]
+  - id: aes-192-ctr
+    family: aes
+    purpose: encryption
+    status: safe
+    aliases: [aes192-ctr]
+  - id: aes-256-gcm
+    family: aes
+    purpose: [encryption, key-wrap]
+    status: safe
+    aliases: [AES256-GCM, AES_256_GCM, "aes256-gcm@openssh.com", SYMMETRIC_DEFAULT]
+  - id: aes-256-cbc
+    family: aes
+    purpose: encryption
+    status: safe
+    aliases: [AES256-CBC, AES_256_CBC]
+  - id: aes-256-ccm
+    family: aes
+    purpose: encryption
+    status: safe
+    aliases: [AES256-CCM, AES_256_CCM]
+  - id: aes-256-ctr
+    family: aes
+    purpose: encryption
+    status: safe
+    aliases: [aes256-ctr]
+  - id: chacha20-poly1305
+    family: chacha20
+    purpose: encryption
+    status: safe
+    aliases: [CHACHA20_POLY1305, "chacha20-poly1305@openssh.com"]
+  - id: 3des
+    family: des
+    purpose: encryption
+    status: weakened
+    hygiene: broken
+    aliases: [3DES_EDE_CBC, 3des-cbc, DES-EDE3-CBC, TripleDES]
+    recommendation: "3DES is broken classically. Replace with AES-256-GCM now."
+  - id: des
+    family: des
+    purpose: encryption
+    status: weakened
+    hygiene: broken
+    aliases: [DES-CBC, DES_CBC]
+    recommendation: "DES is broken classically. Replace with AES-256-GCM now."
+  - id: rc4
+    family: rc4
+    purpose: encryption
+    status: weakened
+    hygiene: broken
+    aliases: [RC4_128, arcfour, arcfour128, arcfour256]
+    recommendation: "RC4 is broken classically. Replace with AES-256-GCM now."
+
+  # --- Hashes ---
+  - id: md5
+    family: md5
+    purpose: hash
+    status: weakened
+    hygiene: broken
+    recommendation: "MD5 is broken classically. Replace with SHA-256 or stronger now."
+  - id: sha1
+    family: sha1
+    purpose: hash
+    status: weakened
+    hygiene: broken
+    aliases: [SHA-1]
+    recommendation: "SHA-1 is broken classically. Replace with SHA-256 or stronger now."
+  - id: sha224
+    family: sha2
+    purpose: hash
+    status: weakened
+    aliases: [SHA-224]
+    recommendation: "Move to SHA-256 or stronger when convenient."
+  - id: sha256
+    family: sha2
+    purpose: hash
+    status: safe
+    aliases: [SHA-256]
+  - id: sha384
+    family: sha2
+    purpose: hash
+    status: safe
+    aliases: [SHA-384]
+  - id: sha512
+    family: sha2
+    purpose: hash
+    status: safe
+    aliases: [SHA-512]
+  - id: sha3-256
+    family: sha3
+    purpose: hash
+    status: safe
+  - id: sha3-384
+    family: sha3
+    purpose: hash
+    status: safe
+  - id: sha3-512
+    family: sha3
+    purpose: hash
+    status: safe
+
+  # --- MACs ---
+  - id: hmac-sha1
+    family: hmac
+    purpose: mac
+    status: safe
+    hygiene: low
+    aliases: ["hmac-sha1-etm@openssh.com"]
+    recommendation: "Prefer HMAC-SHA-256 or an AEAD cipher."
+  - id: hmac-sha224
+    family: hmac
+    purpose: mac
+    status: safe
+    aliases: [HMAC_224]
+  - id: hmac-sha256
+    family: hmac
+    purpose: mac
+    status: safe
+    aliases: [HMAC_256, hmac-sha2-256, "hmac-sha2-256-etm@openssh.com", HS256]
+  - id: hmac-sha384
+    family: hmac
+    purpose: mac
+    status: safe
+    aliases: [HMAC_384, HS384]
+  - id: hmac-sha512
+    family: hmac
+    purpose: mac
+    status: safe
+    aliases: [HMAC_512, hmac-sha2-512, "hmac-sha2-512-etm@openssh.com", HS512]

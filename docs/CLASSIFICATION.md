@@ -18,7 +18,7 @@ Status is about quantum resistance only. Classical weakness (SHA-1, RSA-1024, TL
 
 ## Purpose values
 
-`key-exchange`, `signature`, `encryption`, `hash`, `key-wrap`, `mac`, `unknown`.
+`key-exchange`, `signature`, `encryption`, `hash`, `key-wrap`, `mac`, `unknown`. An entry with several purposes (`rsa`) leaves the choice to the context.
 
 Purpose matters for urgency: `key-exchange` and `key-wrap` protecting long-lived data are exposed to harvest-now-decrypt-later **today**; `signature` becomes urgent only when a quantum computer exists, except for long-lived roots.
 
@@ -33,26 +33,37 @@ algorithms:
     status: hybrid
     aliases:                       # every spelling collectors may emit
       - X25519MLKEM768
-      - "0x11ec"                   # TLS NamedGroup codepoint
-      - "4588"
+      - "0x11ec"                   # TLS NamedGroup codepoint; decimal 4588 resolves too
     standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
     recommendation: "Already quantum-safe for key exchange. Keep."
   - id: ecdhe-x25519
     family: ecdh
     purpose: key-exchange
     status: vulnerable
-    aliases: [X25519, x25519, curve25519-sha256, "curve25519-sha256@libssh.org", "0x001d", "29"]
+    aliases: [X25519, curve25519-sha256, "curve25519-sha256@libssh.org", "0x001d"]
     recommendation: "Enable hybrid X25519MLKEM768 alongside X25519."
   - id: rsa
     family: rsa
     purpose: [signature, encryption, key-wrap]   # purpose decided by context
     status: vulnerable
     parameterized: bits            # rsa-2048, rsa-3072, rsa-4096 normalize to this entry
-    aliases: [RSA, rsaEncryption, RSA_2048, RSA_3072, RSA_4096, ssh-rsa, rsa-sha2-256, rsa-sha2-512, RS256, RS384, RS512, PS256]
+    aliases: [rsaEncryption, ssh-rsa, rsa-sha2-256, rsa-sha2-512, RS256, RS384, RS512, PS256]
+    prefixes: [RSA_SIGN_]          # any spelling starting with this
+    alias_params: {RSA_2048: 2048, RSA_3072: 3072, RSA_4096: 4096}   # aliases that carry the key size
     recommendation: "Plan migration to ML-DSA (signatures) or ML-KEM (key transport). RSA-3072+ is acceptable classically until migration."
 ```
 
-The normalizer resolves a collector's raw string through `aliases` (case-insensitive) to a canonical `id`. Anything unresolved becomes `unknown` with the raw string kept, and is logged so the registry can be extended.
+The normalizer resolves a collector's raw string through `aliases` (case-insensitive) to a canonical `id`. Anything unresolved becomes `unknown` with the raw string kept, and is logged once per spelling so the registry can be extended.
+
+Rules the loader (`internal/core/classify`) applies:
+
+- An `id` always resolves to itself, so it need not be repeated under `aliases`.
+- A TLS codepoint is listed once, in hex. `0x11ec`, `0x11EC` and decimal `4588` all resolve to it.
+- `prefixes` match any spelling that starts with them (`TLS_RSA_WITH_`, `SLH-DSA-`). An exact alias wins over a prefix, and the longest prefix wins.
+- `parameterized: bits` or `curve` marks an entry whose key size or curve varies. The value comes from the collector's hint (a certificate's measured key size) or, failing that, from `alias_params`. Curve spellings are mapped to one name by the top-level `curves:` list.
+- `hygiene: low | broken` marks classical weakness and `deprecated: true` marks a pre-standard draft; the finding rules use both.
+- Startup fails, listing every problem, on a duplicate id, a duplicate alias or prefix, or an unknown status, purpose or field.
+- `version` must be raised whenever a status changes; it is stored with every crypto use.
 
 ## Initial registry contents (minimum for Phase 1)
 
@@ -82,23 +93,23 @@ The normalizer resolves a collector's raw string through `aliases` (case-insensi
 | `ed25519` / `ed448` | vulnerable | ssh-ed25519, Ed25519, EdDSA |
 | `dsa` | vulnerable | ssh-dss, DSA |
 | `ml-dsa-44/65/87` | safe | ML-DSA-*, ML_DSA_44/65/87, id-ml-dsa-* |
-| `slh-dsa-*` | safe | SLH-DSA-*, SPHINCS+ |
-| `fn-dsa-512/1024` | safe | FN-DSA, Falcon |
+| `slh-dsa` | safe | SLH-DSA-* (every parameter set, by prefix), SPHINCS+ |
+| `fn-dsa` (+bits) | safe | FN-DSA, Falcon, FN-DSA-512/1024, Falcon-512/1024 |
 | `lms`, `xmss` | safe | LMS, HSS, XMSS |
-| `composite-mldsa-*` | hybrid | composite ML-DSA + ECDSA/RSA OIDs |
+| `composite-mldsa` | hybrid | composite ML-DSA + ECDSA/RSA names (`id-MLDSA44-*`, `id-MLDSA65-*`, `id-MLDSA87-*`) |
 
 ### Symmetric, hash, MAC
 
 | Canonical id | Status |
 |---|---|
-| `aes-128-*` (gcm, cbc, ccm) | weakened |
+| `aes-128-*` (gcm, cbc, ccm, ctr) | weakened |
 | `aes-192-*`, `aes-256-*` | safe |
 | `chacha20-poly1305` | safe |
 | `3des`, `des`, `rc4` | weakened (and hygiene: broken classically) |
-| `md5`, `sha1` | safe from Shor but hygiene: broken classically |
+| `md5`, `sha1` | weakened (and hygiene: broken classically) |
 | `sha224` | weakened |
 | `sha256`, `sha384`, `sha512`, `sha3-*` | safe |
-| `hmac-sha1` | safe-ish; hygiene: low |
+| `hmac-sha1` | safe; hygiene: low |
 | `hmac-sha256+` | safe |
 
 ### AWS-specific values

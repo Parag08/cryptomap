@@ -63,6 +63,7 @@ const (
 	PurposeEncryption  Purpose = "encryption"
 	PurposeHash        Purpose = "hash"
 	PurposeKeyWrap     Purpose = "key-wrap"
+	PurposeMAC         Purpose = "mac"
 	PurposeUnknown     Purpose = "unknown"
 )
 
