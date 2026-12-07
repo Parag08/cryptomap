@@ -283,7 +283,15 @@ func (s *Store) AddReadinessSnapshot(_ context.Context, orgID uuid.UUID, snap mo
 		return model.ReadinessSnapshot{}, err
 	}
 	snap.ID, snap.OrgID, snap.Counts = uuid.New(), orgID, slices.Clone(snap.Counts)
-	o.snapshots = append(o.snapshots, snap)
+	i := slices.IndexFunc(o.snapshots, func(x model.ReadinessSnapshot) bool {
+		return x.ScanRunID == snap.ScanRunID && x.Scope == snap.Scope && x.ScopeRef == snap.ScopeRef
+	})
+	if i >= 0 {
+		snap.ID = o.snapshots[i].ID
+		o.snapshots[i] = snap
+	} else {
+		o.snapshots = append(o.snapshots, snap)
+	}
 	snap.Counts = slices.Clone(snap.Counts)
 	return snap, nil
 }

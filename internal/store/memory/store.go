@@ -339,6 +339,13 @@ func (s *Store) UpsertFinding(_ context.Context, orgID uuid.UUID, f model.Findin
 	f.CryptoUseIDs = dedupe(f.CryptoUseIDs)
 	if id, ok := o.findingByKey[key]; ok {
 		old := o.findings[id]
+		if old.ResolvedAt != nil && seenAt.Before(*old.ResolvedAt) {
+			// Reported before it was resolved: it only proves it existed earlier.
+			if seenAt.Before(old.FirstSeen) {
+				old.FirstSeen = seenAt
+			}
+			return copyFinding(old), nil
+		}
 		f.ID, f.FirstSeen, f.LastSeen = old.ID, old.FirstSeen, old.LastSeen
 		seen(&f.FirstSeen, &f.LastSeen, seenAt)
 		switch old.Status {

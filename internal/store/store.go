@@ -72,6 +72,8 @@ type Store interface {
 	// UpsertFinding is keyed by (f.AssetID, f.RuleID). f.Status is ignored: a
 	// new finding is open, a resolved one seen again is reopened, and an
 	// accepted one stays accepted. Opening and reopening write a finding event.
+	// A report with seenAt before the finding was resolved (an older run
+	// reporting late) changes nothing but FirstSeen.
 	UpsertFinding(ctx context.Context, orgID uuid.UUID, f model.Finding, seenAt time.Time) (model.Finding, error)
 	// AcceptFinding accepts the risk of an open finding until a.ExpiresAt. A
 	// finding that is not open is ErrConflict.
@@ -79,7 +81,8 @@ type Store interface {
 	// ExpireAcceptances reopens, in every organization, the accepted findings
 	// whose acceptance ended at or before now, and returns how many.
 	ExpireAcceptances(ctx context.Context, now time.Time) (int, error)
-	// AddReadinessSnapshot records the score of one scope after a run.
+	// AddReadinessSnapshot records the score of one scope after a run. There
+	// is one per (run, scope, scope ref): storing it again replaces it.
 	AddReadinessSnapshot(ctx context.Context, orgID uuid.UUID, s model.ReadinessSnapshot) (model.ReadinessSnapshot, error)
 	// PruneObservations drops, in every organization, the calendar months (UTC)
 	// of observations that ended at or before the given time, and returns how

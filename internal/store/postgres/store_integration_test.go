@@ -112,6 +112,14 @@ func TestStoreOnPostgres(t *testing.T) {
 		if events, err := st.FindingEvents(ctx, org, finding.ID); err != nil || len(events) != 1 {
 			t.Fatalf("history after a rejected acceptance: %+v, %v", events, err)
 		}
+		outsider, err := postgres.NewAuthStore(pool).CreateUser(ctx, newOrg(t, pool), "eve@example.com", "x", "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		accept.Actor = &outsider.ID
+		if _, err := st.AcceptFinding(ctx, org, finding.ID, accept); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("another organization's user: got %v, want ErrNotFound", err)
+		}
 		user, err := postgres.NewAuthStore(pool).CreateUser(ctx, org, "ada@example.com", "x", "admin")
 		if err != nil {
 			t.Fatal(err)

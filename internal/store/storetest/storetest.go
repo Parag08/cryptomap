@@ -996,6 +996,22 @@ func testResolution(t *testing.T, f fixture) {
 	if got := f.finding(t, seen.ID); got.Status != model.FindingOpen {
 		t.Errorf("an older run resolved a finding reported by a newer one: %s", got.Status)
 	}
+
+	// Nor does its late report undo a resolution made by a newer run.
+	slow := f.runAt(t, f.org, source, at(10))
+	quick := f.runAt(t, f.org, source, at(11))
+	f.finish(t, quick, model.ScanSucceeded, at(11))
+	stale := report(slow, "hygiene.cert.expiring", at(10))
+	f.finish(t, slow, model.ScanSucceeded, at(12))
+	if got := f.finding(t, seen.ID); stale.Status != model.FindingResolved || got.Status != model.FindingResolved ||
+		got.LastScanRunID != late || got.ResolvedAt == nil || !got.ResolvedAt.Equal(at(11)) {
+		t.Errorf("a report older than the resolution: returned %+v, stored %+v", stale, got)
+	}
+	wantKinds(t, f, seen.ID, model.EventOpened, model.EventResolved)
+	_, err := f.UpsertFinding(f.ctx, f.org, model.Finding{
+		AssetID: seen.AssetID, RuleID: seen.RuleID, Severity: seen.Severity, Wave: seen.Wave, LastScanRunID: uuid.New(),
+	}, at(10))
+	wantErr(t, "stale report by an unknown run", err, store.ErrNotFound)
 }
 
 func testResolutionScope(t *testing.T, f fixture) {
@@ -1141,6 +1157,12 @@ func testSnapshots(t *testing.T, f fixture) {
 	need(f.AddReadinessSnapshot(f.ctx, f.org, snap(run2, model.ScopeOrg, "", 65, t2)))(t)
 	if first.ID == uuid.Nil || first.OrgID != f.org {
 		t.Errorf("new snapshot: %+v", first)
+	}
+
+	// A retried job stores the same point again: it replaces, not adds.
+	again := need(f.AddReadinessSnapshot(f.ctx, f.org, snap(run2, model.ScopeOrg, "", 65, t2)))(t)
+	if retried := need(f.AddReadinessSnapshot(f.ctx, f.org, snap(run2, model.ScopeOrg, "", 65, t2)))(t); retried.ID != again.ID {
+		t.Errorf("snapshot stored twice got ids %s and %s", again.ID, retried.ID)
 	}
 
 	trend := need(f.ReadinessSnapshots(f.ctx, f.org, model.ScopeOrg, ""))(t)

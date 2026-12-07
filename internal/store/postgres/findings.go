@@ -71,6 +71,9 @@ func (s *Store) UpsertFinding(ctx context.Context, orgID uuid.UUID, f model.Find
 			if err != nil {
 				return wrap(err, op, missing)
 			}
+			if old.ResolvedAt != nil && seenAt.Before(*old.ResolvedAt) {
+				return s.staleReport(ctx, q, op, orgID, old, f.LastScanRunID, seenAt, &out)
+			}
 			event = ""
 			if old.Status == string(model.FindingResolved) {
 				event = model.EventReopened
@@ -84,10 +87,10 @@ func (s *Store) UpsertFinding(ctx context.Context, orgID uuid.UUID, f model.Find
 		if err != nil {
 			return wrap(err, op, missing)
 		}
-		if err := q.ClearFindingCryptoUses(ctx, row.ID); err != nil {
+		if err := q.ClearFindingCryptoUses(ctx, sqlcgen.ClearFindingCryptoUsesParams{OrgID: orgID, FindingID: row.ID}); err != nil {
 			return wrap(err, op, "")
 		}
-		if err := q.SetFindingCryptoUses(ctx, sqlcgen.SetFindingCryptoUsesParams{FindingID: row.ID, CryptoUseIds: uses}); err != nil {
+		if err := q.SetFindingCryptoUses(ctx, sqlcgen.SetFindingCryptoUsesParams{OrgID: orgID, FindingID: row.ID, CryptoUseIds: uses}); err != nil {
 			return wrap(err, op, "")
 		}
 		if event != "" {
@@ -102,6 +105,26 @@ func (s *Store) UpsertFinding(ctx context.Context, orgID uuid.UUID, f model.Find
 		return err
 	})
 	return out, err
+}
+
+// staleReport handles a report made before the finding was resolved: the
+// finding stays resolved and keeps its run and links.
+func (s *Store) staleReport(ctx context.Context, q *sqlcgen.Queries, op string, orgID uuid.UUID, old sqlcgen.Finding, run uuid.UUID, seenAt time.Time, out *model.Finding) error {
+	if run != uuid.Nil {
+		if _, err := q.GetScanRun(ctx, sqlcgen.GetScanRunParams{OrgID: orgID, ID: run}); err != nil {
+			return wrap(err, op, "scan run "+run.String())
+		}
+	}
+	row, err := q.WidenFindingFirstSeen(ctx, sqlcgen.WidenFindingFirstSeenParams{OrgID: orgID, ID: old.ID, SeenAt: seenAt})
+	if err != nil {
+		return wrap(err, op, "")
+	}
+	uses, err := q.FindingCryptoUseIDs(ctx, sqlcgen.FindingCryptoUseIDsParams{OrgID: orgID, FindingID: old.ID})
+	if err != nil {
+		return wrap(err, op, "")
+	}
+	*out, err = toFinding(row, uses)
+	return err
 }
 
 // Findings implements store.Store.
@@ -136,6 +159,14 @@ func (s *Store) AcceptFinding(ctx context.Context, orgID, findingID uuid.UUID, a
 		if old.Status != string(model.FindingOpen) {
 			return fmt.Errorf("%s: finding %s is %s, not open: %w", op, findingID, old.Status, store.ErrConflict)
 		}
+		if a.Actor != nil {
+			// The foreign key alone would accept another organization's user.
+			if ok, err := q.UserInOrg(ctx, sqlcgen.UserInOrgParams{OrgID: orgID, ID: *a.Actor}); err != nil {
+				return wrap(err, op, "")
+			} else if !ok {
+				return fmt.Errorf("%s: user %s: %w", op, *a.Actor, store.ErrNotFound)
+			}
+		}
 		row, err := q.AcceptFinding(ctx, sqlcgen.AcceptFindingParams{OrgID: orgID, ID: findingID, AcceptedUntil: a.ExpiresAt})
 		if err != nil {
 			return wrap(err, op, "finding "+findingID.String())
@@ -147,7 +178,7 @@ func (s *Store) AcceptFinding(ctx context.Context, orgID, findingID uuid.UUID, a
 		if err != nil {
 			return wrap(err, op, "")
 		}
-		uses, err := q.FindingCryptoUseIDs(ctx, findingID)
+		uses, err := q.FindingCryptoUseIDs(ctx, sqlcgen.FindingCryptoUseIDsParams{OrgID: orgID, FindingID: findingID})
 		if err != nil {
 			return wrap(err, op, "")
 		}

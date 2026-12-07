@@ -229,7 +229,8 @@ CREATE TABLE readiness_snapshots (
     readiness_achievable double precision NOT NULL CHECK (readiness_achievable >= 0 AND readiness_achievable <= 100),
     counts               jsonb,
     created_at           timestamptz NOT NULL,
-    seq                  bigint GENERATED ALWAYS AS IDENTITY
+    seq                  bigint GENERATED ALWAYS AS IDENTITY,
+    UNIQUE (scan_run_id, scope, scope_ref)
 );
 CREATE INDEX readiness_snapshots_scope_idx ON readiness_snapshots (org_id, scope, scope_ref, seq);
 

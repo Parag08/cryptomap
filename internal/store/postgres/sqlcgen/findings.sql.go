@@ -83,6 +83,9 @@ SELECT r.org_id, r.id, $1::text, $2::text, $3::float8,
        $4::float8, $5::jsonb, $6::timestamptz
 FROM scan_runs r
 WHERE r.org_id = $7 AND r.id = $8
+ON CONFLICT (scan_run_id, scope, scope_ref) DO UPDATE SET
+    readiness = EXCLUDED.readiness, readiness_achievable = EXCLUDED.readiness_achievable,
+    counts = EXCLUDED.counts, created_at = EXCLUDED.created_at
 RETURNING id, org_id, scan_run_id, scope, scope_ref, readiness, readiness_achievable, counts, created_at, seq
 `
 
@@ -97,6 +100,7 @@ type AddReadinessSnapshotParams struct {
 	ScanRunID           uuid.UUID
 }
 
+// One point per run and scope: storing it again (a retried job) replaces it.
 func (q *Queries) AddReadinessSnapshot(ctx context.Context, arg AddReadinessSnapshotParams) (ReadinessSnapshot, error) {
 	row := q.db.QueryRow(ctx, addReadinessSnapshot,
 		arg.Scope,
@@ -125,11 +129,17 @@ func (q *Queries) AddReadinessSnapshot(ctx context.Context, arg AddReadinessSnap
 }
 
 const clearFindingCryptoUses = `-- name: ClearFindingCryptoUses :exec
-DELETE FROM finding_crypto_uses WHERE finding_id = $1
+DELETE FROM finding_crypto_uses l USING findings f
+WHERE f.id = l.finding_id AND f.org_id = $1 AND l.finding_id = $2
 `
 
-func (q *Queries) ClearFindingCryptoUses(ctx context.Context, findingID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, clearFindingCryptoUses, findingID)
+type ClearFindingCryptoUsesParams struct {
+	OrgID     uuid.UUID
+	FindingID uuid.UUID
+}
+
+func (q *Queries) ClearFindingCryptoUses(ctx context.Context, arg ClearFindingCryptoUsesParams) error {
+	_, err := q.db.Exec(ctx, clearFindingCryptoUses, arg.OrgID, arg.FindingID)
 	return err
 }
 
@@ -161,11 +171,19 @@ func (q *Queries) ExpireAcceptances(ctx context.Context, now time.Time) ([]uuid.
 }
 
 const findingCryptoUseIDs = `-- name: FindingCryptoUseIDs :many
-SELECT crypto_use_id FROM finding_crypto_uses WHERE finding_id = $1 ORDER BY position
+SELECT l.crypto_use_id FROM finding_crypto_uses l
+JOIN findings f ON f.id = l.finding_id
+WHERE f.org_id = $1 AND l.finding_id = $2
+ORDER BY l.position
 `
 
-func (q *Queries) FindingCryptoUseIDs(ctx context.Context, findingID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, findingCryptoUseIDs, findingID)
+type FindingCryptoUseIDsParams struct {
+	OrgID     uuid.UUID
+	FindingID uuid.UUID
+}
+
+func (q *Queries) FindingCryptoUseIDs(ctx context.Context, arg FindingCryptoUseIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, findingCryptoUseIDs, arg.OrgID, arg.FindingID)
 	if err != nil {
 		return nil, err
 	}
@@ -498,18 +516,21 @@ func (q *Queries) ResolveUnseenFindings(ctx context.Context, arg ResolveUnseenFi
 
 const setFindingCryptoUses = `-- name: SetFindingCryptoUses :exec
 INSERT INTO finding_crypto_uses (finding_id, crypto_use_id, position)
-SELECT $1::uuid, u.id, min(u.position)::int
-FROM unnest($2::uuid[]) WITH ORDINALITY AS u (id, position)
-GROUP BY u.id
+SELECT f.id, c.id, min(u.position)::int
+FROM unnest($1::uuid[]) WITH ORDINALITY AS u (id, position)
+JOIN findings f ON f.id = $2::uuid AND f.org_id = $3
+JOIN crypto_uses c ON c.id = u.id AND c.org_id = f.org_id
+GROUP BY f.id, c.id
 `
 
 type SetFindingCryptoUsesParams struct {
-	FindingID    uuid.UUID
 	CryptoUseIds []uuid.UUID
+	FindingID    uuid.UUID
+	OrgID        uuid.UUID
 }
 
 func (q *Queries) SetFindingCryptoUses(ctx context.Context, arg SetFindingCryptoUsesParams) error {
-	_, err := q.db.Exec(ctx, setFindingCryptoUses, arg.FindingID, arg.CryptoUseIds)
+	_, err := q.db.Exec(ctx, setFindingCryptoUses, arg.CryptoUseIds, arg.FindingID, arg.OrgID)
 	return err
 }
 
@@ -555,6 +576,61 @@ func (q *Queries) UpdateFinding(ctx context.Context, arg UpdateFindingParams) (F
 		arg.OrgID,
 		arg.ID,
 	)
+	var i Finding
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.AssetID,
+		&i.RuleID,
+		&i.Severity,
+		&i.RiskScore,
+		&i.RiskFactors,
+		&i.Wave,
+		&i.Title,
+		&i.Recommendation,
+		&i.Status,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.LastScanRunID,
+		&i.ResolvedAt,
+		&i.AcceptedUntil,
+		&i.Seq,
+	)
+	return i, err
+}
+
+const userInOrg = `-- name: UserInOrg :one
+SELECT EXISTS (SELECT 1 FROM users WHERE org_id = $1 AND id = $2)
+`
+
+type UserInOrgParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) UserInOrg(ctx context.Context, arg UserInOrgParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userInOrg, arg.OrgID, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const widenFindingFirstSeen = `-- name: WidenFindingFirstSeen :one
+UPDATE findings SET first_seen = LEAST(first_seen, $1::timestamptz)
+WHERE org_id = $2 AND id = $3
+RETURNING id, org_id, asset_id, rule_id, severity, risk_score, risk_factors, wave, title, recommendation, status, first_seen, last_seen, last_scan_run_id, resolved_at, accepted_until, seq
+`
+
+type WidenFindingFirstSeenParams struct {
+	SeenAt time.Time
+	OrgID  uuid.UUID
+	ID     uuid.UUID
+}
+
+// A report older than the finding's resolution: it only proves the finding
+// existed earlier.
+func (q *Queries) WidenFindingFirstSeen(ctx context.Context, arg WidenFindingFirstSeenParams) (Finding, error) {
+	row := q.db.QueryRow(ctx, widenFindingFirstSeen, arg.SeenAt, arg.OrgID, arg.ID)
 	var i Finding
 	err := row.Scan(
 		&i.ID,

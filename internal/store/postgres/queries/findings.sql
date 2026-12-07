@@ -37,14 +37,24 @@ WHERE f.org_id = sqlc.arg(org_id) AND f.id = sqlc.arg(id)
        OR EXISTS (SELECT 1 FROM scan_runs r WHERE r.id = sqlc.narg(last_scan_run_id)::uuid AND r.org_id = f.org_id))
 RETURNING *;
 
+-- name: WidenFindingFirstSeen :one
+-- A report older than the finding's resolution: it only proves the finding
+-- existed earlier.
+UPDATE findings SET first_seen = LEAST(first_seen, sqlc.arg(seen_at)::timestamptz)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
+RETURNING *;
+
 -- name: ClearFindingCryptoUses :exec
-DELETE FROM finding_crypto_uses WHERE finding_id = $1;
+DELETE FROM finding_crypto_uses l USING findings f
+WHERE f.id = l.finding_id AND f.org_id = sqlc.arg(org_id) AND l.finding_id = sqlc.arg(finding_id);
 
 -- name: SetFindingCryptoUses :exec
 INSERT INTO finding_crypto_uses (finding_id, crypto_use_id, position)
-SELECT sqlc.arg(finding_id)::uuid, u.id, min(u.position)::int
+SELECT f.id, c.id, min(u.position)::int
 FROM unnest(sqlc.arg(crypto_use_ids)::uuid[]) WITH ORDINALITY AS u (id, position)
-GROUP BY u.id;
+JOIN findings f ON f.id = sqlc.arg(finding_id)::uuid AND f.org_id = sqlc.arg(org_id)
+JOIN crypto_uses c ON c.id = u.id AND c.org_id = f.org_id
+GROUP BY f.id, c.id;
 
 -- name: ListFindings :many
 SELECT sqlc.embed(f),
@@ -82,6 +92,9 @@ SELECT id, sqlc.narg(actor_user_id)::uuid, sqlc.arg(kind)::text, sqlc.arg(note):
        sqlc.narg(expires_at)::timestamptz, sqlc.arg(created_at)::timestamptz
 FROM unnest(sqlc.arg(finding_ids)::uuid[]) AS id;
 
+-- name: UserInOrg :one
+SELECT EXISTS (SELECT 1 FROM users WHERE org_id = $1 AND id = $2);
+
 -- name: ListFindingEvents :many
 SELECT e.* FROM finding_events e
 JOIN findings f ON f.id = e.finding_id
@@ -89,14 +102,21 @@ WHERE f.org_id = $1 AND e.finding_id = $2
 ORDER BY e.seq;
 
 -- name: FindingCryptoUseIDs :many
-SELECT crypto_use_id FROM finding_crypto_uses WHERE finding_id = $1 ORDER BY position;
+SELECT l.crypto_use_id FROM finding_crypto_uses l
+JOIN findings f ON f.id = l.finding_id
+WHERE f.org_id = $1 AND l.finding_id = $2
+ORDER BY l.position;
 
 -- name: AddReadinessSnapshot :one
+-- One point per run and scope: storing it again (a retried job) replaces it.
 INSERT INTO readiness_snapshots (org_id, scan_run_id, scope, scope_ref, readiness, readiness_achievable, counts, created_at)
 SELECT r.org_id, r.id, sqlc.arg(scope)::text, sqlc.arg(scope_ref)::text, sqlc.arg(readiness)::float8,
        sqlc.arg(readiness_achievable)::float8, sqlc.narg(counts)::jsonb, sqlc.arg(created_at)::timestamptz
 FROM scan_runs r
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = sqlc.arg(scan_run_id)
+ON CONFLICT (scan_run_id, scope, scope_ref) DO UPDATE SET
+    readiness = EXCLUDED.readiness, readiness_achievable = EXCLUDED.readiness_achievable,
+    counts = EXCLUDED.counts, created_at = EXCLUDED.created_at
 RETURNING *;
 
 -- name: ListReadinessSnapshots :many
