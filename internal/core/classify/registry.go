@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"sort"
@@ -140,6 +141,9 @@ func Parse(b []byte, log *slog.Logger) (*Registry, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", File, err)
+	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse %s: the file must hold one YAML document, found another after ---", File)
 	}
 	r := &Registry{
 		version: f.Version, entries: f.Algorithms, log: log,
