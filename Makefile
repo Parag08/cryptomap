@@ -18,11 +18,12 @@ test-integration:
 	go test -race -tags=integration ./...
 
 # The Semgrep rule pack: every rule's annotated cases, then the exact matches
-# of each sample repository. Needs Semgrep ($(SEMGREP), pinned in CI).
+# of each sample repository, from Semgrep itself and through the code collector. Needs Semgrep ($(SEMGREP), pinned in CI).
 SEMGREP ?= semgrep
 test-rules:
 	$(SEMGREP) --test --metrics=off --config rules/semgrep test/semgrep/testdata
 	CRYPTOMAP_SEMGREP_BIN=$(SEMGREP) go test -tags=semgrep -run 'TestSampleRepos' ./rules/
+	CRYPTOMAP_SEMGREP_BIN=$(SEMGREP) go test -tags=semgrep -run 'TestSampleRepos|TestIgnoredPathsAreScanned' ./internal/collector/code/
 
 # Fuzzes the SSH packet parser; FUZZTIME=5m for a longer run.
 FUZZTIME ?= 30s

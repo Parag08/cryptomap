@@ -71,8 +71,11 @@ type Collector interface {
 
 // Deps is what a collector may be built from.
 type Deps struct {
-	Scan       config.Scan
-	AWS        config.AWS
+	Scan config.Scan
+	AWS  config.AWS
+	Code config.Code
+	// RulesDir replaces the embedded Semgrep rules when set.
+	RulesDir   string
 	Algorithms *classify.Registry
 	Logger     *slog.Logger
 }

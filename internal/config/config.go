@@ -136,9 +136,26 @@ type AWS struct {
 
 // Code configures the code scanner.
 type Code struct {
-	GitHubToken        Secret   `env:"CRYPTOMAP_GITHUB_TOKEN" optional:"true"`
-	SemgrepBin         string   `env:"CRYPTOMAP_SEMGREP_BIN"`
+	GitHubToken Secret `env:"CRYPTOMAP_GITHUB_TOKEN" optional:"true"`
+	// GitHubURL is where repositories are cloned from and GitHubAPIURL where
+	// an organization's repositories are listed; both change for GitHub
+	// Enterprise Server.
+	GitHubURL        string   `env:"CRYPTOMAP_GITHUB_URL"`
+	GitHubAPIURL     string   `env:"CRYPTOMAP_GITHUB_API_URL"`
+	GitHubAPITimeout Duration `env:"CRYPTOMAP_GITHUB_API_TIMEOUT" min:"1"`
+	GitBin           string   `env:"CRYPTOMAP_GIT_BIN"`
+	CloneTimeout     Duration `env:"CRYPTOMAP_CODE_CLONE_TIMEOUT" min:"1"`
+	SemgrepBin       string   `env:"CRYPTOMAP_SEMGREP_BIN"`
+	// SemgrepTimeout bounds the Semgrep run over one repository.
+	SemgrepTimeout     Duration `env:"CRYPTOMAP_SEMGREP_TIMEOUT" min:"1"`
 	LowConfidenceGlobs []string `env:"CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS"`
+	// A stored snippet holds at most SnippetMaxLines lines of
+	// SnippetMaxLineBytes bytes each.
+	SnippetMaxLines     int `env:"CRYPTOMAP_CODE_SNIPPET_MAX_LINES" min:"1"`
+	SnippetMaxLineBytes int `env:"CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES" min:"1"`
+	// SecretMinLength is the length from which a run of base64 or hex
+	// characters in a snippet is taken for a secret and redacted.
+	SecretMinLength int `env:"CRYPTOMAP_CODE_SECRET_MIN_LENGTH" min:"8"`
 }
 
 // Risk configures scoring inputs that are not in data/risk.yaml.
