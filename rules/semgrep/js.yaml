@@ -370,9 +370,10 @@ rules:
           - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
           - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
           - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
       - metavariable-regex:
           metavariable: $N
-          regex: "^RSA-OAEP$"
+          regex: "(?i)^RSA-OAEP$"
   - id: cryptomap.js.webcrypto-rsa-sign
     languages: [javascript, typescript]
     severity: WARNING
@@ -386,9 +387,10 @@ rules:
           - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
           - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
           - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
       - metavariable-regex:
           metavariable: $N
-          regex: "^(RSA-PSS|RSASSA-PKCS1-v1_5)$"
+          regex: "(?i)^(RSA-PSS|RSASSA-PKCS1-v1_5)$"
   - id: cryptomap.js.webcrypto-ecdsa
     languages: [javascript, typescript]
     severity: WARNING
@@ -402,9 +404,10 @@ rules:
           - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
           - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
           - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
       - metavariable-regex:
           metavariable: $N
-          regex: "^ECDSA$"
+          regex: "(?i)^ECDSA$"
   - id: cryptomap.js.webcrypto-ecdh
     languages: [javascript, typescript]
     severity: WARNING
@@ -418,9 +421,10 @@ rules:
           - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
           - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
           - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
       - metavariable-regex:
           metavariable: $N
-          regex: "^ECDH$"
+          regex: "(?i)^ECDH$"
   - id: cryptomap.js.webcrypto-ed25519
     languages: [javascript, typescript]
     severity: WARNING
@@ -434,9 +438,10 @@ rules:
           - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
           - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
           - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
       - metavariable-regex:
           metavariable: $N
-          regex: "^Ed25519$"
+          regex: "(?i)^Ed25519$"
   - id: cryptomap.js.webcrypto-x25519
     languages: [javascript, typescript]
     severity: WARNING
@@ -450,6 +455,7 @@ rules:
           - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
           - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
           - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
       - metavariable-regex:
           metavariable: $N
-          regex: "^X25519$"
+          regex: "(?i)^X25519$"
