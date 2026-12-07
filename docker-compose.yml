@@ -1,22 +1,123 @@
-# Local development database. `docker compose up -d --wait postgres`, then `make migrate`.
-# The application service is added by W2-09 (see docs/deploy.md).
+# Cryptomap with Docker Compose: the app, Postgres and a TLS front door.
+#
+# Local:   cp .env.example .env, set CRYPTOMAP_SECRET_KEY, then
+#          docker compose up -d --build --wait     -> https://localhost
+# Server:  the deploy workflow copies this file to the VM and runs
+#          `docker compose up -d --no-build` with CRYPTOMAP_IMAGE pointing at
+#          GHCR. The VM never builds. See docs/deploy.md.
+#
+# Compose reads .env for the ${...} values below; the app gets the same file
+# through env_file. Memory limits are sized for a 1 GB VM.
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
+    # Sized for a 1 GB host shared with the app.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=30
+      - -c
+      - wal_buffers=4MB
     environment:
       POSTGRES_USER: cryptomap
-      POSTGRES_PASSWORD: cryptomap # local development only; matches .env.example
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: cryptomap
     ports:
+      # Loopback only, for `make migrate` and a locally built binary.
       # Set POSTGRES_HOST_PORT if 5432 is taken on your machine.
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    shm_size: 128mb
+    mem_limit: 384m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cryptomap -d cryptomap"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  # Applies database migrations, then exits. The app starts only after it succeeds.
+  migrate:
+    image: ${CRYPTOMAP_IMAGE:?set CRYPTOMAP_IMAGE in .env}
+    build: &build
+      context: .
+      dockerfile: deploy/docker/Dockerfile
+    command: ["migrate", "up"]
+    env_file: .env
+    environment: &app-env
+      # Inside the Compose network the database host is `postgres`, whatever
+      # CRYPTOMAP_DATABASE_URL in .env says for tools run on the host.
+      CRYPTOMAP_DATABASE_URL: postgres://cryptomap:${POSTGRES_PASSWORD}@postgres:5432/cryptomap?sslmode=disable
+      CRYPTOMAP_HTTP_ADDR: ":8080"
+      # The proxy reaches the app from the Compose network (subnet fixed at the
+      # bottom of this file); only it may set X-Forwarded-For, which the login
+      # rate limit uses to tell clients apart.
+      CRYPTOMAP_HTTP_TRUSTED_PROXIES: 172.28.5.0/24
+      CRYPTOMAP_ENV: production # the container has no .env file to load
+      GOMEMLIMIT: 256MiB
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 128m
+
+  cryptomap:
+    image: ${CRYPTOMAP_IMAGE:?set CRYPTOMAP_IMAGE in .env}
+    build: *build
+    restart: unless-stopped
+    env_file: .env
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    healthcheck:
+      # /readyz also checks the database and the schema version.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+  # TLS front door. For a real hostname Caddy gets a Let's Encrypt certificate;
+  # for `localhost` or an IP address it issues one from its own local CA.
+  # The app requires HTTPS: its cookies are Secure.
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${CRYPTOMAP_SITE_ADDRESS:-localhost}", "--to", "cryptomap:8080"]
+    ports:
+      - "${CRYPTOMAP_HTTP_PORT:-80}:80"
+      - "${CRYPTOMAP_HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      cryptomap:
+        condition: service_healthy
+    mem_limit: 128m
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.5.0/24
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

@@ -75,6 +75,13 @@ func New(o Options) http.Handler {
 		r.Get(loginPath, a.loginForm)
 		r.Post(loginPath, a.login)
 	})
+	// "/" is the public homepage for a visitor and the Overview for a
+	// signed-in user.
+	for _, p := range web.Pages() {
+		if p.Path == homePath {
+			r.Get(homePath, a.home(o.Static, csrf(a.requireSession(a.page(p)))))
+		}
+	}
 	r.Group(func(r chi.Router) {
 		r.Use(a.requireSession)
 		r.Method(http.MethodGet, "/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
@@ -82,7 +89,9 @@ func New(o Options) http.Handler {
 			r.Use(csrf)
 			r.Post("/logout", a.logout)
 			for _, p := range web.Pages() {
-				r.Get(p.Path, a.page(p))
+				if p.Path != homePath {
+					r.Get(p.Path, a.page(p))
+				}
 			}
 			if o.App != nil {
 				o.App(r)

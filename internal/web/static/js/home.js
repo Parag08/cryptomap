@@ -82,7 +82,7 @@ addEventListener('pointermove',e=>{
       if(o.y+d.y*s<=hCur(x,z)){cx=x;cz=z;over=Math.abs(x)<W/2&&Math.abs(z)<D/2;break;} } }
   over=over&&!e.target.closest('a,pre,h1,h2,p,.card');
   let best=-1,bd=.7; if(over&&page!==4)A.forEach((a,n)=>{const dd=Math.hypot(cx-px(a),cz-pz(a));if(dd<bd){bd=dd;best=n;}});
-  if(best>=0){const a=A[best];tip.innerHTML=`<b>${a.id}</b><i style="background:var(--${a.st})"></i>${NAME[a.st]}, risk ${a.risk}. ${a.found}.`;
+  if(best>=0){const a=A[best];tip.innerHTML=`<b>${a.id}</b><i class="st-${a.st}"></i>${NAME[a.st]}, risk ${a.risk}. ${a.found}.`;
     tip.style.display='block';tip.style.left=Math.min(e.clientX+16,innerWidth-300)+'px';tip.style.top=(e.clientY+16)+'px';}
   else tip.style.display='none';
 },{passive:true});
