@@ -1,0 +1,680 @@
+package web
+
+import (
+	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/service"
+	"strconv"
+	"time"
+)
+
+templ banner(errText, notice string) {
+	if errText != "" {
+		<p class="form-error" role="alert">{ errText }</p>
+	}
+	if notice != "" {
+		<p class="notice" role="status">{ notice }</p>
+	}
+}
+
+templ selectField(id, label string, options []Option, current string) {
+	<label for={ "f-" + id }>
+		<span>{ label }</span>
+		<select id={ "f-" + id } name={ id }>
+			for _, o := range options {
+				<option value={ o.Value } selected?={ o.Value == current }>{ o.Label }</option>
+			}
+		</select>
+	</label>
+}
+
+templ sortHeader(l List, label, field, current string) {
+	<th scope="col" aria-sort={ AriaSort(field, current) }>
+		<a href={ templ.SafeURL(l.SortURL(field, current)) }>{ label }</a>
+	</th>
+}
+
+templ severityPill(s model.Severity) {
+	<span class={ severityClass(s) }><span aria-hidden="true">{ severityShape(s) }</span> { string(s) }</span>
+}
+
+templ statusPill(s model.QuantumStatus) {
+	<span class={ statusClass(s) }><span aria-hidden="true">{ statusShape(s) }</span> { string(s) }</span>
+}
+
+templ scanPill(s model.ScanStatus) {
+	<span class={ scanClass(s) }><span aria-hidden="true">{ scanShape(s) }</span> { string(s) }</span>
+}
+
+templ waveBadge(w model.Wave) {
+	<span class={ "wave wave-" + string(w) }>{ waveLabel(w) }</span>
+}
+
+templ when(t time.Time) {
+	<time datetime={ iso(t) }>{ stamp(t) }</time>
+}
+
+templ pager(l List) {
+	if l.Next != "" {
+		<nav class="pager" aria-label="Pages">
+			<a class="btn" rel="next" href={ templ.SafeURL(l.NextURL()) }>Next page</a>
+		</nav>
+	}
+}
+
+// Sources lists the sources and adds a domain.
+templ Sources(v SourcesView) {
+	@Shell(v.Shell) {
+		<section class="card" aria-labelledby="add-domain">
+			<h2 id="add-domain">Add a domain</h2>
+			<p class="muted">Cryptomap scans a domain only after you prove you own it with a DNS record.</p>
+			@banner(v.Error, "")
+			<form class="row-form" method="post" action="/sources">
+				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+				<label for="domain">
+					<span>Domain</span>
+					<input id="domain" name="domain" type="text" class="mono" placeholder="example.com" autocapitalize="none" spellcheck="false" required value={ v.Domain }/>
+				</label>
+				<label for="name">
+					<span>Name (optional)</span>
+					<input id="name" name="name" type="text" value={ v.Name }/>
+				</label>
+				<button class="btn btn-primary" type="submit">Add domain</button>
+			</form>
+		</section>
+		if len(v.Sources) == 0 {
+			<section class="empty">
+				<p>No sources yet. Add a domain above to start.</p>
+			</section>
+		} else {
+			<div class="table-wrap">
+				<table class="data" id="sources">
+					<caption class="sr-only">Sources</caption>
+					<thead>
+						<tr>
+							<th scope="col">Source</th>
+							<th scope="col">Kind</th>
+							<th scope="col">Ownership</th>
+							<th scope="col">Last scan</th>
+							<th scope="col">Result</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, s := range v.Sources {
+							<tr>
+								<th scope="row">
+									<a href={ templ.SafeURL("/sources/" + s.Source.ID.String()) }>{ s.Source.DisplayName }</a>
+									if s.Source.DisplayName != s.Source.Ref {
+										<span class="mono muted">{ s.Source.Ref }</span>
+									}
+								</th>
+								<td>{ s.Source.Kind }</td>
+								<td>
+									if s.Source.VerifiedAt != nil {
+										<span class="pill st-safe"><span aria-hidden="true">✓</span> verified</span>
+									} else {
+										<span class="pill st-weakened"><span aria-hidden="true">◐</span> not verified</span>
+									}
+								</td>
+								if s.Last != nil {
+									<td>
+										@when(s.Last.CreatedAt)
+									</td>
+									<td>
+										@scanPill(s.Last.Status)
+									</td>
+								} else {
+									<td class="muted">Never</td>
+									<td></td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}
+
+// Source is one source: how to verify it, the scan button and its history.
+templ Source(v SourceView) {
+	@Shell(v.Shell) {
+		<p><a href="/sources">← Sources</a></p>
+		@banner(v.Error, v.Notice)
+		<section class="card" aria-labelledby="ownership">
+			<h2 id="ownership">Ownership</h2>
+			if v.Source.VerifiedAt != nil {
+				<p>
+					<span class="pill st-safe"><span aria-hidden="true">✓</span> verified</span>
+					<span class="muted">
+						on
+						@when(*v.Source.VerifiedAt)
+					</span>
+				</p>
+				<form method="post" action={ templ.SafeURL("/sources/" + v.Source.ID.String() + "/scans") }>
+					<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+					<button class="btn btn-primary" type="submit">Scan now</button>
+				</form>
+			} else {
+				<p><span class="pill st-weakened"><span aria-hidden="true">◐</span> not verified</span></p>
+				if v.Source.VerifyToken == "" {
+					<p>This source has no verification token. Add the domain again.</p>
+				} else {
+					<ol class="steps">
+						<li>Open the DNS settings of <span class="mono">{ v.Source.Ref }</span>.</li>
+						<li>
+							Add a <strong>TXT</strong> record on <span class="mono">{ v.Source.Ref }</span> with this value:
+							<div class="evidence">
+								<div class="evidence-head">
+									<span>TXT record</span>
+									<button class="btn btn-small" type="button" data-copy="txt-record">Copy</button>
+								</div>
+								<pre id="txt-record">{ v.Record }</pre>
+							</div>
+						</li>
+						<li>Wait a few minutes for the record to appear, then verify.</li>
+					</ol>
+					<form method="post" action={ templ.SafeURL("/sources/" + v.Source.ID.String() + "/verify") }>
+						<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+						<button class="btn btn-primary" type="submit">Verify</button>
+					</form>
+					<p class="muted small">Scans stay off until the record is found.</p>
+				}
+			}
+		</section>
+		<section aria-labelledby="history">
+			<h2 id="history">Scan history</h2>
+			if len(v.Runs) == 0 {
+				<div class="empty"><p>No scans yet.</p></div>
+			} else {
+				<div class="table-wrap">
+					<table class="data" id="runs">
+						<thead>
+							<tr>
+								<th scope="col">Queued</th>
+								<th scope="col">Status</th>
+								<th scope="col">Finished</th>
+								<th scope="col">Found</th>
+								<th scope="col">Errors</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range v.Runs {
+								<tr>
+									<td>
+										@when(r.CreatedAt)
+									</td>
+									<td>
+										@scanPill(r.Status)
+									</td>
+									<td>
+										if r.FinishedAt != nil {
+											@when(*r.FinishedAt)
+										}
+									</td>
+									<td>{ runCounts(r) }</td>
+									<td>
+										if r.Error != "" {
+											<span class="mono">{ r.Error }</span>
+										}
+										if errs := runErrors(r); len(errs) > 0 {
+											<details>
+												<summary>{ plural(len(errs), "message", "messages") }</summary>
+												<ul class="plain mono">
+													for _, e := range errs {
+														<li>{ runErrorText(e) }</li>
+													}
+												</ul>
+											</details>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	}
+}
+
+// Findings is the filterable findings table.
+templ Findings(v FindingsView) {
+	@Shell(v.Shell) {
+		<form class="filters" method="get" action="/findings" hx-get="/findings" hx-target="#results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit, input changed delay:300ms from:#f-q">
+			@selectField("status", "Status", FindingStatuses, v.List.Get("status"))
+			@selectField("severity", "Severity", Severities, v.List.Get("severity"))
+			@selectField("wave", "Wave", Waves, v.List.Get("wave"))
+			@selectField("source", "Source", WithAny(v.Sources), v.List.Get("source"))
+			@selectField("owner", "Owner", WithAny(v.Owners), v.List.Get("owner"))
+			@selectField("exposure", "Exposure", Exposures, v.List.Get("exposure"))
+			@selectField("purpose", "Purpose", Purposes, v.List.Get("purpose"))
+			<label for="f-q">
+				<span>Search</span>
+				<input id="f-q" name="q" type="search" value={ v.List.Get("q") }/>
+			</label>
+			if v.Sort != "" {
+				<input type="hidden" name="sort" value={ v.Sort }/>
+			}
+			<button class="btn" type="submit">Apply</button>
+		</form>
+		@FindingsTable(v)
+	}
+}
+
+// FindingsTable is the part of the Findings page that a filter reloads.
+templ FindingsTable(v FindingsView) {
+	<div id="results" aria-live="polite">
+		@banner(v.List.Error, "")
+		if len(v.Items) == 0 && v.List.Error == "" {
+			<section class="empty">
+				<p>No findings match. Change the filters, or scan a source.</p>
+				<a class="btn" href="/sources">Go to sources</a>
+			</section>
+		} else if len(v.Items) > 0 {
+			<div class="table-wrap">
+				<table class="data" id="findings">
+					<thead>
+						<tr>
+							@sortHeader(v.List, "Risk", "risk", v.Sort)
+							@sortHeader(v.List, "Severity", "severity", v.Sort)
+							<th scope="col">Finding</th>
+							<th scope="col">Asset</th>
+							<th scope="col">Wave</th>
+							<th scope="col">Status</th>
+							<th scope="col">Owner</th>
+							@sortHeader(v.List, "Last seen", "last_seen", v.Sort)
+						</tr>
+					</thead>
+					<tbody>
+						for _, f := range v.Items {
+							<tr>
+								<td class="num">{ risk(f.Finding.RiskScore) }</td>
+								<td>
+									@severityPill(f.Finding.Severity)
+								</td>
+								<th scope="row">
+									<a href={ templ.SafeURL("/findings/" + f.Finding.ID.String()) }>{ f.Finding.Title }</a>
+									<span class="mono muted">{ f.Finding.RuleID }</span>
+								</th>
+								<td><a class="mono" href={ templ.SafeURL("/assets/" + f.Asset.ID.String()) }>{ assetTitle(f.Asset) }</a></td>
+								<td>
+									@waveBadge(f.Finding.Wave)
+								</td>
+								<td><span class={ findingStatusClass(f.Finding.Status) }>{ string(f.Finding.Status) }</span></td>
+								<td>{ ownerName(f.Owner) }</td>
+								<td>
+									@when(f.Finding.LastSeen)
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@pager(v.List)
+		}
+	</div>
+}
+
+templ factors(f model.Finding) {
+	<dl class="factors">
+		<div><dt>Risk score</dt><dd>{ risk(f.RiskScore) } / 100</dd></div>
+		<div><dt>Urgency</dt><dd>{ factor(f.RiskFactors.Urgency) }</dd></div>
+		<div><dt>Exposure</dt><dd>{ factor(f.RiskFactors.Exposure) }</dd></div>
+		<div><dt>Doability</dt><dd>{ factor(f.RiskFactors.Doability) }</dd></div>
+		<div><dt>Confidence</dt><dd>{ factor(f.RiskFactors.Confidence) }</dd></div>
+		if f.RiskFactors.HorizonYears > 0 {
+			<div><dt>Secrecy lifetime</dt><dd>{ years(f.RiskFactors.SecrecyYears) }</dd></div>
+			<div><dt>Migration time</dt><dd>{ years(f.RiskFactors.MigrationYears) }</dd></div>
+			<div><dt>Quantum horizon</dt><dd>{ years(f.RiskFactors.HorizonYears) }</dd></div>
+		}
+	</dl>
+}
+
+templ recommendation(f model.Finding) {
+	<div class="rec">
+		<div class="rec-head">
+			@waveBadge(f.Wave)
+			<span class="muted">What to change</span>
+		</div>
+		if f.Recommendation != "" {
+			<p>{ f.Recommendation }</p>
+		} else {
+			<p class="muted">No recommendation for this rule yet.</p>
+		}
+	</div>
+}
+
+// Finding is one finding: why it scored as it did, what to do, its history
+// and the form to accept its risk.
+templ Finding(v FindingView) {
+	@Shell(v.Shell) {
+		<p><a href="/findings">← Findings</a></p>
+		@banner(v.Error, "")
+		<section class="card" aria-labelledby="summary">
+			<h2 id="summary" class="sr-only">Summary</h2>
+			<p class="meta">
+				@severityPill(v.Detail.Finding.Severity)
+				<span class={ findingStatusClass(v.Detail.Finding.Status) }>{ string(v.Detail.Finding.Status) }</span>
+				<span class="mono muted">{ v.Detail.Finding.RuleID }</span>
+			</p>
+			<p>
+				On <a class="mono" href={ templ.SafeURL("/assets/" + v.Detail.Asset.ID.String()) }>{ assetTitle(v.Detail.Asset) }</a>
+				if v.Detail.Owner != nil {
+					<span class="muted">, owned by { v.Detail.Owner.Name }</span>
+				}
+			</p>
+			if v.Detail.Finding.AcceptedUntil != nil {
+				<p>Risk accepted until <time datetime={ iso(*v.Detail.Finding.AcceptedUntil) }>{ day(*v.Detail.Finding.AcceptedUntil) }</time>; the finding reopens then.</p>
+			}
+			@recommendation(v.Detail.Finding)
+		</section>
+		<section class="card" aria-labelledby="why">
+			<h2 id="why">Why this score</h2>
+			@factors(v.Detail.Finding)
+		</section>
+		if v.Detail.Finding.Status == model.FindingOpen {
+			<section class="card" aria-labelledby="accept">
+				<h2 id="accept">Accept the risk</h2>
+				<p class="muted">An accepted finding leaves the open list until the date you set, then reopens.</p>
+				<form class="stack-form" method="post" action={ templ.SafeURL("/findings/" + v.Detail.Finding.ID.String() + "/accept") }>
+					<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+					<label for="note">
+						<span>Reason</span>
+						<textarea id="note" name="note" rows="3" required>{ v.Note }</textarea>
+					</label>
+					<label for="expires">
+						<span>Accept until</span>
+						<input id="expires" name="expires" type="date" required min={ v.MinDate } value={ v.Expires }/>
+					</label>
+					<button class="btn btn-primary" type="submit">Accept risk</button>
+				</form>
+			</section>
+		}
+		<section aria-labelledby="events">
+			<h2 id="events">History</h2>
+			<ol class="timeline" id="history">
+				for _, e := range v.Detail.Events {
+					<li>
+						<strong>{ eventLabel(e.Kind) }</strong>
+						@when(e.CreatedAt)
+						if e.ExpiresAt != nil {
+							<span class="muted">until { day(*e.ExpiresAt) }</span>
+						}
+						if e.Note != "" {
+							<p>{ e.Note }</p>
+						}
+					</li>
+				}
+			</ol>
+		</section>
+	}
+}
+
+// Assets is the filterable asset table.
+templ Assets(v AssetsView) {
+	@Shell(v.Shell) {
+		<form class="filters" method="get" action="/assets" hx-get="/assets" hx-target="#results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit, input changed delay:300ms from:#f-q">
+			@selectField("type", "Type", AssetTypes, v.List.Get("type"))
+			@selectField("source", "Source", WithAny(v.Sources), v.List.Get("source"))
+			@selectField("owner", "Owner", WithAny(v.Owners), v.List.Get("owner"))
+			@selectField("exposure", "Exposure", Exposures, v.List.Get("exposure"))
+			@selectField("purpose", "Purpose", Purposes, v.List.Get("purpose"))
+			<label for="f-q">
+				<span>Search</span>
+				<input id="f-q" name="q" type="search" value={ v.List.Get("q") }/>
+			</label>
+			if v.Sort != "" {
+				<input type="hidden" name="sort" value={ v.Sort }/>
+			}
+			<button class="btn" type="submit">Apply</button>
+		</form>
+		@AssetsTable(v)
+	}
+}
+
+// AssetsTable is the part of the Assets page that a filter reloads.
+templ AssetsTable(v AssetsView) {
+	<div id="results" aria-live="polite">
+		@banner(v.List.Error, "")
+		if len(v.Items) == 0 && v.List.Error == "" {
+			<section class="empty">
+				<p>No assets match. Change the filters, or scan a source.</p>
+				<a class="btn" href="/sources">Go to sources</a>
+			</section>
+		} else if len(v.Items) > 0 {
+			<div class="table-wrap">
+				<table class="data" id="assets">
+					<thead>
+						<tr>
+							@sortHeader(v.List, "Asset", "name", v.Sort)
+							<th scope="col">Type</th>
+							<th scope="col">Exposure</th>
+							<th scope="col">Owner</th>
+							@sortHeader(v.List, "First seen", "first_seen", v.Sort)
+							@sortHeader(v.List, "Last seen", "last_seen", v.Sort)
+						</tr>
+					</thead>
+					<tbody>
+						for _, a := range v.Items {
+							<tr>
+								<th scope="row"><a class="mono" href={ templ.SafeURL("/assets/" + a.Asset.ID.String()) }>{ assetTitle(a.Asset) }</a></th>
+								<td>{ string(a.Asset.Type) }</td>
+								<td>{ string(a.Asset.Exposure) }</td>
+								<td>{ ownerName(a.Owner) }</td>
+								<td>
+									@when(a.Asset.FirstSeen)
+								</td>
+								<td>
+									@when(a.Asset.LastSeen)
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@pager(v.List)
+		}
+	</div>
+}
+
+templ evidence(e model.Evidence, id string) {
+	<div class="evidence">
+		<div class="evidence-head">
+			<span class="mono">{ e.Source }</span>
+			@when(e.ObservedAt)
+			<button class="btn btn-small" type="button" data-copy={ id }>Copy</button>
+		</div>
+		<pre id={ id }>{ excerpt(e.Excerpt) }</pre>
+	</div>
+}
+
+templ useRow(u service.UseDetail) {
+	<tr>
+		<th scope="row" class="mono">{ u.Use.Algorithm }</th>
+		<td>{ string(u.Use.Purpose) }</td>
+		<td>
+			@statusPill(u.Use.Status)
+		</td>
+		<td class="mono">{ u.Use.Context }</td>
+		<td class="num">{ percent(u.Use.Confidence) }</td>
+		<td>
+			@when(u.Use.LastSeen)
+		</td>
+	</tr>
+}
+
+// Asset is one asset: header, crypto uses, evidence, findings and the form
+// that sets its owner and secrecy lifetime.
+templ Asset(v AssetView) {
+	@Shell(v.Shell) {
+		<p><a href="/assets">← Assets</a></p>
+		@banner(v.Error, v.Notice)
+		<section class="card" aria-labelledby="about">
+			<h2 id="about" class="sr-only">About</h2>
+			<dl class="factors" id="asset-header">
+				<div><dt>Type</dt><dd>{ string(v.Detail.Asset.Type) }</dd></div>
+				<div><dt>Exposure</dt><dd>{ string(v.Detail.Asset.Exposure) }</dd></div>
+				<div>
+					<dt>Owner</dt>
+					<dd>
+						if v.Detail.Owner != nil {
+							{ v.Detail.Owner.Name }
+						} else {
+							<span class="muted">Unassigned</span>
+						}
+					</dd>
+				</div>
+				<div>
+					<dt>Secrecy lifetime</dt>
+					<dd>
+						if v.Detail.Asset.SecrecyYears != nil {
+							{ years(*v.Detail.Asset.SecrecyYears) }
+						} else {
+							<span class="muted">Inherited</span>
+						}
+					</dd>
+				</div>
+				<div><dt>Identifier</dt><dd class="mono">{ v.Detail.Asset.Natural }</dd></div>
+				<div>
+					<dt>Reported by</dt>
+					<dd>
+						for _, s := range v.Detail.Sources {
+							if src, ok := v.Sources[s.SourceID]; ok {
+								<a href={ templ.SafeURL("/sources/" + src.ID.String()) }>{ src.DisplayName }</a>
+							}
+						}
+						if len(v.Detail.Sources) == 0 {
+							<span class="muted">A command-line scan</span>
+						}
+					</dd>
+				</div>
+				<div>
+					<dt>Last seen</dt>
+					<dd>
+						@when(v.Detail.Asset.LastSeen)
+					</dd>
+				</div>
+			</dl>
+		</section>
+		<section class="card" aria-labelledby="edit">
+			<h2 id="edit">Owner and secrecy lifetime</h2>
+			<p class="muted">How long this asset's data must stay secret drives the urgency of its findings. A change applies at the next scan. Leave a field empty to clear it.</p>
+			<form class="row-form" method="post" action={ templ.SafeURL("/assets/" + v.Detail.Asset.ID.String()) }>
+				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+				<label for="owner">
+					<span>Owner</span>
+					<input id="owner" name="owner" type="text" value={ ownerName(v.Detail.Owner) }/>
+				</label>
+				<label for="secrecy">
+					<span>Secrecy lifetime (years)</span>
+					<input id="secrecy" name="secrecy_years" type="number" min="0" step="1" inputmode="numeric" value={ secrecyValue(v.Detail.Asset.SecrecyYears) }/>
+				</label>
+				<button class="btn btn-primary" type="submit">Save</button>
+			</form>
+		</section>
+		<section aria-labelledby="uses-h">
+			<h2 id="uses-h">Cryptography in use</h2>
+			if len(v.Detail.Uses) == 0 {
+				<div class="empty"><p>No cryptography recorded for this asset.</p></div>
+			} else {
+				<div class="table-wrap">
+					<table class="data" id="uses">
+						<thead>
+							<tr>
+								<th scope="col">Algorithm</th>
+								<th scope="col">Purpose</th>
+								<th scope="col">Quantum status</th>
+								<th scope="col">Context</th>
+								<th scope="col">Confidence</th>
+								<th scope="col">Last seen</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, u := range v.Detail.Uses {
+								@useRow(u)
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+		<section aria-labelledby="findings-h">
+			<h2 id="findings-h">Findings</h2>
+			if len(v.Detail.Findings) == 0 {
+				<div class="empty"><p>No findings on this asset.</p></div>
+			}
+			<div id="asset-findings">
+				for _, f := range v.Detail.Findings {
+					<article class="card finding">
+						<h3>
+							<a href={ templ.SafeURL("/findings/" + f.ID.String()) }>{ f.Title }</a>
+						</h3>
+						<p class="meta">
+							@severityPill(f.Severity)
+							<span class={ findingStatusClass(f.Status) }>{ string(f.Status) }</span>
+							<span class="mono muted">{ f.RuleID }</span>
+						</p>
+						@recommendation(f)
+						<details>
+							<summary>Why this score ({ risk(f.RiskScore) })</summary>
+							@factors(f)
+						</details>
+					</article>
+				}
+			</div>
+		</section>
+		<section aria-labelledby="evidence-h">
+			<h2 id="evidence-h">Evidence</h2>
+			<div id="evidence">
+				for i, u := range v.Detail.Uses {
+					for j, e := range u.Evidence {
+						<h3 class="mono small">{ u.Use.Algorithm } · { string(u.Use.Purpose) }</h3>
+						@evidence(e, "ev-"+strconv.Itoa(i)+"-"+strconv.Itoa(j))
+					}
+				}
+			</div>
+		</section>
+	}
+}
+
+// Roadmap shows the open findings in three waves, grouped by rule.
+templ Roadmap(v RoadmapView) {
+	@Shell(v.Shell) {
+		if v.Empty() {
+			<section class="empty">
+				<p>Nothing to plan yet. Open findings are grouped here into Now, Next and Blocked.</p>
+				<a class="btn btn-primary" href="/sources">Add a domain to start</a>
+			</section>
+		} else {
+			<div class="waves">
+				for _, c := range v.Columns() {
+					<section class="wave-col" id={ "wave-" + string(c.Wave) } aria-labelledby={ "wave-h-" + string(c.Wave) }>
+						<h2 id={ "wave-h-" + string(c.Wave) }>
+							@waveBadge(c.Wave)
+							<span class="muted">{ plural(c.Total(), "finding", "findings") }</span>
+						</h2>
+						<p class="muted small">{ c.Hint }</p>
+						if len(c.Groups) == 0 {
+							<p class="muted">Nothing here.</p>
+						}
+						<ul class="plain">
+							for _, g := range c.Groups {
+								<li class="card">
+									<a href={ templ.SafeURL("/findings?status=open&wave=" + string(c.Wave) + "&q=" + g.RuleID) }>{ g.Title }</a>
+									<p class="meta">
+										@severityPill(g.Severity)
+										<span class="count">{ plural(g.Count, "asset", "assets") }</span>
+										<span class="muted">top risk { risk(g.MaxRisk) }</span>
+									</p>
+									if g.Recommendation != "" {
+										<p class="small">{ g.Recommendation }</p>
+									}
+								</li>
+							}
+						</ul>
+					</section>
+				}
+			</div>
+		}
+	}
+}

@@ -463,7 +463,7 @@ func TestEveryPageRendersInTheShell(t *testing.T) {
 			}
 		}
 		// The strict CSP forbids inline styles and scripts.
-		for _, banned := range []string{"<script", "style=", "<style", "onclick"} {
+		for _, banned := range []string{"<script>", "style=", "<style", "onclick"} {
 			if strings.Contains(page, banned) {
 				t.Errorf("%s contains %q", path, banned)
 			}

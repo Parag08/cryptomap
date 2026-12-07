@@ -394,6 +394,19 @@ Rules that hold for every `/api/` endpoint:
 - **Domain verification.** A new domain gets a random token; its owner publishes the TXT record `cryptomap-verify=<token>` on the domain, and the verify endpoint looks it up through `CRYPTOMAP_DNS_RESOLVERS`. `service.Sources.StartScan` refuses an unverified source before anything is queued, and the worker checks again.
 - **What a user sets survives a scan.** An asset's owner and secrecy lifetime are written only by `SetAssetAttributes`; a scan's upsert keeps them. The next scan of the source scores with the asset's secrecy lifetime, then the source's default, then `CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS`.
 
+Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) sit behind the same session and CSRF middleware and call the same `service.Sources` and `service.Inventory` methods as the API, so both show the same rows:
+
+| Path | Page |
+|---|---|
+| `/sources`, `/sources/{id}` | Add a domain, TXT record to publish, verify, scan now, scan history |
+| `/findings`, `/findings/{id}` | Filtered, risk-sorted table; one finding with its score factors, history, and the accept form |
+| `/assets`, `/assets/{id}` | Asset table; one asset with crypto uses, evidence, findings, and the owner and secrecy-lifetime form |
+| `/roadmap` | Open findings grouped by rule under Now, Next and Blocked |
+
+- **Forms are plain posts** answered with a redirect; a refused form is shown again with what was typed and the reason. Every page works without JavaScript.
+- **htmx only reloads the table** when a filter changes (`HX-Request` gets the `#results` fragment). The address bar keeps the filter, so a filtered view can be linked.
+- **Another organization's page is a 404**, as in the API.
+
 Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients (W3-08). Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
 
 ## 9. Configuration

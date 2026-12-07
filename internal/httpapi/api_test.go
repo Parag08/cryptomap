@@ -19,6 +19,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/Parag08/cryptomap/internal/httpapi"
@@ -90,11 +91,13 @@ func newAPI(t *testing.T) *api {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := &httpapi.API{
-			Sources:   service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now),
-			Inventory: inv, Logger: o.Logger,
+		sources := service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now)
+		h := &httpapi.API{Sources: sources, Inventory: inv, Logger: o.Logger}
+		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Logger: o.Logger, Now: now}
+		o.App = func(r chi.Router) {
+			h.Routes(r)
+			d.Routes(r)
 		}
-		o.App = h.Routes
 	})
 	_, a.spec = loadSpec(t)
 	a.session = a.signIn()

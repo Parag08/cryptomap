@@ -10,6 +10,9 @@ templ document(title string) {
 			<title>{ title } · Cryptomap</title>
 			<link rel="stylesheet" href="/static/css/tokens.css"/>
 			<link rel="stylesheet" href="/static/css/app.css"/>
+			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"selfRequestsOnly":true}'/>
+			<script src="/static/vendor/htmx.min.js" defer></script>
+			<script src="/static/js/app.js" defer></script>
 		</head>
 		<body>
 			{ children... }
@@ -43,7 +46,8 @@ templ Login(v LoginView) {
 
 // Shell is the frame around every dashboard page: sidebar, top bar, content.
 templ Shell(v ShellView) {
-	@document(v.Current.Label) {
+	@document(v.Heading()) {
+		<a class="skip" href="#content">Skip to content</a>
 		<div class="shell">
 			<nav class="sidebar" aria-label="Main">
 				<a class="brand" href="/">Cryptomap</a>
@@ -62,17 +66,21 @@ templ Shell(v ShellView) {
 			</nav>
 			<header class="topbar">
 				<span class="org">{ v.OrgName }</span>
-				<span class="muted">No scans yet</span>
+				if v.LastScan != nil {
+					<span class="muted">Last scan <time datetime={ iso(*v.LastScan) }>{ stamp(*v.LastScan) }</time></span>
+				} else {
+					<span class="muted">No scans yet</span>
+				}
 				<span class="spacer"></span>
-				<button class="btn btn-primary" type="button" disabled title="Add a source first">Scan now</button>
+				<a class="btn btn-primary" href="/sources">Scan now</a>
 				<span class="muted user">{ v.UserEmail }</span>
 				<form method="post" action="/logout">
 					<input type="hidden" name={ v.CSRFField } value={ v.CSRFToken }/>
 					<button class="btn" type="submit">Sign out</button>
 				</form>
 			</header>
-			<main class="content">
-				<h1>{ v.Current.Label }</h1>
+			<main class="content" id="content" tabindex="-1">
+				<h1>{ v.Heading() }</h1>
 				{ children... }
 			</main>
 		</div>

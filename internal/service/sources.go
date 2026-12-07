@@ -199,3 +199,28 @@ func (s *Sources) Scans(ctx context.Context, orgID, sourceID uuid.UUID) ([]model
 	slices.Reverse(runs)
 	return runs, nil
 }
+
+// LastScan returns the organization's most recently created scan run, or
+// false when nothing has been scanned yet.
+func (s *Sources) LastScan(ctx context.Context, orgID uuid.UUID) (model.ScanRun, bool, error) {
+	sources, err := s.store.Sources(ctx, orgID)
+	if err != nil {
+		return model.ScanRun{}, false, err
+	}
+	var (
+		last  model.ScanRun
+		found bool
+	)
+	for _, src := range sources {
+		runs, err := s.store.ScanRuns(ctx, orgID, src.ID)
+		if err != nil {
+			return model.ScanRun{}, false, err
+		}
+		for _, r := range runs {
+			if !found || r.CreatedAt.After(last.CreatedAt) {
+				last, found = r, true
+			}
+		}
+	}
+	return last, found, nil
+}

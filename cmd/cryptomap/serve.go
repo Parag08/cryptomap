@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
 
@@ -162,13 +163,14 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			api := &httpapi.API{
-				Sources:   service.NewSources(st, queue, resolver, log, time.Now),
-				Inventory: inventory,
-				Logger:    log,
-			}
+			sources := service.NewSources(st, queue, resolver, log, time.Now)
+			api := &httpapi.API{Sources: sources, Inventory: inventory, Logger: log}
+			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{
-				App:            api.Routes,
+				App: func(r chi.Router) {
+					api.Routes(r)
+					dashboard.Routes(r)
+				},
 				Auth:           authSvc,
 				TrustedProxies: proxies,
 				Logger:         log,

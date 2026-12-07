@@ -534,6 +534,25 @@ func (i *Inventory) AcceptFinding(ctx context.Context, orgID, findingID, actor u
 	if err != nil {
 		return FindingDetail{}, err
 	}
+	return i.findingDetail(ctx, orgID, f)
+}
+
+// Finding returns one finding with its asset and history.
+func (i *Inventory) Finding(ctx context.Context, orgID, findingID uuid.UUID) (FindingDetail, error) {
+	findings, err := i.store.Findings(ctx, orgID)
+	if err != nil {
+		return FindingDetail{}, fmt.Errorf("list findings: %w", err)
+	}
+	for _, f := range findings {
+		if f.ID == findingID {
+			return i.findingDetail(ctx, orgID, f)
+		}
+	}
+	return FindingDetail{}, fmt.Errorf("%w: finding %s", store.ErrNotFound, findingID)
+}
+
+func (i *Inventory) findingDetail(ctx context.Context, orgID uuid.UUID, f model.Finding) (FindingDetail, error) {
+	var err error
 	d := FindingDetail{FindingItem: FindingItem{Finding: f}}
 	if d.Asset, err = i.store.Asset(ctx, orgID, f.AssetID); err != nil {
 		return FindingDetail{}, err
@@ -549,8 +568,72 @@ func (i *Inventory) AcceptFinding(ctx context.Context, orgID, findingID, actor u
 			}
 		}
 	}
-	if d.Events, err = i.store.FindingEvents(ctx, orgID, findingID); err != nil {
+	if d.Events, err = i.store.FindingEvents(ctx, orgID, f.ID); err != nil {
 		return FindingDetail{}, err
 	}
 	return d, nil
+}
+
+// RoadmapGroup is the open findings of one rule in one wave.
+type RoadmapGroup struct {
+	RuleID         string
+	Title          string
+	Recommendation string
+	Severity       model.Severity // the highest among the group
+	MaxRisk        float64
+	Count          int
+}
+
+// Roadmap is the open findings grouped by remediation wave and then by rule,
+// highest risk first (DESIGN.md, Roadmap).
+type Roadmap struct {
+	Now, Next, Blocked []RoadmapGroup
+}
+
+// Roadmap groups the organization's open findings into waves.
+func (i *Inventory) Roadmap(ctx context.Context, orgID uuid.UUID) (Roadmap, error) {
+	findings, err := i.store.Findings(ctx, orgID)
+	if err != nil {
+		return Roadmap{}, fmt.Errorf("list findings: %w", err)
+	}
+	type key struct {
+		wave model.Wave
+		rule string
+	}
+	groups := map[key]*RoadmapGroup{}
+	for _, f := range findings {
+		if f.Status != model.FindingOpen {
+			continue
+		}
+		k := key{f.Wave, f.RuleID}
+		g := groups[k]
+		if g == nil {
+			g = &RoadmapGroup{RuleID: f.RuleID, Title: f.Title, Recommendation: f.Recommendation, Severity: f.Severity, MaxRisk: f.RiskScore}
+			groups[k] = g
+		}
+		g.Count++
+		if f.RiskScore > g.MaxRisk {
+			g.MaxRisk, g.Title, g.Recommendation = f.RiskScore, f.Title, f.Recommendation
+		}
+		if severityRank[f.Severity] > severityRank[g.Severity] {
+			g.Severity = f.Severity
+		}
+	}
+	var out Roadmap
+	for k, g := range groups {
+		switch k.wave {
+		case model.WaveNow:
+			out.Now = append(out.Now, *g)
+		case model.WaveNext:
+			out.Next = append(out.Next, *g)
+		default:
+			out.Blocked = append(out.Blocked, *g)
+		}
+	}
+	for _, list := range [][]RoadmapGroup{out.Now, out.Next, out.Blocked} {
+		slices.SortFunc(list, func(a, b RoadmapGroup) int {
+			return cmp.Or(cmp.Compare(b.MaxRisk, a.MaxRisk), cmp.Compare(a.RuleID, b.RuleID))
+		})
+	}
+	return out, nil
 }
