@@ -175,7 +175,8 @@ func decode(r *http.Request, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return invalidf("the body is not the JSON this endpoint takes: %v", err)
 	}
-	if dec.More() {
+	// Anything after the value, even a stray bracket, is refused.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return invalidf("the body holds more than one JSON value")
 	}
 	return nil

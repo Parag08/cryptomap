@@ -310,6 +310,8 @@ func TestAPISourcesAndScans(t *testing.T) {
 		"unknown field":   map[string]any{"kind": "domain", "ref": "a.example.com", "verified_at": "2026-01-01T00:00:00Z"},
 		"not JSON":        "kind=domain",
 		"two JSON values": `{"kind":"domain","ref":"a.example.com"} {}`,
+		"a stray brace":   `{"kind":"domain","ref":"a.example.com"}}`,
+		"a stray bracket": `{"kind":"domain","ref":"a.example.com"} ]`,
 	} {
 		t.Log(name)
 		a.want(400, "invalid")(a.call("POST", "/api/v1/sources", in))
