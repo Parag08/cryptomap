@@ -62,9 +62,14 @@ rules:
               - pattern: "$K.encrypt(..., padding=$P, ...)"
               - pattern: "$K.decrypt(..., $P, ...)"
               - pattern: "$K.decrypt(..., padding=$P, ...)"
-          - metavariable-regex:
+          - metavariable-pattern:
               metavariable: $P
-              regex: "^(?:(?!\\.(?:sign|verify|encrypt|decrypt)\\()[\\s\\S])*\\bPKCS1v15\\(\\)"
+              patterns:
+                - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
+                - pattern-not-inside: "$X.sign(...)"
+                - pattern-not-inside: "$X.verify(...)"
+                - pattern-not-inside: "$X.encrypt(...)"
+                - pattern-not-inside: "$X.decrypt(...)"
           - focus-metavariable: "$P"
   - id: cryptomap.python.cryptography-rsa-sign-padding
     languages: [python]
@@ -86,9 +91,14 @@ rules:
               - pattern: "$K.sign(..., padding=$P, ...)"
               - pattern: "$K.verify(..., $P, ...)"
               - pattern: "$K.verify(..., padding=$P, ...)"
-          - metavariable-regex:
+          - metavariable-pattern:
               metavariable: $P
-              regex: "^(?:(?!\\.(?:sign|verify|encrypt|decrypt)\\()[\\s\\S])*\\bPKCS1v15\\(\\)"
+              patterns:
+                - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
+                - pattern-not-inside: "$X.sign(...)"
+                - pattern-not-inside: "$X.verify(...)"
+                - pattern-not-inside: "$X.encrypt(...)"
+                - pattern-not-inside: "$X.decrypt(...)"
           - focus-metavariable: "$P"
       - patterns:
           - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"

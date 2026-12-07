@@ -5,6 +5,7 @@ import jwt
 from Crypto.Hash import MD5, SHA1
 from Crypto.PublicKey import DSA, ECC, RSA
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15 as PKCS1
 from cryptography.hazmat.primitives.asymmetric import dh, dsa, ec, ed25519, padding, rsa, x25519
 
 # ruleid: cryptomap.python.cryptography-rsa-keygen
@@ -55,6 +56,11 @@ sig3 = key.sign(
     padding.PKCS1v15(),
     hashes.SHA256(),
 )
+# The padding may be imported under another name.
+# ruleid: cryptomap.python.cryptography-rsa-oaep
+opened4 = key.decrypt(sealed, PKCS1())
+# ruleid: cryptomap.python.cryptography-rsa-sign-padding
+sig4 = key.sign(b"m", PKCS1(), hashes.SHA256())
 # ruleid: cryptomap.python.cryptography-x25519
 x = x25519.X25519PrivateKey.generate()
 # ruleid: cryptomap.python.cryptography-ed25519
