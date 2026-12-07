@@ -7,6 +7,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Parag08/cryptomap/internal/model"
@@ -35,7 +37,81 @@ const (
 	LabelKeyAlgorithm     = "key.algorithm"       // canonical id, e.g. rsa
 	LabelKeyBits          = "key.bits"
 	LabelKeyCurve         = "key.curve"
+
+	LabelOwnerTag = "owner.tag" // the owner tag of a cloud resource; an endpoint it fronts inherits it
+	LabelRegion   = "aws.region"
+	LabelARN      = "aws.arn" // certificate: the ACM or IAM certificate it is in AWS
+	// LabelDNSName is the name a load balancer or distribution is reached
+	// under. A scanned host whose CNAME chain holds it is fronted by the
+	// resource. LabelListenerPort narrows that to one port.
+	LabelDNSName         = "cloud.dns_name"
+	LabelListenerPort    = "cloud.listener_port"
+	LabelTLSPolicy       = "cloud.tls_policy"  // the provider's name of the TLS policy
+	LabelKMSUsage        = "kms.key_usage"     // as AWS names it: SIGN_VERIFY, ENCRYPT_DECRYPT, ...
+	LabelKMSSpec         = "kms.key_spec"      // as AWS names it
+	LabelKMSState        = "kms.state"         // as AWS names it
+	LabelKMSManager      = "kms.key_manager"   // CUSTOMER or AWS
+	LabelKMSRotation     = "kms.rotation"      // "true" or "false"; absent where rotation does not apply
+	LabelKMSAliases      = "kms.aliases"       // comma-separated
+	LabelLongLivedSigner = "signer.long_lived" // "true" for a key whose signatures are relied on for years (RISK_MODEL §1a)
+
+	LabelCodeRepo     = "code.repo"
+	LabelCodePath     = "code.path"
+	LabelCodeLine     = "code.line"
+	LabelCodeLanguage = "code.language"
+	LabelCodeCommit   = "code.commit"
+	// LabelCodeFindingRules lists the finding rules the Semgrep matches at a
+	// code location are evidence for (their cryptomap_rule), when a match
+	// names no algorithm to record as a crypto use.
+	LabelCodeFindingRules = "code.finding_rules"
+
+	LabelDepEcosystem = "dep.ecosystem"
+	LabelDepName      = "dep.name"
+	LabelDepVersions  = "dep.versions"  // every version the manifests name, comma-separated
+	LabelDepManifests = "dep.manifests" // the manifests that name it
+	// LabelDepBelowPQMin lists the versions without post-quantum support.
+	LabelDepBelowPQMin   = "dep.below_pq_min"
+	LabelDepPQMinVersion = "dep.pq_min_version" // the first version with it, if there is one
+	// LabelDepConfidence is the confidence (C, RISK_MODEL §1b) of the best
+	// sighting of a version in LabelDepBelowPQMin.
+	LabelDepConfidence = "dep.confidence"
 )
+
+// setLabels hold a comma-separated set: when two observations describe one
+// asset, the sets are joined.
+var setLabels = map[string]bool{
+	LabelCodeFindingRules: true, LabelDepVersions: true, LabelDepManifests: true, LabelDepBelowPQMin: true, LabelKMSAliases: true,
+}
+
+// maxLabels hold a number: the highest one reported wins.
+var maxLabels = map[string]bool{LabelDepConfidence: true}
+
+// MergeLabel returns the value of a label that two observations of one asset
+// both set, and whether the label has a rule of its own for that.
+func MergeLabel(name, old, value string) (string, bool) {
+	switch {
+	case setLabels[name]:
+		set := append(SplitSet(old), SplitSet(value)...)
+		slices.Sort(set)
+		return strings.Join(slices.Compact(set), ","), true
+	case maxLabels[name]:
+		a, _ := strconv.ParseFloat(old, 64)
+		b, _ := strconv.ParseFloat(value, 64)
+		if b > a {
+			return value, true
+		}
+		return old, true
+	}
+	return "", false
+}
+
+// SplitSet reads a comma-separated label.
+func SplitSet(v string) []string {
+	if v == "" {
+		return nil
+	}
+	return strings.Split(v, ",")
+}
 
 // Kinds of finding rule.
 const (
@@ -94,6 +170,10 @@ type Use struct {
 	Confidence      float64             `json:"confidence"`
 	RegistryVersion int                 `json:"registry_version"`
 	Evidence        []Evidence          `json:"evidence"`
+	// FindingRules are the finding rules a code match says this use is
+	// evidence for (the Semgrep rule's cryptomap_rule). Empty for a use that
+	// was not found in code: the predicates of rules.yaml decide there.
+	FindingRules []string `json:"-"`
 }
 
 // Link is a directed relation between two assets.
@@ -141,11 +221,26 @@ type Readiness struct {
 	Blocked    int     `json:"blocked_findings"` // open PQ findings the customer cannot fix
 }
 
+// Alias says that two refs name one asset: an ACM certificate is known to
+// the resources that use it by ARN, and to everything else by its hash.
+type Alias struct {
+	From Ref // the name other observations use
+	To   Ref // the asset
+}
+
+// Resolution is a scanned name and the CNAME chain it resolves through.
+type Resolution struct {
+	Name   string
+	CNAMEs []string
+}
+
 // Batch is what normalizing one observation yields.
 type Batch struct {
-	Assets []Asset
-	Uses   []Use
-	Links  []Link
+	Assets      []Asset
+	Uses        []Use
+	Links       []Link
+	Aliases     []Alias
+	Resolutions []Resolution
 }
 
 // Inventory is the result of one pass over a batch of observations.

@@ -92,7 +92,7 @@ Rules the loader (`internal/core/classify`) applies:
 
 | Canonical id | Status | Aliases |
 |---|---|---|
-| `rsa` (+bits) | vulnerable | rsaEncryption, sha256WithRSAEncryption, ssh-rsa, rsa-sha2-*, RS256/384/512, PS256/384/512, RSA_2048/3072/4096, RSA_SIGN_* |
+| `rsa` (+bits) | vulnerable | rsaEncryption, sha256WithRSAEncryption, ssh-rsa, rsa-sha2-*, RS256/384/512, PS256/384/512, RSA_2048/3072/4096, RSA_SIGN_*, SHA256WITHRSA (ACM) |
 | `ecdsa` (+curve) | vulnerable | ecdsa-with-SHA256/384/512, ecdsa-sha2-nistp*, ES256/384/512, EC_prime256v1, ECC_NIST_P256/P384/P521, ECC_SECG_P256K1 |
 | `ed25519` / `ed448` | vulnerable | ssh-ed25519, Ed25519, EdDSA |
 | `dsa` | vulnerable | ssh-dss, DSA |

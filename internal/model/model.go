@@ -78,6 +78,15 @@ const (
 	PurposeUnknown     Purpose = "unknown"
 )
 
+// Valid reports whether p is one of the purposes.
+func (p Purpose) Valid() bool {
+	switch p {
+	case PurposeKeyExchange, PurposeSignature, PurposeEncryption, PurposeHash, PurposeKeyWrap, PurposeMAC, PurposeUnknown:
+		return true
+	}
+	return false
+}
+
 // QuantumStatus is the classification from docs/CLASSIFICATION.md.
 type QuantumStatus string
 
@@ -108,6 +117,7 @@ const (
 	RelationTerminatesWith = "terminates-with" // cloud resource -> certificate
 	RelationFrontedBy      = "fronted-by"      // endpoint -> load balancer
 	RelationDependsOn      = "depends-on"      // repo -> dependency
+	RelationContains       = "contains"        // repo -> code location
 )
 
 // Severity ranks a finding.

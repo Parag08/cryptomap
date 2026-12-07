@@ -70,6 +70,8 @@ Initial constants: `horizon_years = 10`, `migration_years = 3` (per purpose, con
 | Code call in test/vendor/example path (`CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS`) | 0.2 |
 | Multiple independent sources agree | max of sources + 0.1 (cap 1.0) |
 
+The 2 years are `code_old_years` in `data/risk.yaml`. A file's age is measured at the time of the scan; a file whose age is unknown counts as old. A dependency manifest is a config file (0.8), or 0.2 under a low-confidence path; when several manifests name a version without PQ support, the highest applies.
+
 ### 1c. Severity bands
 
 | risk | severity |
@@ -104,6 +106,8 @@ The wave is assigned by the finding rule (each rule declares its wave), not comp
 | `pq.jwt.classical-alg` | JWT configured with RS*/ES*/PS* | Next | Track IdP/library support for ML-DSA JWS; centralize signing config |
 | `pq.dep.no-pq-support` | Crypto library below PQ-capable version | Next | Upgrade to version listed in `crypto-libraries.yaml` |
 | `pq.unknown` | Unknown algorithm or custom crypto | Next | Manual review |
+
+`pq.dep.no-pq-support` has no algorithm to take a purpose and status from: it is scored as a vulnerable algorithm of unknown purpose (U = 0.5), D = code, and it counts towards readiness. A dependency whose PQ support is unknown (no pinned version, or support that depends on a linked library) raises no finding. Every KMS `SIGN_VERIFY` key is a long-lived signer (U = 0.8).
 
 ## 4. Quick wins (classical hygiene)
 

@@ -215,6 +215,11 @@ algorithms:
       - SHA256-RSAPSS
       - SHA384-RSAPSS
       - SHA512-RSAPSS
+      # ACM spells a certificate's signature algorithm this way.
+      - SHA1WITHRSA
+      - SHA256WITHRSA
+      - SHA384WITHRSA
+      - SHA512WITHRSA
       - ssh-rsa
       - rsa-sha2-256
       - rsa-sha2-512
@@ -252,6 +257,9 @@ algorithms:
       - ECDSA-SHA256
       - ECDSA-SHA384
       - ECDSA-SHA512
+      - SHA256WITHECDSA
+      - SHA384WITHECDSA
+      - SHA512WITHECDSA
     alias_params:
       ecdsa-sha2-nistp256: P-256
       ecdsa-sha2-nistp384: P-384

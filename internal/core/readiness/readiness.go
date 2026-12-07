@@ -10,7 +10,7 @@ import (
 )
 
 // Compute returns the two readiness scores over every asset that uses
-// cryptography. findings are the open and accepted PQ and hygiene findings;
+// cryptography or has a PQ finding. findings are the open and accepted PQ and hygiene findings;
 // only PQ findings count. weight is an asset's weight by exposure. It returns
 // nil when no asset uses cryptography: such an estate has no score.
 //
@@ -38,7 +38,9 @@ func Compute(assets []inventory.Asset, uses []inventory.Use, findings []inventor
 	}
 	var total, risk, riskFixable float64
 	for _, a := range assets {
-		if !hasCrypto[a.Ref] {
+		// A dependency has no crypto use of its own, but one with a PQ
+		// finding is part of the work to do.
+		if _, found := worst[a.Ref]; !hasCrypto[a.Ref] && !found {
 			continue
 		}
 		w := weight(a.Exposure)

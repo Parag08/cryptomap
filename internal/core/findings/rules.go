@@ -145,6 +145,7 @@ type view struct {
 	asset *inventory.Asset
 	uses  []*inventory.Use
 	opts  Options
+	rule  *Rule // the rule being evaluated
 }
 
 // Evaluate runs every rule against every asset and returns the findings,
@@ -158,13 +159,25 @@ func (e *Engine) Evaluate(assets []inventory.Asset, uses []inventory.Use, o Opti
 	for i := range assets {
 		v := view{asset: &assets[i], uses: byAsset[assets[i].Ref], opts: o}
 		for _, r := range e.rules {
-			if r.Asset != "" && r.Asset != v.asset.Type {
-				continue
+			v.rule = &r
+			var (
+				triggers []*inventory.Use
+				ok       bool
+			)
+			if v.asset.Type == model.AssetCodeLocation {
+				// What is found in code is judged by the Semgrep rule that
+				// found it: each names the finding rule it is evidence
+				// for, whatever asset that rule otherwise looks at.
+				triggers, ok = v.codeMatches()
+			} else {
+				if r.Asset != "" && r.Asset != v.asset.Type {
+					continue
+				}
+				if len(r.Protocols) > 0 && !slices.Contains(r.Protocols, v.asset.Labels[inventory.LabelProtocol]) {
+					continue
+				}
+				triggers, ok = predicates[r.When].match(v, r.Params)
 			}
-			if len(r.Protocols) > 0 && !slices.Contains(r.Protocols, v.asset.Labels[inventory.LabelProtocol]) {
-				continue
-			}
-			triggers, ok := predicates[r.When].match(v, r.Params)
 			if !ok {
 				continue
 			}
@@ -192,11 +205,20 @@ func (e *Engine) Evaluate(assets []inventory.Asset, uses []inventory.Use, o Opti
 // reports false when that is zero.
 func (e *Engine) score(f *inventory.Finding, v view, r Rule, triggers []*inventory.Use) bool {
 	secrecy := risk.SecrecyYears(v.opts.DefaultSecrecyYears, v.asset.SecrecyYears)
+	inputs := make([]risk.Input, 0, len(triggers))
 	for _, u := range triggers {
-		score, factors, severity := e.risk.Score(risk.Input{
-			Purpose: u.Purpose, Status: u.Status, LongLived: v.longLivedRoot(e.risk.LongLivedYears()),
-			Exposure: v.asset.Exposure, Difficulty: r.Difficulty, Confidence: u.Confidence, SecrecyYears: secrecy,
-		})
+		inputs = append(inputs, risk.Input{Purpose: u.Purpose, Status: u.Status, Confidence: u.Confidence})
+	}
+	// A library is not an algorithm and has no crypto use to score. What it
+	// lacks is scored as a vulnerable algorithm of unknown purpose, with
+	// the confidence of the manifest that names it.
+	if confidence, ok := v.dependencyConfidence(); ok && len(triggers) == 0 {
+		inputs = append(inputs, risk.Input{Purpose: model.PurposeUnknown, Status: model.StatusVulnerable, Confidence: confidence})
+	}
+	for _, in := range inputs {
+		in.LongLived = v.longLived(e.risk.LongLivedYears())
+		in.Exposure, in.Difficulty, in.SecrecyYears = v.asset.Exposure, r.Difficulty, secrecy
+		score, factors, severity := e.risk.Score(in)
 		if score > f.RiskScore || f.Severity == "" {
 			f.RiskScore, f.RiskFactors, f.Severity = score, factors, severity
 		}

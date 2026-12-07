@@ -11,9 +11,10 @@ import (
 
 func init() { register(model.ObsDNSResolution, payload.DNSResolutionVersion, dnsResolution) }
 
-// dnsResolution yields nothing: a name and its addresses use no cryptography.
-// The observation is kept for correlation, which links an endpoint to the
-// cloud load balancer its CNAME chain ends at (ARCHITECTURE §5.4, Week 3).
+// dnsResolution yields no asset: a name and its addresses use no
+// cryptography. The CNAME chain is kept for correlation, which links an
+// endpoint to the cloud load balancer the chain passes through
+// (ARCHITECTURE §5.4 rule 3).
 func dnsResolution(_ *Normalizer, o model.Observation, _ int) (inventory.Batch, error) {
 	var p payload.DNSResolution
 	if err := json.Unmarshal(o.Payload, &p); err != nil {
@@ -22,5 +23,12 @@ func dnsResolution(_ *Normalizer, o model.Observation, _ int) (inventory.Batch, 
 	if p.Name == "" {
 		return inventory.Batch{}, fmt.Errorf("payload has no name")
 	}
-	return inventory.Batch{}, nil
+	if len(p.CNAMEs) == 0 {
+		return inventory.Batch{}, nil
+	}
+	r := inventory.Resolution{Name: dnsName(p.Name)}
+	for _, c := range p.CNAMEs {
+		r.CNAMEs = append(r.CNAMEs, dnsName(c))
+	}
+	return inventory.Batch{Resolutions: []inventory.Resolution{r}}, nil
 }

@@ -313,7 +313,22 @@ Each payload struct carries a version, stored in `observations.payload_version`.
 1. `Certificate` observations from the TLS probe, ACM and IAM are keyed by `sha256_cert`: one Certificate asset, many evidence rows. Link the endpoint asset to it (`presents`). Its public key is a Key asset keyed by `sha256_spki`, linked `uses-key`, so key reuse across certificates is visible.
 2. ACM `in_use_by` and CloudFront/APIGW `acm_arn` link cloud resources to the certificate asset (`terminates-with`).
 3. A cloud load balancer DNS name that matches a discovered subdomain's CNAME is linked to the endpoint (`fronted-by`), and the endpoint inherits the LB's owner tag.
-4. A resource is `Exposure=Internet` if it was reached by the external scanner, or it is an internet-facing LB / CloudFront / public APIGW. Otherwise `Internal` for cloud resources and `Unknown` for code.
+4. A resource is `Exposure=Internet` if it was reached by the external scanner, or it is an internet-facing LB / CloudFront / public APIGW. Otherwise `Internal` for cloud resources and `Unknown` for code. Exposure passes along `presents`, `terminates-with`, `fronted-by`, `issued-by` and `uses-key`, so a certificate on an internet-facing listener, and an internal-scheme listener that fronts a scanned endpoint, are `Internet`.
+
+How each source becomes assets (`internal/core/normalize`):
+
+| Observation | Asset (natural key) | Crypto uses |
+|---|---|---|
+| `KMSKey` | Key (ARN; KMS gives no public key to fingerprint), `Internal` | the key spec, context `configured`; purpose from the key usage |
+| `ACMCert`, `IAMServerCert` | Certificate (`sha256_cert`) and Key (`sha256_spki`), as for a probed certificate. The ARN is an alias, so links that name it reach the asset. A certificate with no body yet (pending validation) yields nothing | `cert-key`, `cert-sig` |
+| `LBPolicy` | CloudResource (listener ARN) | key exchange, `configured`: `X25519MLKEM768` for a PQ policy, generic `ECDHE` otherwise, since AWS does not list a policy's groups |
+| `CloudFrontDist`, `APIGWDomain` | CloudResource (ARN) | none: the payload names no algorithm; the linked certificate has them |
+| `CodeMatch` | Repo, and CodeLocation (`repo@path:line`) linked `contains` | the rule's `algorithm`, context `code-call` (`configured` for `cryptomap.config.*` rules). A rule about a protocol version (`TLSv1.0`) yields no use |
+| `Dependency` | Repo, and Dependency (`repo:ecosystem:package`) linked `depends-on`; several versions in one repository are one asset | none: a library is not an algorithm. Versions and manifests are labels |
+
+Findings for code are chosen by the Semgrep rule, not by a predicate: a match is evidence for the finding rule in its `cryptomap_rule` metadata, which may be any rule of `data/rules.yaml` (an nginx file without a hybrid group raises `pq.kex.classical-only` on the code location). A PQ rule still needs a vulnerable, weakened or unknown algorithm to score, so a safe algorithm under a PQ rule raises nothing.
+
+Correlation works on the observations of one inventory build. Certificates and keys from different scan runs still meet in the store, because their natural keys are hashes; `fronted-by` needs the DNS and AWS observations in the same build.
 
 ## 6. External scanner details
 

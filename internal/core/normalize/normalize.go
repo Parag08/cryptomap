@@ -30,17 +30,26 @@ var kinds = map[model.ObsKind]kind{}
 // to maxVersion.
 func register(k model.ObsKind, maxVersion int, fn Func) { kinds[k] = kind{maxVersion, fn} }
 
+// Confidence is the confidence (C) of each kind of evidence (RISK_MODEL §1b).
+type Confidence struct {
+	Live       float64 // observed on a live system: a handshake, a cloud API
+	ConfigFile float64 // a configuration file in a repository
+	CodeRecent float64 // a call in code, in a file changed within CodeOldYears
+	CodeOld    float64 // a call in code, in an older file
+	CodeLow    float64 // a match under a low-confidence path (tests, vendored code)
+	// CodeOldYears is the age from which a file counts as old.
+	CodeOldYears int
+}
+
 // Normalizer resolves algorithm names through the registry.
 type Normalizer struct {
-	reg *classify.Registry
-	// liveConfidence is the confidence of something observed on a live
-	// system (RISK_MODEL §1b).
-	liveConfidence float64
+	reg        *classify.Registry
+	confidence Confidence
 }
 
 // New builds a normalizer.
-func New(reg *classify.Registry, liveConfidence float64) *Normalizer {
-	return &Normalizer{reg: reg, liveConfidence: liveConfidence}
+func New(reg *classify.Registry, c Confidence) *Normalizer {
+	return &Normalizer{reg: reg, confidence: c}
 }
 
 // Normalize dispatches one observation to the normalizer of its kind.
@@ -70,6 +79,11 @@ func endpointRef(s model.SubjectRef) (inventory.Ref, error) {
 
 // use builds a live-observed crypto use with one piece of evidence.
 func (n *Normalizer) use(asset inventory.Ref, a classify.Algorithm, purpose model.Purpose, context string, o model.Observation, index int, excerpt map[string]any) inventory.Use {
+	return n.useWith(n.confidence.Live, asset, a, purpose, context, o, index, excerpt)
+}
+
+// useWith builds a crypto use with one piece of evidence.
+func (n *Normalizer) useWith(confidence float64, asset inventory.Ref, a classify.Algorithm, purpose model.Purpose, context string, o model.Observation, index int, excerpt map[string]any) inventory.Use {
 	raw, err := json.Marshal(excerpt)
 	if err != nil { // unreachable: excerpts hold strings and numbers
 		raw = []byte("{}")
@@ -78,7 +92,7 @@ func (n *Normalizer) use(asset inventory.Ref, a classify.Algorithm, purpose mode
 		UseKey:          inventory.UseKey{Asset: asset, Algorithm: a.Qualified(), Purpose: purpose, Context: context},
 		Status:          a.Status,
 		Deprecated:      a.Deprecated,
-		Confidence:      n.liveConfidence,
+		Confidence:      confidence,
 		RegistryVersion: n.reg.Version(),
 		Evidence:        []inventory.Evidence{{Source: o.Source, ObservedAt: o.ObservedAt, Observation: index, Excerpt: raw}},
 	}

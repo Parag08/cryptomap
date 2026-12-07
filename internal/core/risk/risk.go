@@ -54,6 +54,7 @@ type file struct {
 		UnknownStatus      float64 `yaml:"unknown_status"`
 	} `yaml:"urgency"`
 	LongLivedRootYears int                        `yaml:"long_lived_root_years"`
+	CodeOldYears       int                        `yaml:"code_old_years"`
 	Exposure           map[model.Exposure]float64 `yaml:"exposure"`
 	Difficulty         map[Difficulty]float64     `yaml:"difficulty"`
 	Confidence         map[string]float64         `yaml:"confidence"`
@@ -94,6 +95,9 @@ func Load(fsys fs.FS) (*Model, error) {
 	}
 	if !(f.SaturationRatio > 0) {
 		fail("saturation_ratio must be positive, got %v", f.SaturationRatio)
+	}
+	if f.CodeOldYears < 1 {
+		fail("code_old_years must be 1 or more, got %d", f.CodeOldYears)
 	}
 	if f.LongLivedRootYears < 1 {
 		fail("long_lived_root_years must be 1 or more, got %d", f.LongLivedRootYears)
@@ -184,6 +188,10 @@ type Input struct {
 // LongLivedYears is the validity above which a CA certificate counts as a
 // long-lived root.
 func (m *Model) LongLivedYears() int { return m.f.LongLivedRootYears }
+
+// CodeOldYears is the age from which a source file counts as old: a call in
+// it has the lower "code-old" confidence (RISK_MODEL §1b).
+func (m *Model) CodeOldYears() int { return m.f.CodeOldYears }
 
 func (m *Model) migrationYears(p model.Purpose) int {
 	if y, ok := m.f.MigrationYears[string(p)]; ok {
