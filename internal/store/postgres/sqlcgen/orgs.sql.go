@@ -61,3 +61,13 @@ func (q *Queries) ListOrgs(ctx context.Context) ([]Org, error) {
 	}
 	return items, nil
 }
+
+const lockBootstrap = `-- name: LockBootstrap :exec
+SELECT pg_advisory_xact_lock(hashtext('cryptomap.bootstrap'))
+`
+
+// Serializes concurrent bootstraps until the surrounding transaction ends.
+func (q *Queries) LockBootstrap(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockBootstrap)
+	return err
+}

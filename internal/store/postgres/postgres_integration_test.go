@@ -5,6 +5,8 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,6 +142,10 @@ func TestBootstrapAndConstraints(t *testing.T) {
 		t.Fatalf("second bootstrap must return the existing organization: %+v created=%v err=%v", same, created, err)
 	}
 
+	if all, err := q.ListOrgs(ctx); err != nil || len(all) != 1 {
+		t.Fatalf("want exactly one organization, got %d (err %v)", len(all), err)
+	}
+
 	user, err := q.CreateUser(ctx, sqlcgen.CreateUserParams{OrgID: org.ID, Email: "Ada@Example.com", PasswordHash: "x", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
@@ -199,6 +205,49 @@ func TestBootstrapAndConstraints(t *testing.T) {
 	}
 	if n, err := q.DeleteSessionByTokenHash(ctx, live); err != nil || n != 1 {
 		t.Errorf("logout: rows=%d err=%v", n, err)
+	}
+}
+
+func TestConcurrentBootstrapCreatesOneOrg(t *testing.T) {
+	ctx := context.Background()
+	url := startPostgres(t)
+	m, err := postgres.NewMigrator(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	if _, err := m.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := postgres.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	const n = 8
+	var wg sync.WaitGroup
+	var created atomic.Int32
+	errs := make(chan error, n)
+	for range n {
+		wg.Go(func() {
+			_, ok, err := postgres.EnsureDefaultOrg(ctx, pool, "Acme")
+			if ok {
+				created.Add(1)
+			}
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	orgs, err := sqlcgen.New(pool).ListOrgs(ctx)
+	if err != nil || len(orgs) != 1 || created.Load() != 1 {
+		t.Fatalf("want one organization created once, got %d organizations, %d created (err %v)", len(orgs), created.Load(), err)
 	}
 }
 

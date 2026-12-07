@@ -121,23 +121,41 @@ func (m *Migrator) Pending(ctx context.Context) (bool, error) {
 	return pending, nil
 }
 
+// Beginner starts a transaction; *pgxpool.Pool and *pgx.Conn satisfy it.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // EnsureDefaultOrg creates the single Phase 1 organization if the database has
-// none. It reports whether it created one, and is safe to run repeatedly.
-func EnsureDefaultOrg(ctx context.Context, db sqlcgen.DBTX, name string) (sqlcgen.Org, bool, error) {
-	q := sqlcgen.New(db)
-	org, err := q.EnsureDefaultOrg(ctx, name)
-	if err == nil {
-		return org, true, nil
+// none. It reports whether it created one, and is safe to run repeatedly and
+// concurrently: a transaction-scoped advisory lock serializes bootstraps.
+func EnsureDefaultOrg(ctx context.Context, db Beginner, name string) (sqlcgen.Org, bool, error) {
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return sqlcgen.Org{}, false, fmt.Errorf("begin bootstrap: %w", err)
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	defer func() { _ = tx.Rollback(ctx) }() // no-op after Commit
+
+	q := sqlcgen.New(tx)
+	if err := q.LockBootstrap(ctx); err != nil {
+		return sqlcgen.Org{}, false, fmt.Errorf("lock bootstrap: %w", err)
+	}
+	org, err := q.EnsureDefaultOrg(ctx, name)
+	created := err == nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		var orgs []sqlcgen.Org
+		if orgs, err = q.ListOrgs(ctx); err == nil && len(orgs) == 0 {
+			err = errors.New("no organization exists and none could be created")
+		}
+		if err == nil {
+			org = orgs[0]
+		}
+	}
+	if err != nil {
 		return sqlcgen.Org{}, false, fmt.Errorf("create default organization: %w", err)
 	}
-	orgs, err := q.ListOrgs(ctx)
-	if err != nil {
-		return sqlcgen.Org{}, false, fmt.Errorf("list organizations: %w", err)
+	if err := tx.Commit(ctx); err != nil {
+		return sqlcgen.Org{}, false, fmt.Errorf("commit bootstrap: %w", err)
 	}
-	if len(orgs) == 0 {
-		return sqlcgen.Org{}, false, errors.New("no organization exists and none could be created")
-	}
-	return orgs[0], false, nil
+	return org, created, nil
 }
