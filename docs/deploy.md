@@ -70,9 +70,11 @@ To restore a dump into a running stack:
 ```bash
 cd /opt/cryptomap
 docker compose stop cryptomap proxy
-docker compose exec -T postgres pg_restore -U cryptomap -d cryptomap --clean --if-exists < /var/backups/cryptomap/cryptomap-<time>.dump
+docker compose exec -T postgres pg_restore -U cryptomap -d cryptomap --clean --if-exists --single-transaction --exit-on-error < /var/backups/cryptomap/cryptomap-<time>.dump
 docker compose up -d --no-build --wait
 ```
+
+The restore runs in one transaction: if it fails, the database is left as it was. Run the last command only after it succeeds.
 
 ### Upgrades
 

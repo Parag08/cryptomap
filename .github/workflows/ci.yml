@@ -129,7 +129,7 @@ jobs:
           ! CRYPTOMAP_DIR="$RUNNER_TEMP" sh deploy/backup/pg-backup.sh
           test "$(ls "$CRYPTOMAP_BACKUP_DIR" | wc -l)" = 1
           docker compose stop cryptomap proxy
-          docker compose exec -T postgres pg_restore -U cryptomap -d cryptomap --clean --if-exists < "$dump"
+          docker compose exec -T postgres pg_restore -U cryptomap -d cryptomap --clean --if-exists --single-transaction --exit-on-error < "$dump"
           docker compose up -d --no-build --wait
           curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 https://localhost/login | grep -q 'name="password"'
       - name: The server path works without building
