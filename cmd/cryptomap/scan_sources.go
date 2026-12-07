@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -157,11 +158,14 @@ variables (see .env.example).
   CRYPTOMAP_GITHUB_TOKEN=... cryptomap scan repo github.com/acme --fail-on pq.code.asym-call`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			target, err := repoTarget(args[0])
+			if strings.TrimSpace(args[0]) == "" {
+				return errNoRepo
+			}
+			e, err := newScanEnv(cmd, f)
 			if err != nil {
 				return err
 			}
-			e, err := newScanEnv(cmd, f)
+			target, err := repoTarget(args[0], e.code.GitHubURL)
 			if err != nil {
 				return err
 			}
@@ -176,13 +180,23 @@ variables (see .env.example).
 	return cmd
 }
 
-func repoTarget(ref string) (collector.Target, error) {
+var errNoRepo = errors.New("give a directory, github.com/org/repo or github.com/org")
+
+// repoTarget names what `scan repo` scans. A GitHub reference is written in
+// lower case (GitHub names are case-insensitive) and a directory by its full
+// path, so that one repository is one stored source and "." in two
+// directories is two.
+func repoTarget(ref, githubURL string) (collector.Target, error) {
 	if strings.TrimSpace(ref) == "" {
-		return collector.Target{}, errors.New("give a directory, github.com/org/repo or github.com/org")
+		return collector.Target{}, errNoRepo
 	}
-	// A directory is named by its full path, so that "." in two repositories
-	// is not one stored source.
-	if st, err := os.Stat(ref); err == nil && st.IsDir() {
+	host := "github.com"
+	if u, err := url.Parse(githubURL); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	if strings.HasPrefix(ref, host+"/") {
+		ref = host + strings.ToLower(strings.TrimPrefix(ref, host))
+	} else if st, err := os.Stat(ref); err == nil && st.IsDir() {
 		abs, err := filepath.Abs(ref)
 		if err != nil {
 			return collector.Target{}, fmt.Errorf("repository %s: %w", ref, err)
@@ -358,7 +372,7 @@ func runScanAll(cmd *cobra.Command, path string, f scanFlags) error {
 		parts = append(parts, service.Part{Scan: svc, Target: t})
 	}
 	for i, r := range sf.Repos {
-		t, err := repoTarget(r)
+		t, err := repoTarget(r, e.code.GitHubURL)
 		if err != nil {
 			return fmt.Errorf("--config: repos[%d]: %w", i, err)
 		}

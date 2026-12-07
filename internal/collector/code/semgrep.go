@@ -190,6 +190,10 @@ func (c *Collector) local(ctx context.Context, ref, rulesDir string, emit collec
 		return fmt.Errorf("repository %s is not a directory", ref)
 	}
 	name := cmp.Or(c.originName(ctx, dir), "local/"+filepath.Base(dir))
+	if strings.HasPrefix(strings.ToLower(name), c.host+"/") {
+		// The same spelling as a clone of it: one repository, one asset.
+		name = strings.ToLower(name)
+	}
 	return c.scan(ctx, dir, name, rulesDir, emit)
 }
 

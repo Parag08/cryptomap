@@ -303,15 +303,22 @@ func TestScanSourcesHelpIsComplete(t *testing.T) {
 func TestRepoTargetNamesADirectoryInFull(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	got, err := repoTarget(".")
+	got, err := repoTarget(".", "https://github.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !filepath.IsAbs(got.Ref) || filepath.Base(got.Ref) != filepath.Base(dir) {
 		t.Errorf(`repoTarget("."): %q, want the full path of %s`, got.Ref, dir)
 	}
-	// Not a directory here: left as written, for the collector to judge.
-	if got, err := repoTarget("github.com/acme/payments"); err != nil || got.Ref != "github.com/acme/payments" {
+	// A GitHub reference stays one, in lower case, even when a directory of
+	// that name exists here.
+	if err := os.MkdirAll(filepath.Join(dir, "github.com", "Acme", "Payments"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repoTarget("github.com/Acme/Payments", "https://github.com"); err != nil || got.Ref != "github.com/acme/payments" {
 		t.Errorf("a GitHub reference: %+v, %v", got, err)
+	}
+	if got, err := repoTarget("git.example.com/Acme", "https://git.example.com/"); err != nil || got.Ref != "git.example.com/acme" {
+		t.Errorf("a GitHub Enterprise reference: %+v, %v", got, err)
 	}
 }
