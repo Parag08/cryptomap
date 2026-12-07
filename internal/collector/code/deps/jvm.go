@@ -118,7 +118,12 @@ func parseGradle(content []byte) ([]Package, error) {
 	var out []Package
 	for _, re := range []*regexp.Regexp{gradleString, gradleMap} {
 		for _, m := range re.FindAllStringSubmatch(src, -1) {
-			out = append(out, Package{Maven, m[1] + ":" + m[2], exactVersion(m[3])})
+			version := exactVersion(m[3])
+			// "1.+" and "1.2+" are dynamic: Gradle picks the newest that fits.
+			if strings.HasSuffix(version, "+") {
+				version = ""
+			}
+			out = append(out, Package{Maven, m[1] + ":" + m[2], version})
 		}
 	}
 	return out, nil

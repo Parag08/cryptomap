@@ -104,7 +104,10 @@ func TestParsers(t *testing.T) {
 			{Maven, "com.nimbusds:nimbus-jose-jwt", "9.37"},
 			{Maven, "junit:junit", "4.13.2"},
 			{Maven, "org.bouncycastle:bcpkix-jdk18on", ""},
+			{Maven, "org.bouncycastle:bcprov-debug-jdk18on", ""}, // latest.release
+			{Maven, "org.bouncycastle:bcprov-ext-jdk18on", ""},   // 1.+
 			{Maven, "org.bouncycastle:bcprov-jdk18on", "1.77"},
+			{Maven, "org.bouncycastle:bcprov-lts8on", ""}, // a range
 			{Maven, "org.bouncycastle:bcutil-jdk18on", ""},
 			{Maven, "org.postgresql:postgresql", ""},
 			{Maven, "org.springframework.boot:spring-boot-dependencies", "3.2.0"},
