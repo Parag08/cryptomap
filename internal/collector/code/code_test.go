@@ -475,10 +475,10 @@ func TestSemgrepErrorsAndBadResults(t *testing.T) {
 		hit("cryptomap.python.md5", "app/gone.py", 1, 1),
 		hit("cryptomap.python.md5", "app/keys.py", 0, 0),
 		hit("acme.custom-rule", "app/keys.py", 99, 99),
-	}, ",") + `],"errors":[{"message":"Syntax error at line 3","path":"app/broken.py","level":"warn","type":"Syntax error"}]}`)
+	}, ",") + `],"errors":[{"message":"Syntax error at line 3: password = \"hunter2\"","path":"app/broken.py","level":"warn","type":"Syntax error"}]}`)
 	r := e.mustCollect(dir)
 
-	if r.errorsWith("app/broken.py semgrep: Syntax error at line 3") != 1 {
+	if r.errorsWith("app/broken.py semgrep: Syntax error at line 3: password = "+redacted) != 1 || r.errorsWith("hunter2") != 0 {
 		t.Errorf("the Semgrep error is not reported: %+v", r.errors)
 	}
 	if r.errorsWith("outside the repository") != 2 {
@@ -517,6 +517,7 @@ func TestSemgrepFailures(t *testing.T) {
 		timeout            time.Duration
 	}{
 		{"exit status", `echo "rule file is broken" >&2; exit 2`, "semgrep: exit status 2: rule file is broken", time.Minute},
+		{"output quoting a secret", `echo "cannot parse: token = 'abc'" >&2; exit 2`, "cannot parse: token = " + redacted, time.Minute},
 		{"bad output", `echo "not json"`, "semgrep output:", time.Minute},
 		{"timeout", `sleep 60`, "semgrep timed out after 200ms (CRYPTOMAP_SEMGREP_TIMEOUT)", 200 * time.Millisecond},
 		{"missing binary", "", "semgrep:", time.Minute},

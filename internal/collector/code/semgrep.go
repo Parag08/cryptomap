@@ -221,7 +221,8 @@ func (c *Collector) scan(ctx context.Context, dir, name, rulesDir string, emit c
 		msg := cmp.Or(e.Message, fmt.Sprint(e.Type))
 		emit.Error(model.ScanError{
 			Source: Name, Subject: model.SubjectRef{Repo: name, Path: filepath.ToSlash(e.Path)}, At: c.now(),
-			Message: "semgrep: " + msg,
+			// Semgrep may quote the source it could not parse.
+			Message: "semgrep: " + c.redactor.redact(msg),
 		})
 	}
 
@@ -303,7 +304,7 @@ func (c *Collector) semgrep(ctx context.Context, dir, rulesDir string) (*report,
 	}
 	runCtx, cancel := context.WithTimeout(ctx, c.cfg.SemgrepTimeout)
 	defer cancel()
-	out, err := run(runCtx, dir, append(baseEnv(), "SEMGREP_SEND_METRICS=off"), c.cfg.SemgrepBin,
+	out, err := c.run(runCtx, dir, append(baseEnv(), "SEMGREP_SEND_METRICS=off"), c.cfg.SemgrepBin,
 		"scan", "--config", rulesDir, "--json", "--metrics=off", "--quiet", "--disable-version-check",
 		"--x-ignore-semgrepignore-files", ".")
 	switch {

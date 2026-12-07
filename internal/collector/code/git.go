@@ -40,8 +40,9 @@ const killGrace = 5 * time.Second
 const maxStderr = 2000
 
 // run executes a subprocess in dir and returns its standard output. The error
-// of a failed run quotes the end of its standard error.
-func run(ctx context.Context, dir string, env []string, bin string, args ...string) ([]byte, error) {
+// of a failed run quotes the end of its standard error, redacted: Semgrep and
+// git may quote what they read.
+func (c *Collector) run(ctx context.Context, dir string, env []string, bin string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // the binaries are the operator's configuration, the arguments are built here
 	cmd.Dir = dir
 	cmd.Env = env
@@ -60,7 +61,7 @@ func run(ctx context.Context, dir string, env []string, bin string, args ...stri
 		if msg == "" {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %s", err, msg)
+		return nil, fmt.Errorf("%w: %s", err, c.redactor.redact(msg))
 	}
 	return stdout.Bytes(), nil
 }
@@ -86,7 +87,7 @@ func (c *Collector) clone(ctx context.Context, cloneURL, dir string) error {
 			"GIT_CONFIG_VALUE_0=Authorization: Basic "+auth,
 		)
 	}
-	_, err := run(runCtx, "", env, c.cfg.GitBin, "clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet", "--", cloneURL, dir)
+	_, err := c.run(runCtx, "", env, c.cfg.GitBin, "clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet", "--", cloneURL, dir)
 	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("clone timed out after %s (CRYPTOMAP_CODE_CLONE_TIMEOUT)", c.cfg.CloneTimeout)
 	}
@@ -96,7 +97,7 @@ func (c *Collector) clone(ctx context.Context, cloneURL, dir string) error {
 // head is the commit checked out in dir, or "" when dir is not a git
 // repository (or git refuses to read it).
 func (c *Collector) head(ctx context.Context, dir string) string {
-	out, err := run(ctx, dir, gitEnv(), c.cfg.GitBin, "rev-parse", "--verify", "HEAD")
+	out, err := c.run(ctx, dir, gitEnv(), c.cfg.GitBin, "rev-parse", "--verify", "HEAD")
 	if err != nil {
 		return ""
 	}
@@ -105,7 +106,7 @@ func (c *Collector) head(ctx context.Context, dir string) string {
 
 // lastCommitTime is the time of the last commit that touched path.
 func (c *Collector) lastCommitTime(ctx context.Context, dir, path string) (time.Time, error) {
-	out, err := run(ctx, dir, gitEnv(), c.cfg.GitBin, "log", "-1", "--format=%ct", "--", path)
+	out, err := c.run(ctx, dir, gitEnv(), c.cfg.GitBin, "log", "-1", "--format=%ct", "--", path)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -118,7 +119,7 @@ func (c *Collector) lastCommitTime(ctx context.Context, dir, path string) (time.
 
 // originName is the "host/org/repo" name of the origin remote of dir, or "".
 func (c *Collector) originName(ctx context.Context, dir string) string {
-	out, err := run(ctx, dir, gitEnv(), c.cfg.GitBin, "remote", "get-url", "origin")
+	out, err := c.run(ctx, dir, gitEnv(), c.cfg.GitBin, "remote", "get-url", "origin")
 	if err != nil {
 		return ""
 	}
