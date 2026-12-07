@@ -169,9 +169,8 @@ func TestClassicalKeyExchange(t *testing.T) {
 			t.Errorf("%+v", f)
 		}
 		for _, a := range inv.Assets {
-			// The user's value scores the finding but is not written back.
-			if a.SecrecyYears != nil {
-				t.Errorf("%s %s carries secrecy %d", a.Type, a.Natural, *a.SecrecyYears)
+			if set := a.SecrecyYears != nil; set != (a.Type == model.AssetEndpoint) {
+				t.Errorf("%s %s secrecy %v", a.Type, a.Natural, a.SecrecyYears)
 			}
 		}
 	})
@@ -641,11 +640,22 @@ func TestPersistIsIdempotent(t *testing.T) {
 		handshake(t, "a.example.com", "X25519", "P-256"),
 		observation(t, "a.example.com", model.ObsCertificate, cert("a.example.com", func(c *payload.Certificate) { c.NotAfter = now.AddDate(0, 0, 3) })),
 	}
-	inv := build(t, options(), obs...)
+	// The scan scored with a user's secrecy lifetime, which the report shows
+	// but the store must not be handed back: the user may have changed it.
+	o := options()
+	years := 25
+	o.Secrecy = func(model.AssetType, string) *int { return &years }
+	inv := build(t, o, obs...)
 
 	first := startRun(t, st, org, uuid.Nil, now)
 	if err := Persist(ctx, st, first, obs, inv); err != nil {
 		t.Fatal(err)
+	}
+	stored, _ := st.Assets(ctx, org, "")
+	for i, a := range stored {
+		if inv.Assets[i].SecrecyYears == nil || a.SecrecyYears != nil {
+			t.Errorf("asset %s: inventory secrecy %v, stored %v", a.Natural, inv.Assets[i].SecrecyYears, a.SecrecyYears)
+		}
 	}
 	before, _ := st.Findings(ctx, org)
 	second := startRun(t, st, org, first.SourceID, now.Add(time.Hour))
