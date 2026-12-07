@@ -2,8 +2,10 @@ package export
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,7 +72,10 @@ func algorithmRef(id string) string { return "algorithm:" + id }
 // algorithm, and dependencies from endpoints to certificates to keys and
 // algorithms.
 func WriteCBOM(w io.Writer, rep Report, algs Algorithms) error {
-	b := cbom{algs: algs, uses: map[inventory.Ref][]inventory.Use{}, links: map[inventory.Ref][]inventory.Link{}, names: map[inventory.Ref]string{}}
+	b := cbom{
+		algs: algs, uses: map[inventory.Ref][]inventory.Use{}, links: map[inventory.Ref][]inventory.Link{},
+		names: map[inventory.Ref]string{}, keyAlgorithm: map[inventory.Ref]string{},
+	}
 	for _, u := range rep.Uses {
 		b.uses[u.Asset] = append(b.uses[u.Asset], u)
 	}
@@ -79,6 +84,17 @@ func WriteCBOM(w io.Writer, rep Report, algs Algorithms) error {
 	}
 	for _, a := range rep.Assets {
 		b.names[a.Ref] = a.Name
+	}
+	// A key's algorithm is recorded as a use of the certificate that holds it.
+	for _, l := range rep.Links {
+		if l.Relation != model.RelationUsesKey {
+			continue
+		}
+		for _, u := range b.uses[l.From] {
+			if _, known := b.keyAlgorithm[l.To]; u.Context == model.ContextCertKey && !known {
+				b.keyAlgorithm[l.To] = algorithmRef(u.Algorithm)
+			}
+		}
 	}
 
 	components := []cdx.Component{}
@@ -126,6 +142,8 @@ type cbom struct {
 	uses  map[inventory.Ref][]inventory.Use
 	links map[inventory.Ref][]inventory.Link
 	names map[inventory.Ref]string
+	// keyAlgorithm is the algorithm reference of each key asset.
+	keyAlgorithm map[inventory.Ref]string
 }
 
 // asset is the component of one asset and the references it depends on.
@@ -169,31 +187,46 @@ func (b cbom) asset(a inventory.Asset) (cdx.Component, []string) {
 	case model.AssetEndpoint:
 		p := &cdx.CryptoProtocolProperties{Type: cdx.CryptoProtocolTypeUnknown}
 		switch a.Labels[inventory.LabelProtocol] {
-		case inventory.ProtocolTLS, inventory.ProtocolSMTP: // SMTP is observed through STARTTLS
+		case inventory.ProtocolTLS:
 			p.Type = cdx.CryptoProtocolTypeTLS
+		case inventory.ProtocolSMTP:
+			// Mail is TLS through STARTTLS; a server without it has no
+			// cryptographic protocol.
+			p.Type = cdx.CryptoProtocolTypeTLS
+			if a.Labels[inventory.LabelSMTPStartTLS] == "false" {
+				p.Type = cdx.CryptoProtocolTypeOther
+			}
 		case inventory.ProtocolSSH:
 			p.Type = cdx.CryptoProtocolTypeSSH
 		}
 		if versions := strings.Split(a.Labels[inventory.LabelTLSVersions], ","); versions[len(versions)-1] != "" {
 			p.Version = versions[len(versions)-1] // oldest first, so the last is the newest
 		}
-		// One suite per way the algorithms were seen: negotiated, supported.
-		byContext := map[string][]cdx.BOMReference{}
-		var contexts []string
+		// The cipher suites the endpoint negotiated, by the name the server
+		// sent, each with the key exchange of that handshake. What was only
+		// offered is in the dependencies, not here.
+		bySuite := map[string][]cdx.BOMReference{}
 		for _, u := range b.uses[a.Ref] {
-			if _, seen := byContext[u.Context]; !seen {
-				contexts = append(contexts, u.Context)
+			if u.Context != model.ContextNegotiated {
+				continue
 			}
-			if ref := cdx.BOMReference(algorithmRef(u.Algorithm)); !slices.Contains(byContext[u.Context], ref) {
-				byContext[u.Context] = append(byContext[u.Context], ref)
+			for _, ev := range u.Evidence {
+				var excerpt struct {
+					Cipher string `json:"cipher"`
+				}
+				if json.Unmarshal(ev.Excerpt, &excerpt) != nil || excerpt.Cipher == "" {
+					continue
+				}
+				if ref := cdx.BOMReference(algorithmRef(u.Algorithm)); !slices.Contains(bySuite[excerpt.Cipher], ref) {
+					bySuite[excerpt.Cipher] = append(bySuite[excerpt.Cipher], ref)
+				}
 			}
 		}
-		slices.Sort(contexts)
 		suites := []cdx.CipherSuite{}
-		for _, ctx := range contexts {
-			refs := byContext[ctx]
+		for _, name := range slices.Sorted(maps.Keys(bySuite)) {
+			refs := bySuite[name]
 			slices.Sort(refs)
-			suites = append(suites, cdx.CipherSuite{Name: ctx, Algorithms: &refs})
+			suites = append(suites, cdx.CipherSuite{Name: name, Algorithms: &refs})
 		}
 		if len(suites) > 0 {
 			p.CipherSuites = &suites
@@ -211,7 +244,10 @@ func (b cbom) asset(a inventory.Asset) (cdx.Component, []string) {
 		}
 	case model.AssetKey:
 		m := &cdx.RelatedCryptoMaterialProperties{
-			Type: cdx.RelatedCryptoMaterialTypePublicKey, ID: a.Natural, AlgorithmRef: first(model.ContextCertKey),
+			Type: cdx.RelatedCryptoMaterialTypePublicKey, ID: a.Natural, AlgorithmRef: cdx.BOMReference(b.keyAlgorithm[a.Ref]),
+		}
+		if ref := b.keyAlgorithm[a.Ref]; ref != "" {
+			deps = append(deps, ref)
 		}
 		if bits, err := strconv.Atoi(a.Labels[inventory.LabelKeyBits]); err == nil && bits > 0 {
 			m.Size = &bits

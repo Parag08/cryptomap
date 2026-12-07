@@ -196,6 +196,11 @@ func estate() export.Report {
 		return inventory.Use{UseKey: inventory.UseKey{Asset: a, Algorithm: alg, Purpose: p, Context: ctx}, Status: st, Confidence: 1}
 	}
 	kex := use(ep, "ecdhe-x25519", model.PurposeKeyExchange, model.ContextSupported, model.StatusVulnerable)
+	negotiated := use(ep, "x25519mlkem768", model.PurposeKeyExchange, model.ContextNegotiated, model.StatusHybrid)
+	negotiated.Evidence = []inventory.Evidence{
+		{Source: "external.tls", Excerpt: json.RawMessage(`{"version":"TLS 1.3","cipher":"TLS_AES_256_GCM_SHA384","group":"X25519MLKEM768"}`)},
+		{Source: "external.other", Excerpt: json.RawMessage(`not JSON`)},
+	}
 	return export.NewReport(service.ScanResult{
 		StartedAt: at, FinishedAt: at,
 		Inventory: inventory.Inventory{
@@ -212,17 +217,23 @@ func estate() export.Report {
 				{Ref: key, Name: "rsa 2048", Labels: map[string]string{inventory.LabelKeyBits: "2048"}},
 				{Ref: repo, Name: "acme/shop"},
 				{Ref: inventory.Ref{Type: model.AssetEndpoint, Natural: "idle.example.com:25"}},
+				{Ref: inventory.Ref{Type: model.AssetEndpoint, Natural: "plain.example.com:25"}, Labels: map[string]string{
+					inventory.LabelProtocol: inventory.ProtocolSMTP, inventory.LabelSMTPStartTLS: "false",
+				}},
+				{Ref: inventory.Ref{Type: model.AssetEndpoint, Natural: "mx.example.com:25"}, Labels: map[string]string{
+					inventory.LabelProtocol: inventory.ProtocolSMTP, inventory.LabelSMTPStartTLS: "true",
+				}},
 			},
 			Uses: []inventory.Use{
 				kex,
-				use(ep, "x25519mlkem768", model.PurposeKeyExchange, model.ContextNegotiated, model.StatusHybrid),
+				negotiated,
 				use(ep, "x25519mlkem768", model.PurposeKeyExchange, model.ContextSupported, model.StatusHybrid),
 				use(ep, "aes-256-gcm", model.PurposeEncryption, model.ContextNegotiated, model.StatusSafe),
 				use(ssh, "ed25519", model.PurposeSignature, model.ContextSupported, model.StatusVulnerable),
 				use(ssh, "made-up-kex", model.PurposeKeyExchange, model.ContextSupported, model.StatusUnknown),
 				use(cert, "rsa-2048", model.PurposeSignature, model.ContextCertSig, model.StatusVulnerable),
 				use(cert, "sha256", model.PurposeHash, model.ContextCertSig, model.StatusWeakened),
-				use(key, "rsa-2048", model.PurposeSignature, model.ContextCertKey, model.StatusVulnerable),
+				use(cert, "rsa-2048", model.PurposeSignature, model.ContextCertKey, model.StatusVulnerable), // the key's algorithm is a use of its certificate
 				use(root, "ecdsa-p384", model.PurposeSignature, model.ContextCertSig, model.StatusVulnerable),
 				use(repo, "rsa", model.PurposeEncryption, model.ContextCodeCall, model.StatusVulnerable),
 				use(repo, "rsa", model.PurposeSignature, model.ContextCodeCall, model.StatusVulnerable),
@@ -258,8 +269,9 @@ func TestCBOM(t *testing.T) {
 	}
 
 	ep := b.Components[b.component(t, "asset:endpoint:shop.example.com:443")].Crypto
-	if ep.AssetType != "protocol" || ep.Protocol.Type != "tls" || ep.Protocol.Version != "TLS 1.3" || len(ep.Protocol.Suites) != 2 ||
-		ep.Protocol.Suites[0].Name != "negotiated" || !slices.Equal(ep.Protocol.Suites[1].Algorithms, []string{"algorithm:ecdhe-x25519", "algorithm:x25519mlkem768"}) {
+	if ep.AssetType != "protocol" || ep.Protocol.Type != "tls" || ep.Protocol.Version != "TLS 1.3" || len(ep.Protocol.Suites) != 1 ||
+		// The suite the server negotiated, by name; what it only offers is not a suite.
+		ep.Protocol.Suites[0].Name != "TLS_AES_256_GCM_SHA384" || !slices.Equal(ep.Protocol.Suites[0].Algorithms, []string{"algorithm:x25519mlkem768"}) {
 		t.Errorf("endpoint: %+v", ep)
 	}
 	if got := b.dependsOn("asset:endpoint:shop.example.com:443"); !slices.Equal(got, []string{
@@ -269,6 +281,15 @@ func TestCBOM(t *testing.T) {
 	}
 	if ssh := b.Components[b.component(t, "asset:endpoint:shop.example.com:22")].Crypto.Protocol; ssh.Type != "ssh" || ssh.Version != "" {
 		t.Errorf("ssh endpoint: %+v", ssh)
+	}
+	// Mail is TLS only when the server offers STARTTLS.
+	for ref, want := range map[string]string{"asset:endpoint:plain.example.com:25": "other", "asset:endpoint:mx.example.com:25": "tls"} {
+		if got := b.Components[b.component(t, ref)].Crypto.Protocol.Type; got != want {
+			t.Errorf("%s: protocol type %s, want %s", ref, got, want)
+		}
+	}
+	if got := b.dependsOn("asset:key:spki-1"); !slices.Equal(got, []string{"algorithm:rsa-2048"}) {
+		t.Errorf("key depends on %v", got)
 	}
 	// An endpoint nothing is known about is still a valid component.
 	if idle := b.Components[b.component(t, "asset:endpoint:idle.example.com:25")]; idle.Crypto.Protocol.Type != "unknown" ||
@@ -372,8 +393,20 @@ func TestCBOMValidates(t *testing.T) {
 		}
 		b := writeCBOM(t, export.NewReport(service.ScanResult{Inventory: inv}))
 		types := map[string]int{}
+		named := 0
 		for _, c := range b.Components {
 			types[c.Crypto.AssetType]++
+			if c.Crypto.AssetType == "related-crypto-material" && c.Crypto.Material.AlgRef == "" {
+				t.Errorf("key %s has no algorithm", c.Ref)
+			}
+			for _, s := range c.Crypto.Protocol.Suites {
+				if strings.HasPrefix(s.Name, "TLS_") {
+					named++
+				}
+			}
+		}
+		if named == 0 {
+			t.Error("no endpoint lists a negotiated cipher suite by name")
 		}
 		for _, want := range []string{"algorithm", "certificate", "protocol", "related-crypto-material"} {
 			if types[want] == 0 {
