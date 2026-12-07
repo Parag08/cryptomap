@@ -28,7 +28,7 @@ func testConfig() config.Code {
 	return config.Code{
 		GitHubURL: "https://github.com", GitHubAPIURL: "https://api.github.com", GitHubAPITimeout: 5 * time.Second,
 		GitBin: "git", CloneTimeout: 30 * time.Second,
-		SemgrepBin: "semgrep", SemgrepTimeout: 30 * time.Second,
+		SemgrepBin: "semgrep", SemgrepTimeout: 30 * time.Second, SemgrepJobs: 2,
 		LowConfidenceGlobs:  []string{"**/test/**", "**/*_test.go", "**/vendor/**"},
 		SnippetMaxLines:     5,
 		SnippetMaxLineBytes: 300,
@@ -815,7 +815,7 @@ func TestListRepos(t *testing.T) {
 			cfg := testConfig()
 			cfg.GitHubAPIURL, cfg.GitHubAPITimeout = api.URL+"/", 300*time.Millisecond
 			e := newEnv(t, cfg)
-			got, err := e.c.listRepos(context.Background(), "acme")
+			got, err := e.c.listRepos(context.Background(), "acme", e.c.cfg.GitHubToken.Reveal())
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("error %v, want %q", err, tc.wantErr)
@@ -836,6 +836,34 @@ func TestListRepos(t *testing.T) {
 	e.fakeSemgrep(semgrepReport())
 	if _, err := e.collect("github.com/acme"); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("error: %v", err)
+	}
+	e.assertNoTemp()
+}
+
+// The server passes each source's own token as a target param; it replaces
+// the configured one for the API call and for the clone.
+func TestTargetTokenReplacesTheConfiguredOne(t *testing.T) {
+	url, _ := hosting(t, "acme", map[string]map[string]string{"billing": sampleFiles})
+	var auth []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`[{"name":"billing"}]`))
+	}))
+	defer api.Close()
+	cfg := testConfig()
+	cfg.GitHubURL, cfg.GitHubAPIURL, cfg.GitHubToken = url, api.URL, "ghp_operator"
+	e := newEnv(t, cfg)
+	e.fakeSemgrep(semgrepReport())
+	r := &result{}
+	target := collector.Target{Kind: collector.TargetRepo, Ref: "github.com/acme", Params: map[string]string{ParamToken: "ghp_source"}}
+	if err := e.c.Collect(context.Background(), target, r); err != nil {
+		t.Fatal(err)
+	}
+	if len(auth) != 1 || auth[0] != "Bearer ghp_source" {
+		t.Errorf("the API was asked with %q, want the source's token", auth)
+	}
+	if len(r.errors) != 0 {
+		t.Errorf("errors: %+v", r.errors)
 	}
 	e.assertNoTemp()
 }

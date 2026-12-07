@@ -279,7 +279,7 @@ Rules the schema must uphold:
 - **Resolution.** A finding is resolved only when a run finishes `succeeded` without reporting it, and the run that last reported it was an earlier run of the same source. A `partial` or `failed` run resolves nothing, a run of another source resolves nothing, and a run that started before the one that last reported the finding resolves nothing. An accepted finding that disappears is resolved too; a resolved finding seen again is reopened under the same id, unless the report is older than the resolution (an older run reporting late). A crypto use is never deleted or flagged: its `last_seen` and `last_scan_run_id` simply stop advancing.
 - **References are checked.** A write that names a source, scan run, owner or user must name one in the same organization, in both stores. `last_scan_run_id` may be empty (a result stored without a run), and such a finding is never resolved by a scan.
 - **Evidence outlives observations.** Observations are append-only and pruned after `CRYPTOMAP_OBSERVATION_RETENTION_DAYS` by dropping monthly partitions (calendar months in UTC, created on first use by a database function). A month is dropped only once all of it is past the window, so an observation can outlive the window by up to a month. The retention pass (`service.Retention`) also reopens findings whose acceptance has ended. `evidence` keeps the latest excerpt per crypto use and source (the handshake result, API field or redacted snippet shown in the UI), so pruning never removes what a finding is based on. `observation_id` is a soft reference and may point at a pruned row.
-- **Scans run as jobs.** `internal/jobs` runs on `riverqueue/river`, whose tables (`river_job` and friends) are created by goose migrations 00003 and 00004, copied from River's own. A job holds IDs only. Queuing a scan creates a `queued` scan run and a `scan.domain` job; a worker inside `cryptomap serve` (`--workers=false` turns them off) marks it `running`, scans with the collectors the registry lists for the source kind, stores the result and finishes it: `succeeded`, `partial` when some hosts failed or the scan covered only part of the source (a CLI scan with `--hosts`, `--ports` or `--discover=false`), `failed` when the scan could not run or nothing answered. A source without `verified_at` is refused by the collectors, so its run fails. `scan_runs.counts` holds the totals, `errors` (every collector error) and the first `CRYPTOMAP_SCAN_MAX_STORED_ERRORS` messages.
+- **Scans run as jobs.** `internal/jobs` runs on `riverqueue/river`, whose tables (`river_job` and friends) are created by goose migrations 00003 and 00004, copied from River's own. A job holds IDs only. Queuing a scan creates a `queued` scan run and a `scan.domain`, `scan.aws` or `scan.repo` job, by the source's kind; a worker inside `cryptomap serve` (`--workers=false` turns them off) marks it `running`, scans with the collectors the registry lists for the source kind, stores the result and finishes it: `succeeded`, `partial` when some hosts failed or the scan covered only part of the source (a CLI scan with `--hosts`, `--ports` or `--discover=false`), `failed` when the scan could not run or nothing answered. A domain without `verified_at` is refused by the collectors, so its run fails. An AWS or GitHub source has no DNS record to verify: its worker decrypts the source's credentials when the job runs (they are never in the job) and scans with those alone. An AWS source is read only through the role stored with it, never with the server's own identity, and a repository only with the token stored with it, never with `CRYPTOMAP_GITHUB_TOKEN`; a source without stored access (one created by `scan aws --db` or `scan repo --db`, or a local path) is refused. `scan_runs.counts` holds the totals, `errors` (every collector error) and the first `CRYPTOMAP_SCAN_MAX_STORED_ERRORS` messages.
 - **A killed worker leaves the run retryable.** A scan that is interrupted (shutdown, crash, timeout, store failure) leaves its run `running` and its job in the queue; the next attempt scans again under the same run, which is safe because results are upserts (raw observations are stored again). After `CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS` the run is finished as `failed`. A job whose process died without a trace is picked up after `CRYPTOMAP_JOB_RESCUE_AFTER`.
 - **Housekeeping is a job too.** The retention pass runs when the workers start and every `CRYPTOMAP_RETENTION_INTERVAL`.
 - **Explainable, recomputable results.** `crypto_uses.registry_version`, `scan_runs.registry_version` / `rules_version` and `findings.risk_factors` record what produced a status or score. When `data/*.yaml` changes, a re-classify job recomputes from stored crypto uses without re-scanning.
@@ -392,10 +392,10 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 |---|---|---|
 | POST | `/login`, `/logout` | Dashboard session (form post, CSRF-protected) |
 | GET | `/api/v1/sources`, `/api/v1/sources/{id}` | List sources; one source with its verification record |
-| POST | `/api/v1/sources` | Add a domain (AWS account / GitHub org in Week 3) |
+| POST | `/api/v1/sources` | Add a domain, an AWS account (`role_arn`, `external_id`) or a GitHub organization or repository (optional `token`). Credentials are stored encrypted and never returned |
 | POST | `/api/v1/sources/{id}/verify` | Check DNS TXT ownership |
 | GET | `/api/v1/sources/{id}/scans` | Scans of a source, newest first |
-| POST | `/api/v1/sources/{id}/scans` | Start a scan; 403 until the source is verified |
+| POST | `/api/v1/sources/{id}/scans` | Start a scan; 403 until a domain is verified. AWS and GitHub sources need no DNS record: reading them with the stored credentials is the proof |
 | GET | `/api/v1/scans/{id}` | Scan status and counts |
 | GET | `/api/v1/assets` | Filterable asset list |
 | GET | `/api/v1/assets/{id}` | Asset with crypto uses, evidence, findings |
@@ -425,7 +425,7 @@ Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) s
 | Path | Page |
 |---|---|
 | `/` | Overview: achievable readiness first, total and blocked count beside it, trend, status breakdown, per-source and per-surface tiles, top priorities, quick wins |
-| `/sources`, `/sources/{id}` | Add a domain, TXT record to publish, verify, scan now, scan history |
+| `/sources`, `/sources/{id}` | Add a domain, an AWS account (role ARN, external ID, link to the read-only policy JSON) or a GitHub organization; TXT record to publish and verify for a domain; scan now; scan history |
 | `/findings`, `/findings/{id}` | Filtered, risk-sorted table; one finding with its score factors, history, and the accept form |
 | `/assets`, `/assets/{id}` | Asset table; one asset with crypto uses, evidence, findings, and the owner and secrecy-lifetime form |
 | `/roadmap` | Open findings grouped by rule under Now, Next and Blocked |
@@ -466,7 +466,7 @@ CRYPTOMAP_CTLOG_MAX_BYTES, CRYPTOMAP_SCAN_MAX_HOSTS, CRYPTOMAP_CERT_EXPIRY_WARN_
 CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS, CRYPTOMAP_AWS_HOME_REGION,
 CRYPTOMAP_AWS_MAX_ATTEMPTS, CRYPTOMAP_AWS_RETRY_MAX_BACKOFF
 CRYPTOMAP_GITHUB_URL, CRYPTOMAP_GITHUB_API_URL, CRYPTOMAP_GITHUB_API_TIMEOUT, CRYPTOMAP_GIT_BIN,
-CRYPTOMAP_CODE_CLONE_TIMEOUT, CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_SEMGREP_TIMEOUT, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS,
+CRYPTOMAP_CODE_CLONE_TIMEOUT, CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_SEMGREP_TIMEOUT, CRYPTOMAP_SEMGREP_JOBS, CRYPTOMAP_SEMGREP_MAX_MEMORY_MB, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS,
 CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES, CRYPTOMAP_CODE_SECRET_MIN_LENGTH,
 CRYPTOMAP_CODE_MANIFEST_MAX_BYTES
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
@@ -487,7 +487,7 @@ Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a 
   - A sealed value is `version (1 byte) | key id (4 bytes) | nonce (12 bytes) | ciphertext and tag`. The key id names the key that sealed it: a value sealed under another `CRYPTOMAP_SECRET_KEY` is reported as such instead of as corrupt, and rotation can later hold the old key beside the new one. **There is no rotation yet: changing `CRYPTOMAP_SECRET_KEY` makes stored credentials unreadable**, and they must be entered again.
   - `service.Credentials` binds each value to its organization and source (GCM additional data), so a row copied to another source does not decrypt. It stores into `sources.config_encrypted`; the store never sees plaintext.
   - Decrypted values travel as `secrets.Value`, which prints, logs and marshals as `[redacted]` under every `fmt` verb, `slog` and JSON. Errors from decryption carry neither the value nor the key.
-- AWS access via assumed role with external ID and the published read-only policy.
+- AWS access via assumed role with external ID and the published read-only policy (served to signed-in users at `/sources/aws/readonly-policy.json`). The role must be in the account it is added for.
 - GitHub access: read-only contents scope; clones deleted after each scan.
 - Passwords hashed with argon2id; session and API tokens stored as SHA-256 hashes, never in clear. API tokens have scopes and an optional expiry.
 - Every query is scoped to the caller's organization.

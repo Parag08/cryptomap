@@ -43,7 +43,9 @@ type SourceStore interface {
 
 // ScanQueue queues scans (jobs.Queue).
 type ScanQueue interface {
-	EnqueueDomainScan(ctx context.Context, orgID, sourceID uuid.UUID) (model.ScanRun, error)
+	// EnqueueScan queues a scan of a source of the given kind (KindDomain,
+	// KindAWS or KindRepo).
+	EnqueueScan(ctx context.Context, orgID, sourceID uuid.UUID, kind string) (model.ScanRun, error)
 }
 
 // TXTResolver looks up DNS TXT records.
@@ -59,6 +61,8 @@ type Sources struct {
 	dns   TXTResolver
 	log   *slog.Logger
 	now   func() time.Time
+	// connectors is nil on a server without AWS and GitHub sources.
+	connectors *Connectors
 }
 
 // NewSources returns the use case.
@@ -168,21 +172,37 @@ func (s *Sources) Verify(ctx context.Context, orgID, id uuid.UUID) (model.Source
 	return src, nil
 }
 
-// StartScan queues a scan of a source. An unverified source is
-// ErrNotVerified: nothing is queued and nothing is probed.
+// StartScan queues a scan of a source. An unverified domain is
+// ErrNotVerified: nothing is queued and nothing is probed. An AWS account or
+// a repository needs no DNS record: the scan reads it with the access its
+// owner gave, and fails if that access does not work.
 func (s *Sources) StartScan(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error) {
 	src, err := s.store.Source(ctx, orgID, id)
 	if err != nil {
 		return model.ScanRun{}, err
 	}
-	if src.Kind != KindDomain {
-		return model.ScanRun{}, fmt.Errorf("%w: scanning a %s source is not supported yet", store.ErrInvalid, src.Kind)
+	switch src.Kind {
+	case KindDomain:
+		if src.VerifiedAt == nil {
+			return model.ScanRun{}, fmt.Errorf("%w: prove ownership of %s first by publishing its TXT record, then verify the source",
+				ErrNotVerified, src.Ref)
+		}
+	case KindAWS, KindRepo:
+		if s.connectors == nil {
+			return model.ScanRun{}, fmt.Errorf("%w: %w", store.ErrInvalid, errNoConnectors)
+		}
+		// Checked before queueing, so a source that cannot be scanned (an
+		// account added from the command line, without a role) says so now.
+		if _, err := s.connectors.Target(ctx, src); err != nil {
+			if errors.Is(err, ErrNoCredentials) {
+				return model.ScanRun{}, fmt.Errorf("%w: %w", store.ErrInvalid, err)
+			}
+			return model.ScanRun{}, err
+		}
+	default:
+		return model.ScanRun{}, fmt.Errorf("%w: scanning a %s source is not supported", store.ErrInvalid, src.Kind)
 	}
-	if src.VerifiedAt == nil {
-		return model.ScanRun{}, fmt.Errorf("%w: prove ownership of %s first by publishing its TXT record, then verify the source",
-			ErrNotVerified, src.Ref)
-	}
-	return s.queue.EnqueueDomainScan(ctx, orgID, id)
+	return s.queue.EnqueueScan(ctx, orgID, id, src.Kind)
 }
 
 // Scan returns one scan run.

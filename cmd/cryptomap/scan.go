@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,7 +60,7 @@ func newScanCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newScanDomainCmd())
+	cmd.AddCommand(newScanDomainCmd(), newScanAWSCmd(), newScanRepoCmd(), newScanAllCmd())
 	return cmd
 }
 
@@ -135,11 +136,153 @@ and CRYPTOMAP_SCAN_MAX_HOSTS (see .env.example).`,
 	cmd.Flags().BoolVar(&f.discover, "discover", false, "find subdomains in certificate transparency logs (default: on without --hosts, off with it)")
 	cmd.Flags().StringVar(&f.ports, "ports", "", "comma-separated ports for hosts given without one (default: CRYPTOMAP_SCAN_PORTS)")
 	cmd.Flags().BoolVar(&f.owned, "i-own-this", false, "confirm you own, or are authorized to assess, every host scanned")
-	cmd.Flags().BoolVar(&f.db, "db", false, "also store the scan in the database at CRYPTOMAP_DATABASE_URL (default: on when that variable is set)")
+	addReportFlags(cmd, &f, true)
+	return cmd
+}
+
+// addReportFlags adds the flags every scan command shares. --db is left out
+// for a command whose result is not one source's scan run.
+func addReportFlags(cmd *cobra.Command, f *scanFlags, db bool) {
+	if db {
+		cmd.Flags().BoolVar(&f.db, "db", false, "also store the scan in the database at CRYPTOMAP_DATABASE_URL (default: on when that variable is set)")
+	}
 	cmd.Flags().StringVar(&f.out, "out", "", "write the report to this file instead of standard output")
 	cmd.Flags().StringVar(&f.format, "format", formatTable, "table, json, cbom or csv")
 	cmd.Flags().StringSliceVar(&f.failOn, "fail-on", nil, "exit 2 when a finding has this severity or worse, or this rule id")
-	return cmd
+}
+
+// scanEnv is what every scan command needs once its flags are checked:
+// configuration, the classification data and where the result goes.
+type scanEnv struct {
+	gen    config.General
+	scan   config.Scan
+	rk     config.Risk
+	aws    config.AWS
+	code   config.Code
+	db     config.Database
+	jobs   config.Jobs
+	ov     config.Overview
+	log    *slog.Logger
+	reg    *classify.Registry
+	engine *pipeline.Engine
+	fail   failOn
+	// store is whether the scan is also written to the database.
+	store bool
+}
+
+// newScanEnv checks the report flags and loads the configuration and data
+// files. Nothing is connected to yet: every mistake that can be found
+// without scanning is found here.
+func newScanEnv(cmd *cobra.Command, f scanFlags) (*scanEnv, error) {
+	if !slices.Contains(formats, f.format) {
+		return nil, fmt.Errorf("--format must be one of %s, got %q", strings.Join(formats, ", "), f.format)
+	}
+	// pflag turns --fail-on "" into an empty list, which would gate nothing.
+	if cmd.Flags().Changed("fail-on") && len(f.failOn) == 0 {
+		return nil, errors.New("--fail-on is empty: give a severity or a rule id")
+	}
+	src, err := config.FromOS()
+	if err != nil {
+		return nil, err
+	}
+	var e scanEnv
+	if err := config.Load(src, &e.gen, &e.scan, &e.rk, &e.aws, &e.code); err != nil {
+		return nil, err
+	}
+	if e.log, err = newLogger(cmd.ErrOrStderr(), e.gen.LogLevel); err != nil {
+		return nil, err
+	}
+	if db := cmd.Flags().Lookup("db"); db != nil {
+		e.store = f.db
+		if !db.Changed {
+			e.store = src.Has("CRYPTOMAP_DATABASE_URL")
+		}
+	}
+	if e.store {
+		// Loaded before the scan, so a missing URL fails before the first connection.
+		if err := config.Load(src, &e.db, &e.jobs, &e.ov); err != nil {
+			return nil, fmt.Errorf("--db: %w", err)
+		}
+	}
+	fsys := data.FS(e.gen.DataDir)
+	if e.reg, err = classify.Load(fsys, e.log); err != nil {
+		return nil, err
+	}
+	if e.engine, err = pipeline.New(fsys, e.reg); err != nil {
+		return nil, err
+	}
+	if e.fail, err = parseFailOn(f.failOn, e.engine.RuleIDs()); err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+// scanOf builds the scan of one kind of target from the collector registry.
+func (e *scanEnv) scanOf(kind collector.TargetKind) (*service.Scan, error) {
+	collectors, err := collector.For(kind, collector.Deps{
+		Scan: e.scan, AWS: e.aws, Code: e.code, DataDir: e.gen.DataDir, RulesDir: e.gen.RulesDir, Algorithms: e.reg, Logger: e.log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return service.NewScan(collectors, e.engine, e.log,
+		service.ScanConfig{CertExpiryWarnDays: e.scan.CertExpiryWarnDays, DefaultSecrecyYears: e.rk.DefaultSecrecyYears}, time.Now), nil
+}
+
+// defaultPorts is CRYPTOMAP_SCAN_PORTS as a target param.
+func (e *scanEnv) defaultPorts() string {
+	ports := make([]string, len(e.scan.Ports))
+	for i, p := range e.scan.Ports {
+		ports[i] = strconv.Itoa(p)
+	}
+	return strings.Join(ports, ",")
+}
+
+// run scans one target, stores the scan when asked to, and reports it.
+// limited marks a scan that covers only part of its source.
+func (e *scanEnv) run(cmd *cobra.Command, f scanFlags, svc *service.Scan, target collector.Target, limited bool) error {
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var (
+		res service.ScanResult
+		err error
+	)
+	if e.store {
+		versions := service.RunsConfig{RegistryVersion: e.reg.Version(), RulesVersion: e.engine.RulesVersion(), MaxStoredErrors: e.jobs.MaxStoredErrors}
+		sizes := service.ReadinessConfig{TopFindings: e.ov.TopFindings, TrendRuns: e.ov.TrendRuns}
+		res, err = scanIntoDatabase(ctx, e.db, versions, sizes, e.engine, e.log, svc, target, limited)
+	} else {
+		res, err = svc.Run(ctx, target)
+	}
+	if err != nil {
+		return err
+	}
+	return e.report(cmd, f, res)
+}
+
+// report writes the report and turns the result into the exit code.
+func (e *scanEnv) report(cmd *cobra.Command, f scanFlags, res service.ScanResult) error {
+	rep := export.NewReport(res)
+	if err := writeReport(cmd.OutOrStdout(), f, rep, e.reg); err != nil {
+		return err
+	}
+	if err := res.Checked(); err != nil {
+		return err
+	}
+	if matched := e.fail.matches(rep); len(matched) > 0 {
+		return &exitCodeError{code: exitFindings, err: fmt.Errorf("%d finding(s) match --fail-on %s; the worst: %s on %s (%s, risk %.1f)",
+			len(matched), strings.Join(f.failOn, ","), matched[0].RuleID, matched[0].Asset.Natural, matched[0].Severity, matched[0].RiskScore)}
+	}
+	return nil
+}
+
+// domainName checks and lower-cases a <root> argument.
+func domainName(root string) (string, error) {
+	name := strings.ToLower(strings.TrimSuffix(root, "."))
+	if name == "" || strings.ContainsAny(name, " /:,") {
+		return "", fmt.Errorf("%q is not a domain name", root)
+	}
+	return name, nil
 }
 
 func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
@@ -148,58 +291,16 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 		return fmt.Errorf("%w: pass --i-own-this to confirm you own, or are authorized to assess, %s and every host in --hosts",
 			collector.ErrOwnershipNotProven, root)
 	}
-	if !slices.Contains(formats, f.format) {
-		return fmt.Errorf("--format must be one of %s, got %q", strings.Join(formats, ", "), f.format)
-	}
-	// pflag turns --fail-on "" into an empty list, which would gate nothing.
-	if cmd.Flags().Changed("fail-on") && len(f.failOn) == 0 {
-		return errors.New("--fail-on is empty: give a severity or a rule id")
-	}
-	target := collector.Target{Kind: collector.TargetDomain, Ref: strings.ToLower(strings.TrimSuffix(root, ".")), OwnershipProven: true}
-	if target.Ref == "" || strings.ContainsAny(target.Ref, " /:,") {
-		return fmt.Errorf("%q is not a domain name", root)
-	}
-
-	src, err := config.FromOS()
+	name, err := domainName(root)
 	if err != nil {
 		return err
 	}
-	var (
-		gen  config.General
-		scan config.Scan
-		rk   config.Risk
-	)
-	if err := config.Load(src, &gen, &scan, &rk); err != nil {
-		return err
-	}
-	log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
+	e, err := newScanEnv(cmd, f)
 	if err != nil {
 		return err
 	}
-
-	if !cmd.Flags().Changed("db") {
-		f.db = src.Has("CRYPTOMAP_DATABASE_URL")
-	}
-	var (
-		db   config.Database
-		jobs config.Jobs
-		ov   config.Overview
-	)
-	if f.db {
-		// Loaded before the scan, so a missing URL fails before the first connection.
-		if err := config.Load(src, &db, &jobs, &ov); err != nil {
-			return fmt.Errorf("--db: %w", err)
-		}
-	}
-
-	target.Params = map[string]string{collector.ParamPorts: f.ports}
-	if f.ports == "" {
-		ports := make([]string, len(scan.Ports))
-		for i, p := range scan.Ports {
-			ports[i] = strconv.Itoa(p)
-		}
-		target.Params[collector.ParamPorts] = strings.Join(ports, ",")
-	}
+	target := collector.Target{Kind: collector.TargetDomain, Ref: name, OwnershipProven: true}
+	target.Params = map[string]string{collector.ParamPorts: cmp.Or(f.ports, e.defaultPorts())}
 	if f.hostsFile != "" {
 		hosts, err := readHosts(f.hostsFile)
 		if err != nil {
@@ -210,70 +311,26 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	if !cmd.Flags().Changed("discover") {
 		f.discover = f.hostsFile == ""
 	}
-	var discoverer *discover.Discoverer
+	svc, err := e.scanOf(target.Kind)
+	if err != nil {
+		return err
+	}
 	if f.discover {
 		target.Params[collector.ParamDiscover] = "true"
-		if discoverer, err = discover.New(scan); err != nil {
+		discoverer, err := discover.New(e.scan)
+		if err != nil {
 			return err
 		}
-	}
-
-	fsys := data.FS(gen.DataDir)
-	reg, err := classify.Load(fsys, log)
-	if err != nil {
-		return err
-	}
-	engine, err := pipeline.New(fsys, reg)
-	if err != nil {
-		return err
-	}
-	fail, err := parseFailOn(f.failOn, engine.RuleIDs())
-	if err != nil {
-		return err
-	}
-	collectors, err := collector.For(target.Kind, collector.Deps{Scan: scan, Algorithms: reg, Logger: log})
-	if err != nil {
-		return err
-	}
-
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	svc := service.NewScan(collectors, engine, log,
-		service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}, time.Now)
-	if discoverer != nil {
 		svc.WithDiscovery(discoverer)
 	}
-	var res service.ScanResult
-	if f.db {
-		versions := service.RunsConfig{RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jobs.MaxStoredErrors}
-		// A scan of listed hosts, chosen ports or the root alone says nothing
-		// about the rest of the domain.
-		limited := f.hostsFile != "" || cmd.Flags().Changed("ports") || !f.discover
-		sizes := service.ReadinessConfig{TopFindings: ov.TopFindings, TrendRuns: ov.TrendRuns}
-		res, err = scanIntoDatabase(ctx, db, versions, sizes, engine, log, svc, target, limited)
-	} else {
-		res, err = svc.Run(ctx, target)
-	}
-	if err != nil {
-		return err
-	}
-
-	rep := export.NewReport(res)
-	if err := writeReport(cmd.OutOrStdout(), f, rep, reg); err != nil {
-		return err
-	}
-	if err := res.Checked(); err != nil {
-		return err
-	}
-	if matched := fail.matches(rep); len(matched) > 0 {
-		return &exitCodeError{code: exitFindings, err: fmt.Errorf("%d finding(s) match --fail-on %s; the worst: %s on %s (%s, risk %.1f)",
-			len(matched), strings.Join(f.failOn, ","), matched[0].RuleID, matched[0].Asset.Natural, matched[0].Severity, matched[0].RiskScore)}
-	}
-	return nil
+	// A scan of listed hosts, chosen ports or the root alone says nothing
+	// about the rest of the domain.
+	limited := f.hostsFile != "" || cmd.Flags().Changed("ports") || !f.discover
+	return e.run(cmd, f, svc, target, limited)
 }
 
 // scanIntoDatabase runs the scan as a scan run of the organization's source
-// for the domain. A scan that ran is returned even when its run was stored
+// for the target. A scan that ran is returned even when its run was stored
 // as failed (nothing answered), so the report is still printed. A run that
 // completes also stores the readiness scores, as a run on the server does.
 func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsConfig, sizes service.ReadinessConfig, scoring service.Scoring, log *slog.Logger, svc *service.Scan, target collector.Target, limited bool) (service.ScanResult, error) {
@@ -295,7 +352,7 @@ func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsC
 		return service.ScanResult{}, fmt.Errorf("--db: %w", err)
 	}
 	runs := service.NewScanRuns(st, log, cfg, time.Now).WithReadiness(scores)
-	source, err := runs.EnsureSource(ctx, orgs[0], string(target.Kind), target.Ref)
+	source, err := runs.EnsureSource(ctx, orgs[0], service.SourceKind(target.Kind), target.Ref)
 	if err != nil {
 		return service.ScanResult{}, fmt.Errorf("--db: %w", err)
 	}

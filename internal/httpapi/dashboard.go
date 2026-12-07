@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	awspolicy "github.com/Parag08/cryptomap/deploy/aws"
 	"github.com/Parag08/cryptomap/internal/auth"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/service"
@@ -50,11 +51,13 @@ type Dashboard struct {
 
 // Dashboard paths.
 const (
-	sourcesPath  = "/sources"
-	findingsPath = "/findings"
-	assetsPath   = "/assets"
-	roadmapPath  = "/roadmap"
-	exportsPath  = "/exports"
+	sourcesPath = "/sources"
+	// awsPolicyPath has two segments under /sources, so it is no source id.
+	awsPolicyPath = "/sources/aws/readonly-policy.json"
+	findingsPath  = "/findings"
+	assetsPath    = "/assets"
+	roadmapPath   = "/roadmap"
+	exportsPath   = "/exports"
 )
 
 // Routes registers the pages. The router it is given already requires a
@@ -63,6 +66,7 @@ const (
 func (d *Dashboard) Routes(r chi.Router) {
 	r.Get(sourcesPath, d.sources)
 	r.Post(sourcesPath, d.addSource)
+	r.Get(awsPolicyPath, d.awsPolicy)
 	r.Get(sourcesPath+"/{id}", d.source)
 	r.Post(sourcesPath+"/{id}/verify", d.verifySource)
 	r.Post(sourcesPath+"/{id}/scans", d.startScan)
@@ -157,26 +161,29 @@ func seeOther(w http.ResponseWriter, r *http.Request, path, notice string) {
 // notices are the confirmations a redirect can ask the next page to show.
 // Only these keys are honoured, so a link cannot put its own text on a page.
 var notices = map[string]string{
-	"added":    "Domain added. Publish the TXT record below, then verify.",
-	"verified": "Ownership verified. You can scan this domain now.",
-	"queued":   "Scan queued. Reload this page to follow it.",
-	"saved":    "Saved. Risk scores change at the next scan.",
+	"added":     "Domain added. Publish the TXT record below, then verify.",
+	"connected": "Source added. You can scan it now.",
+	"verified":  "Ownership verified. You can scan this domain now.",
+	"queued":    "Scan queued. Reload this page to follow it.",
+	"saved":     "Saved. Risk scores change at the next scan.",
 }
 
 func notice(r *http.Request) string { return notices[r.URL.Query().Get("done")] }
 
 func (d *Dashboard) sources(w http.ResponseWriter, r *http.Request) {
-	d.sourcesPage(w, r, http.StatusOK, "", "", "")
+	d.sourcesPage(w, r, http.StatusOK, web.SourceForm{})
 }
 
-func (d *Dashboard) sourcesPage(w http.ResponseWriter, r *http.Request, status int, domain, name, errText string) {
+// sourcesPage shows the Sources page; form is what was typed into a refused
+// form, with the reason. Secrets (external id, token) are never shown again.
+func (d *Dashboard) sourcesPage(w http.ResponseWriter, r *http.Request, status int, form web.SourceForm) {
 	shell, id := d.shell(r, sourcesPath, "")
 	sources, err := d.Sources.List(r.Context(), id.OrgID)
 	if err != nil {
 		d.userError(w, r, err)
 		return
 	}
-	v := web.SourcesView{Shell: shell, Domain: domain, Name: name, Error: errText}
+	v := web.SourcesView{Shell: shell, Form: form, PolicyURL: awsPolicyPath}
 	for _, s := range sources {
 		row := web.SourceRow{Source: s}
 		runs, err := d.Sources.Scans(r.Context(), id.OrgID, s.ID)
@@ -194,19 +201,49 @@ func (d *Dashboard) sourcesPage(w http.ResponseWriter, r *http.Request, status i
 
 func (d *Dashboard) addSource(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.FromContext(r.Context())
-	domain, name := r.PostFormValue("domain"), r.PostFormValue("name")
-	src, err := d.Sources.CreateDomain(r.Context(), id.OrgID, domain, name)
+	form := web.SourceForm{
+		Kind: r.PostFormValue("kind"), Ref: r.PostFormValue("ref"), Name: r.PostFormValue("name"),
+		RoleARN: r.PostFormValue("role_arn"),
+	}
+	var (
+		src  model.Source
+		err  error
+		done = "added"
+	)
+	switch form.Kind {
+	case service.KindDomain:
+		src, err = d.Sources.CreateDomain(r.Context(), id.OrgID, form.Ref, form.Name)
+	case service.KindAWS:
+		src, err = d.Sources.CreateAWS(r.Context(), id.OrgID, form.Ref, form.RoleARN, r.PostFormValue("external_id"), form.Name)
+		done = "connected"
+	case service.KindRepo:
+		src, err = d.Sources.CreateGitHub(r.Context(), id.OrgID, form.Ref, r.PostFormValue("token"), form.Name)
+		done = "connected"
+	default:
+		form.Kind, form.Error = service.KindDomain, "Choose what to add: a domain, an AWS account or a GitHub organization."
+		d.sourcesPage(w, r, http.StatusBadRequest, form)
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
-		d.sourcesPage(w, r, http.StatusConflict, domain, name, "That domain is already one of your sources.")
+		form.Error = "That is already one of your sources."
+		d.sourcesPage(w, r, http.StatusConflict, form)
 		return
 	}
 	if err != nil {
 		if status, text, ok := d.userError(w, r, err); ok {
-			d.sourcesPage(w, r, status, domain, name, text)
+			form.Error = text
+			d.sourcesPage(w, r, status, form)
 		}
 		return
 	}
-	seeOther(w, r, sourcesPath+"/"+src.ID.String(), "added")
+	seeOther(w, r, sourcesPath+"/"+src.ID.String(), done)
+}
+
+// awsPolicy serves the IAM policy to attach to the role Cryptomap assumes.
+func (d *Dashboard) awsPolicy(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="cryptomap-readonly-policy.json"`)
+	_, _ = w.Write(awspolicy.ReadOnly)
 }
 
 func (d *Dashboard) source(w http.ResponseWriter, r *http.Request) {

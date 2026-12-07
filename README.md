@@ -77,6 +77,7 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, repo layout, data model, collector specs, API |
 | [docs/CLASSIFICATION.md](docs/CLASSIFICATION.md) | Algorithm taxonomy and quantum status rules |
 | [docs/RISK_MODEL.md](docs/RISK_MODEL.md) | Risk scoring formula, quick-win hygiene rules, readiness score |
+| [docs/cli.md](docs/cli.md) | Command line: scan commands, flags, exit codes, examples |
 | [docs/DESIGN.md](docs/DESIGN.md) | Dashboard design system |
 | [docs/decisions/](docs/decisions/README.md) | Design decisions and open questions |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms used across the docs |

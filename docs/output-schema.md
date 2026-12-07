@@ -30,8 +30,8 @@ Rules that hold for every report:
 |---|---|---|
 | `schema_version` | number | Version of this schema |
 | `tool` | string | `cryptomap <version> (commit <sha>)` |
-| `target` | string | The `<root>` argument, lower-cased |
-| `target_kind` | string | `domain` |
+| `target` | string | What was scanned: the domain (lower-cased), the AWS account id, or the repository argument. For `scan all`, every target of the config file, comma-separated |
+| `target_kind` | string | `domain`, `aws-account`, `repo`, or `all` for `scan all` |
 | `collectors` | string[] | Collectors that ran, e.g. `external.tls` |
 | `hosts_discovered` | string[] or null | Hosts found by subdomain discovery, the root first. When there are more than `CRYPTOMAP_SCAN_MAX_HOSTS`, only the first that many are scanned (an entry in `errors` says so) and the rest are listed here unscanned; `null` when discovery did not run (`--hosts` without `--discover`, or `--discover=false`) |
 | `started_at`, `finished_at` | time | When the scan ran |
@@ -106,11 +106,11 @@ At most one per asset and rule.
 
 ## `errors[]`
 
-A host that could not be scanned, or an observation the core could not read. The rest of the scan is unaffected.
+A host, AWS region or repository that could not be scanned, or an observation the core could not read. The rest of the scan is unaffected.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `source` | string | Collector name, `external.ctlog` or `external.dns` for subdomain discovery, or `core.normalize` |
+| `source` | string | Collector name, `external.ctlog` or `external.dns` for subdomain discovery, `core.normalize`, or `scan` when `scan all` could not scan one of its targets at all |
 | `host`, `port` | string, number, optional | The endpoint. Discovery errors have a `host` and no `port` |
 | `at` | time | When it failed |
 | `message` | string | Why |

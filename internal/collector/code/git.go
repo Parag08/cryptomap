@@ -75,11 +75,11 @@ func gitEnv() []string {
 // clone makes a shallow clone of the default branch of cloneURL in dir. The
 // token travels in git's environment, so it is in no argument list and in no
 // file of the clone, and git sends it to the GitHub host only.
-func (c *Collector) clone(ctx context.Context, cloneURL, dir string) error {
+func (c *Collector) clone(ctx context.Context, cloneURL, dir, token string) error {
 	runCtx, cancel := context.WithTimeout(ctx, c.cfg.CloneTimeout)
 	defer cancel()
 	env := gitEnv()
-	if token := c.cfg.GitHubToken.Reveal(); token != "" {
+	if token != "" {
 		auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		env = append(env,
 			"GIT_CONFIG_COUNT=1",

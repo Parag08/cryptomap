@@ -142,11 +142,26 @@ paths:
     post:
       tags: [sources]
       operationId: createSource
-      summary: Add a domain to scan
+      summary: Add a domain, an AWS account or a GitHub organization to scan
       description: |
-        The new source is not verified. Publish the TXT record in
-        `verification`, then call the verify endpoint. AWS accounts and
-        GitHub organizations arrive in Week 3.
+        `kind` chooses what `ref` names and which other fields apply.
+
+        - `domain`: `ref` is the domain name. The new source is not verified:
+          publish the TXT record in `verification`, then call the verify
+          endpoint.
+        - `aws`: `ref` is the 12-digit account id. `role_arn` is a role in
+          that account that carries the read-only policy
+          (`deploy/aws/readonly-policy.json`) and trusts the account
+          Cryptomap runs in; `external_id` is the external id of its trust
+          policy. Both are required.
+        - `repo`: `ref` is `github.com/<org>` for every repository of an
+          organization, or `github.com/<org>/<repo>` for one. `token` is
+          optional: without it only public repositories are read.
+
+        `role_arn`, `external_id` and `token` are stored encrypted and are
+        never returned. An AWS account or a repository needs no
+        verification: a scan reads it with the access given here and fails
+        when that access does not work.
       requestBody:
         required: true
         content:
@@ -156,9 +171,22 @@ paths:
               required: [kind, ref]
               additionalProperties: false
               properties:
-                kind: { type: string, enum: [domain] }
-                ref: { type: string, description: The domain name, example: example.com }
+                kind: { type: string, enum: [domain, aws, repo] }
+                ref:
+                  type: string
+                  description: The domain name, the AWS account id, or the GitHub organization or repository.
+                  example: example.com
                 display_name: { type: string }
+                role_arn:
+                  type: string
+                  description: With kind `aws`. The role to assume.
+                  example: arn:aws:iam::123456789012:role/cryptomap-readonly
+                external_id:
+                  type: string
+                  description: With kind `aws`. The external id the role's trust policy asks for.
+                token:
+                  type: string
+                  description: With kind `repo`. A GitHub token with read access to the repositories.
       responses:
         "201":
           description: The source was added.

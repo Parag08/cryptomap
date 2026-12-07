@@ -67,23 +67,79 @@ templ Sources(v SourcesView) {
 		<section class="card" aria-labelledby="add-domain">
 			<h2 id="add-domain">Add a domain</h2>
 			<p class="muted">Cryptomap scans a domain only after you prove you own it with a DNS record.</p>
-			@banner(v.Error, "")
+			@banner(v.Form.errorFor("domain"), "")
 			<form class="row-form" method="post" action="/sources">
 				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+				<input type="hidden" name="kind" value="domain"/>
 				<label for="domain">
 					<span>Domain</span>
-					<input id="domain" name="domain" type="text" class="mono" placeholder="example.com" autocapitalize="none" spellcheck="false" required value={ v.Domain }/>
+					<input id="domain" name="ref" type="text" class="mono" placeholder="example.com" autocapitalize="none" spellcheck="false" required value={ v.Form.field("domain", v.Form.Ref) }/>
 				</label>
 				<label for="name">
 					<span>Name (optional)</span>
-					<input id="name" name="name" type="text" value={ v.Name }/>
+					<input id="name" name="name" type="text" value={ v.Form.field("domain", v.Form.Name) }/>
 				</label>
 				<button class="btn btn-primary" type="submit">Add domain</button>
 			</form>
 		</section>
+		<section class="card" aria-labelledby="add-aws">
+			<h2 id="add-aws">Add an AWS account</h2>
+			<p class="muted">
+				Cryptomap reads KMS keys, certificates and TLS policies through a role you create. The role needs only the
+				<a href={ templ.SafeURL(v.PolicyURL) }>read-only policy (JSON)</a>
+				and a trust policy that asks for an external ID. Cryptomap never writes to your account.
+			</p>
+			@banner(v.Form.errorFor("aws"), "")
+			<form class="row-form" method="post" action="/sources">
+				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+				<input type="hidden" name="kind" value="aws"/>
+				<label for="aws-account">
+					<span>Account ID</span>
+					<input id="aws-account" name="ref" type="text" class="mono" placeholder="123456789012" inputmode="numeric" spellcheck="false" required value={ v.Form.field("aws", v.Form.Ref) }/>
+				</label>
+				<label for="aws-role">
+					<span>Role ARN</span>
+					<input id="aws-role" name="role_arn" type="text" class="mono" placeholder="arn:aws:iam::123456789012:role/cryptomap-readonly" autocapitalize="none" spellcheck="false" required value={ v.Form.field("aws", v.Form.RoleARN) }/>
+				</label>
+				<label for="aws-external-id">
+					<span>External ID</span>
+					<input id="aws-external-id" name="external_id" type="password" class="mono" autocomplete="off" required/>
+				</label>
+				<label for="aws-name">
+					<span>Name (optional)</span>
+					<input id="aws-name" name="name" type="text" value={ v.Form.field("aws", v.Form.Name) }/>
+				</label>
+				<button class="btn btn-primary" type="submit">Add AWS account</button>
+			</form>
+		</section>
+		<section class="card" aria-labelledby="add-github">
+			<h2 id="add-github">Add a GitHub organization</h2>
+			<p class="muted">
+				Cryptomap clones each repository, looks for cryptography in code, configuration and dependencies, and deletes the clone.
+				Without a token it reads public repositories only. Give a token with read-only access to repository contents.
+			</p>
+			@banner(v.Form.errorFor("repo"), "")
+			<form class="row-form" method="post" action="/sources">
+				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+				<input type="hidden" name="kind" value="repo"/>
+				<label for="github-org">
+					<span>Organization or repository</span>
+					<input id="github-org" name="ref" type="text" class="mono" placeholder="github.com/your-org" autocapitalize="none" spellcheck="false" required value={ v.Form.field("repo", v.Form.Ref) }/>
+				</label>
+				<label for="github-token">
+					<span>Token (optional)</span>
+					<input id="github-token" name="token" type="password" class="mono" autocomplete="off"/>
+				</label>
+				<label for="github-name">
+					<span>Name (optional)</span>
+					<input id="github-name" name="name" type="text" value={ v.Form.field("repo", v.Form.Name) }/>
+				</label>
+				<button class="btn btn-primary" type="submit">Add GitHub organization</button>
+			</form>
+		</section>
 		if len(v.Sources) == 0 {
 			<section class="empty">
-				<p>No sources yet. Add a domain above to start.</p>
+				<p>No sources yet. Add a domain, an AWS account or a GitHub organization above to start.</p>
 			</section>
 		} else {
 			<div class="table-wrap">
@@ -107,9 +163,11 @@ templ Sources(v SourcesView) {
 										<span class="mono muted">{ s.Source.Ref }</span>
 									}
 								</th>
-								<td>{ s.Source.Kind }</td>
+								<td>{ kindLabel(s.Source.Kind) }</td>
 								<td>
-									if s.Source.VerifiedAt != nil {
+									if s.Source.Kind != "domain" {
+										<span class="muted">by its credentials</span>
+									} else if s.Source.VerifiedAt != nil {
 										<span class="pill st-safe"><span aria-hidden="true">✓</span> verified</span>
 									} else {
 										<span class="pill st-weakened"><span aria-hidden="true">◐</span> not verified</span>
@@ -141,8 +199,24 @@ templ Source(v SourceView) {
 		<p><a href="/sources">← Sources</a></p>
 		@banner(v.Error, v.Notice)
 		<section class="card" aria-labelledby="ownership">
-			<h2 id="ownership">Ownership</h2>
-			if v.Source.VerifiedAt != nil {
+			if v.Source.Kind != "domain" {
+				<h2 id="ownership">Access</h2>
+				if v.Source.Kind == "aws" {
+					<p>
+						AWS account <span class="mono">{ v.Source.Ref }</span>, read through the role you gave. A scan fails if the role cannot be assumed
+						or belongs to another account.
+					</p>
+				} else {
+					<p>
+						<span class="mono">{ v.Source.Ref }</span>, read with the token you gave, or public repositories only without one.
+					</p>
+				}
+				<form method="post" action={ templ.SafeURL("/sources/" + v.Source.ID.String() + "/scans") }>
+					<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+					<button class="btn btn-primary" type="submit">Scan now</button>
+				</form>
+			} else if v.Source.VerifiedAt != nil {
+				<h2 id="ownership">Ownership</h2>
 				<p>
 					<span class="pill st-safe"><span aria-hidden="true">✓</span> verified</span>
 					<span class="muted">
@@ -155,6 +229,7 @@ templ Source(v SourceView) {
 					<button class="btn btn-primary" type="submit">Scan now</button>
 				</form>
 			} else {
+				<h2 id="ownership">Ownership</h2>
 				<p><span class="pill st-weakened"><span aria-hidden="true">◐</span> not verified</span></p>
 				if v.Source.VerifyToken == "" {
 					<p>This source has no verification token. Add the domain again.</p>

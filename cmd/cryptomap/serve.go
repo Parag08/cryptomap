@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/httpapi"
+	"github.com/Parag08/cryptomap/internal/secrets"
 	"github.com/Parag08/cryptomap/internal/service"
 	"github.com/Parag08/cryptomap/internal/store/postgres"
 	"github.com/Parag08/cryptomap/internal/version"
@@ -51,12 +53,32 @@ func newLogger(w io.Writer, level string) (*slog.Logger, error) {
 //
 // It also returns the readiness scores, which the workers store after each
 // run and the Overview reads: both must score with the same data files.
-func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS, reg *classify.Registry, scan config.Scan, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, error) {
+//
+// connectors builds the targets of AWS and repository sources from their
+// stored credentials; the scan.aws and scan.repo workers use it.
+func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS, reg *classify.Registry, gen config.General, scan config.Scan, ac config.AWS, cc config.Code, connectors *service.Connectors, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, error) {
 	engine, err := pipeline.New(fsys, reg)
 	if err != nil {
 		return nil, nil, err
 	}
-	collectors, err := collector.For(collector.TargetDomain, collector.Deps{Scan: scan, Algorithms: reg, Logger: log})
+	deps := collector.Deps{Scan: scan, AWS: ac, Code: cc, DataDir: gen.DataDir, RulesDir: gen.RulesDir, Algorithms: reg, Logger: log}
+	scanCfg := service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}
+	scanOf := func(kind collector.TargetKind) (*service.Scan, error) {
+		cs, err := collector.For(kind, deps)
+		if err != nil {
+			return nil, err
+		}
+		return service.NewScan(cs, engine, log, scanCfg, time.Now), nil
+	}
+	domainScan, err := scanOf(collector.TargetDomain)
+	if err != nil {
+		return nil, nil, err
+	}
+	awsScan, err := scanOf(collector.TargetAWSAccount)
+	if err != nil {
+		return nil, nil, err
+	}
+	repoScan, err := scanOf(collector.TargetRepo)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,9 +106,8 @@ func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS,
 		Runs: service.NewScanRuns(st, log, service.RunsConfig{
 			RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jc.MaxStoredErrors,
 		}, time.Now).WithReadiness(scores),
-		Domain: service.NewScan(collectors, engine, log,
-			service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}, time.Now).
-			WithDiscovery(discoverer),
+		Domain: domainScan.WithDiscovery(discoverer),
+		AWS:    awsScan, Repo: repoScan, Targets: connectors,
 		Retention: retention,
 	}, log)
 	return queue, scores, err
@@ -117,8 +138,10 @@ func newServeCmd() *cobra.Command {
 				rk  config.Risk
 				jc  config.Jobs
 				ov  config.Overview
+				awc config.AWS
+				cc  config.Code
 			)
-			if err := config.Load(src, &gen, &db, &srv, &ac, &sc, &rk, &jc, &ov); err != nil {
+			if err := config.Load(src, &gen, &db, &srv, &ac, &sc, &rk, &jc, &ov, &awc, &cc); err != nil {
 				return err
 			}
 			log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
@@ -160,11 +183,28 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			queue, scores, err := newJobQueue(pool, log, workers, fsys, reg, sc, rk, jc, ov, srv.ObservationRetentionDays)
+			st := postgres.NewStore(pool)
+			box, err := secrets.New(srv.SecretKey.Bytes())
 			if err != nil {
 				return err
 			}
-			st := postgres.NewStore(pool)
+			githubURL, err := url.Parse(cc.GitHubURL)
+			if err != nil || githubURL.Host == "" {
+				return fmt.Errorf("CRYPTOMAP_GITHUB_URL %q is not a URL with a host", cc.GitHubURL)
+			}
+			connectors, err := service.NewConnectors(service.NewCredentials(st, box), githubURL.Host)
+			if err != nil {
+				return err
+			}
+			// The server reads a repository with its source's own token only.
+			// CRYPTOMAP_GITHUB_TOKEN is the operator's, for the command line:
+			// used here it would open the operator's private repositories to
+			// any organization that names them.
+			cc.GitHubToken = ""
+			queue, scores, err := newJobQueue(pool, log, workers, fsys, reg, gen, sc, awc, cc, connectors, rk, jc, ov, srv.ObservationRetentionDays)
+			if err != nil {
+				return err
+			}
 			resolver, err := dns.New(sc)
 			if err != nil {
 				return err
@@ -173,7 +213,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sources := service.NewSources(st, queue, resolver, log, time.Now)
+			sources := service.NewSources(st, queue, resolver, log, time.Now).WithConnectors(connectors)
 			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Algorithms: reg, Logger: log, Now: time.Now}
 			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{

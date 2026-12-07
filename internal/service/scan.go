@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -116,40 +117,60 @@ type ScanOverrides struct {
 
 // RunWith is Run with the organization's overrides.
 func (s *Scan) RunWith(ctx context.Context, t collector.Target, ov ScanOverrides) (ScanResult, error) {
+	res := ScanResult{Target: t, StartedAt: s.now()}
+	if err := s.collect(ctx, t, &res); err != nil {
+		return ScanResult{}, err
+	}
+	s.build(ctx, &res, ov)
+	return res, nil
+}
+
+// collect runs the collectors against t and adds what they find to res.
+func (s *Scan) collect(ctx context.Context, t collector.Target, res *ScanResult) error {
 	if len(s.collectors) == 0 {
-		return ScanResult{}, fmt.Errorf("no collector handles a %s target", t.Kind)
+		return fmt.Errorf("no collector handles a %s target", t.Kind)
 	}
 	// Checked here as well as in each collector, so a scan is refused before
 	// any collector starts.
 	if !t.OwnershipProven {
-		return ScanResult{}, collector.ErrOwnershipNotProven
+		return collector.ErrOwnershipNotProven
 	}
-	res := ScanResult{Target: t, StartedAt: s.now()}
 	var rec recorder
 	if t.Kind == collector.TargetDomain && t.Params[collector.ParamDiscover] == "true" {
 		if s.discoverer == nil {
-			return ScanResult{}, errors.New("subdomain discovery was asked for but is not set up")
+			return errors.New("subdomain discovery was asked for but is not set up")
 		}
 		found, err := s.discoverer.Discover(ctx, t.Ref)
 		if err != nil {
-			return ScanResult{}, fmt.Errorf("subdomain discovery: %w", err)
+			return fmt.Errorf("subdomain discovery: %w", err)
 		}
 		rec.observations, rec.errors = found.Observations, found.Errors
-		res.Hosts = found.Hosts
+		res.Hosts = append(res.Hosts, found.Hosts...)
 		t = withHosts(t, found.Scan)
 		s.log.DebugContext(ctx, "discovery finished", "target", t.Ref, "hosts", len(found.Hosts), "errors", len(found.Errors))
 	}
 	discovered := len(rec.observations)
+	var names []string
 	for _, c := range s.collectors {
-		res.Collectors = append(res.Collectors, c.Name())
+		names = append(names, c.Name())
 		s.log.DebugContext(ctx, "collector started", "collector", c.Name(), "target", t.Ref)
 		if err := c.Collect(ctx, t, &rec); err != nil {
-			return ScanResult{}, fmt.Errorf("%s: %w", c.Name(), err)
+			return fmt.Errorf("%s: %w", c.Name(), err)
 		}
 	}
-	res.Observations, res.Errors = rec.observations, rec.errors
-	res.probed = len(res.Observations) - discovered
+	for _, n := range names {
+		if !slices.Contains(res.Collectors, n) {
+			res.Collectors = append(res.Collectors, n)
+		}
+	}
+	res.Observations = append(res.Observations, rec.observations...)
+	res.Errors = append(res.Errors, rec.errors...)
+	res.probed += len(rec.observations) - discovered
+	return nil
+}
 
+// build scores the observations of res.
+func (s *Scan) build(ctx context.Context, res *ScanResult, ov ScanOverrides) {
 	secrecy := s.cfg.DefaultSecrecyYears
 	if ov.DefaultSecrecyYears != nil {
 		secrecy = *ov.DefaultSecrecyYears
@@ -162,8 +183,51 @@ func (s *Scan) RunWith(ctx context.Context, t collector.Target, ov ScanOverrides
 	}
 	res.Inventory = inv
 	res.FinishedAt = s.now()
-	s.log.DebugContext(ctx, "scan finished", "target", t.Ref, "observations", len(res.Observations),
+	s.log.DebugContext(ctx, "scan finished", "target", res.Target.Ref, "observations", len(res.Observations),
 		"findings", len(inv.Findings), "errors", len(res.Errors))
+}
+
+// TargetAll is the target kind of a report that covers several targets.
+const TargetAll collector.TargetKind = "all"
+
+// SourceScan is the source of a scan error raised when one target of a
+// combined scan could not be scanned at all.
+const SourceScan = "scan"
+
+// Part is one target of a combined scan, with the scan that handles its kind.
+type Part struct {
+	Scan   *Scan
+	Target collector.Target
+}
+
+// RunAll scans every part and scores all their observations together, so
+// what two sources say about one asset (a certificate served by an endpoint
+// and listed by ACM) ends up on one asset. A target that cannot be scanned
+// is a scan error and the others still run; RunAll itself fails only on
+// a cancelled context or when it is given nothing to scan.
+func RunAll(ctx context.Context, parts []Part) (ScanResult, error) {
+	if len(parts) == 0 {
+		return ScanResult{}, errors.New("nothing to scan")
+	}
+	first := parts[0].Scan
+	refs := make([]string, len(parts))
+	for i, p := range parts {
+		refs[i] = p.Target.Ref
+	}
+	res := ScanResult{Target: collector.Target{Kind: TargetAll, Ref: strings.Join(refs, ","), OwnershipProven: true}, StartedAt: first.now()}
+	for _, p := range parts {
+		if err := p.Scan.collect(ctx, p.Target, &res); err != nil {
+			if ctx.Err() != nil {
+				return ScanResult{}, ctx.Err()
+			}
+			first.log.WarnContext(ctx, "target not scanned", "kind", string(p.Target.Kind), "target", p.Target.Ref, "error", err)
+			res.Errors = append(res.Errors, model.ScanError{
+				Source: SourceScan, At: first.now(),
+				Message: fmt.Sprintf("%s %s was not scanned: %v", p.Target.Kind, p.Target.Ref, err),
+			})
+		}
+	}
+	first.build(ctx, &res, ScanOverrides{})
 	return res, nil
 }
 

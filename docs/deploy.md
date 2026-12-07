@@ -22,7 +22,7 @@
 |---|---|---|
 | `postgres` | Postgres 16 with `shared_buffers=128MB`, 30 connections | 384 MB |
 | `migrate` | Runs `cryptomap migrate up`, then exits. The app starts only after it succeeds | 128 MB |
-| `cryptomap` | The app, non-root (uid 10001), read-only filesystem. Healthcheck: `/readyz` | 384 MB |
+| `cryptomap` | The app, non-root (uid 10001), read-only filesystem with a volume at `/tmp` for clones. Runs Semgrep (pinned in the Dockerfile) and git for code scans. Healthcheck: `/readyz` | 640 MB (`CRYPTOMAP_APP_MEMORY`) |
 | `proxy` | Caddy on ports 80 and 443, terminates TLS and forwards to the app | 128 MB |
 
 The app is reachable only through the proxy. It needs HTTPS because its cookies are `Secure`.

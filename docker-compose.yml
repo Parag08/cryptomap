@@ -84,9 +84,14 @@ services:
       migrate:
         condition: service_completed_successfully
     read_only: true
+    # Clones and Semgrep's files, on disk rather than in memory. Each scan
+    # removes its own; a restart does not need them.
+    volumes:
+      - scan_tmp:/tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 384m
+    # The server itself needs little; the rest is for a Semgrep run.
+    mem_limit: ${CRYPTOMAP_APP_MEMORY:-640m}
     healthcheck:
       # /readyz also checks the database and the schema version.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
@@ -121,5 +126,6 @@ networks:
 
 volumes:
   pgdata:
+  scan_tmp:
   caddy_data:
   caddy_config:

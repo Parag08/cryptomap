@@ -29,7 +29,7 @@ func (d *stubDNS) TXT(_ context.Context, name string) ([]string, error) {
 
 type stubQueue struct{ queued []uuid.UUID }
 
-func (q *stubQueue) EnqueueDomainScan(_ context.Context, _, sourceID uuid.UUID) (model.ScanRun, error) {
+func (q *stubQueue) EnqueueScan(_ context.Context, _, sourceID uuid.UUID, _ string) (model.ScanRun, error) {
 	q.queued = append(q.queued, sourceID)
 	return model.ScanRun{ID: uuid.New(), SourceID: sourceID, Status: model.ScanQueued}, nil
 }

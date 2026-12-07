@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,11 +66,16 @@ type Collector struct {
 	tmp string
 }
 
+// ParamToken is a target param: a GitHub token to read the target with, in
+// place of CRYPTOMAP_GITHUB_TOKEN. The server passes the token stored with
+// the source. It is a secret: never log a target's params.
+const ParamToken = "token"
+
 // New checks the code scanner settings.
 func New(d collector.Deps) (*Collector, error) {
 	cfg := d.Code
-	if cfg.SemgrepBin == "" || cfg.GitBin == "" || cfg.SemgrepTimeout <= 0 || cfg.CloneTimeout <= 0 || cfg.GitHubAPITimeout <= 0 {
-		return nil, errors.New("CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_GIT_BIN, CRYPTOMAP_SEMGREP_TIMEOUT, CRYPTOMAP_CODE_CLONE_TIMEOUT and CRYPTOMAP_GITHUB_API_TIMEOUT must be set")
+	if cfg.SemgrepJobs < 1 || cfg.SemgrepMaxMemoryMB < 0 || cfg.SemgrepBin == "" || cfg.GitBin == "" || cfg.SemgrepTimeout <= 0 || cfg.CloneTimeout <= 0 || cfg.GitHubAPITimeout <= 0 {
+		return nil, errors.New("CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_GIT_BIN, CRYPTOMAP_SEMGREP_TIMEOUT, CRYPTOMAP_SEMGREP_JOBS, CRYPTOMAP_CODE_CLONE_TIMEOUT and CRYPTOMAP_GITHUB_API_TIMEOUT must be set")
 	}
 	if cfg.SnippetMaxLines < 1 || cfg.SnippetMaxLineBytes < 1 || cfg.SecretMinLength < 1 {
 		return nil, errors.New("CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES and CRYPTOMAP_CODE_SECRET_MIN_LENGTH must be set")
@@ -121,6 +127,7 @@ func (c *Collector) Collect(ctx context.Context, t collector.Target, emit collec
 	if err != nil {
 		return err
 	}
+	token := cmp.Or(t.Params[ParamToken], c.cfg.GitHubToken.Reveal())
 	rulesDir, cleanup, err := c.rules()
 	if err != nil {
 		return err
@@ -131,14 +138,14 @@ func (c *Collector) Collect(ctx context.Context, t collector.Target, emit collec
 		return c.local(ctx, t.Ref, rulesDir, emit)
 	}
 	if repo != "" {
-		return c.remote(ctx, org, repo, rulesDir, emit)
+		return c.remote(ctx, org, repo, token, rulesDir, emit)
 	}
-	repos, err := c.listRepos(ctx, org)
+	repos, err := c.listRepos(ctx, org, token)
 	if err != nil {
 		return err
 	}
 	for _, repo := range repos {
-		if err := c.remote(ctx, org, repo, rulesDir, emit); err != nil {
+		if err := c.remote(ctx, org, repo, token, rulesDir, emit); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -187,7 +194,7 @@ func (c *Collector) local(ctx context.Context, ref, rulesDir string, emit collec
 }
 
 // remote clones one GitHub repository, scans the clone and removes it.
-func (c *Collector) remote(ctx context.Context, org, repo, rulesDir string, emit collector.Emitter) (err error) {
+func (c *Collector) remote(ctx context.Context, org, repo, token, rulesDir string, emit collector.Emitter) (err error) {
 	name := path.Join(c.host, org, repo)
 	dir, err := os.MkdirTemp(c.tmp, "cryptomap-clone-")
 	if err != nil {
@@ -199,7 +206,7 @@ func (c *Collector) remote(ctx context.Context, org, repo, rulesDir string, emit
 		}
 	}()
 	cloneURL := strings.TrimSuffix(c.cfg.GitHubURL, "/") + "/" + org + "/" + repo + ".git"
-	if err := c.clone(ctx, cloneURL, dir); err != nil {
+	if err := c.clone(ctx, cloneURL, dir, token); err != nil {
 		return fmt.Errorf("clone %s: %w", name, err)
 	}
 	return c.scan(ctx, dir, name, rulesDir, emit)
@@ -319,9 +326,14 @@ func (c *Collector) semgrep(ctx context.Context, dir, rulesDir string) (*report,
 	}
 	runCtx, cancel := context.WithTimeout(ctx, c.cfg.SemgrepTimeout)
 	defer cancel()
-	out, err := c.run(runCtx, dir, append(baseEnv(), "SEMGREP_SEND_METRICS=off"), c.cfg.SemgrepBin,
+	args := []string{
 		"scan", "--config", rulesDir, "--json", "--metrics=off", "--quiet", "--disable-version-check",
-		"--x-ignore-semgrepignore-files", ".")
+		"--x-ignore-semgrepignore-files", "--jobs", strconv.Itoa(c.cfg.SemgrepJobs),
+	}
+	if c.cfg.SemgrepMaxMemoryMB > 0 {
+		args = append(args, "--max-memory", strconv.Itoa(c.cfg.SemgrepMaxMemoryMB))
+	}
+	out, err := c.run(runCtx, dir, append(baseEnv(), "SEMGREP_SEND_METRICS=off"), c.cfg.SemgrepBin, append(args, ".")...)
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()

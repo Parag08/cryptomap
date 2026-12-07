@@ -3,6 +3,7 @@
 package jobs_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -28,6 +29,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/core/pipeline"
 	"github.com/Parag08/cryptomap/internal/jobs"
 	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/secrets"
 	"github.com/Parag08/cryptomap/internal/service"
 	"github.com/Parag08/cryptomap/internal/store/postgres"
 )
@@ -216,7 +218,7 @@ func TestQueuedDomainScanIsStored(t *testing.T) {
 	defer stop(t, q, 30*time.Second)
 
 	src := source(t, st, org, "fixtures.test", true)
-	queued, err := q.EnqueueDomainScan(ctx, org, src.ID)
+	queued, err := q.EnqueueScan(ctx, org, src.ID, service.KindDomain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +264,7 @@ func TestQueuedDomainScanIsStored(t *testing.T) {
 	}
 
 	// The same scan again: same findings, nothing new.
-	second, err := q.EnqueueDomainScan(ctx, org, src.ID)
+	second, err := q.EnqueueScan(ctx, org, src.ID, service.KindDomain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +276,7 @@ func TestQueuedDomainScanIsStored(t *testing.T) {
 
 	// A source whose ownership is not verified is never scanned.
 	unverified := source(t, st, org, "unverified.test", false)
-	refused, err := q.EnqueueDomainScan(ctx, org, unverified.ID)
+	refused, err := q.EnqueueScan(ctx, org, unverified.ID, service.KindDomain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,10 +285,10 @@ func TestQueuedDomainScanIsStored(t *testing.T) {
 		t.Errorf("scan of an unverified source: %s, %q", got.Status, got.Error)
 	}
 
-	if _, err := q.EnqueueDomainScan(ctx, org, uuid.New()); err == nil {
+	if _, err := q.EnqueueScan(ctx, org, uuid.New(), service.KindDomain); err == nil {
 		t.Error("queued a scan of an unknown source")
 	}
-	if _, err := q.EnqueueDomainScan(ctx, uuid.New(), src.ID); err == nil {
+	if _, err := q.EnqueueScan(ctx, uuid.New(), src.ID, service.KindDomain); err == nil {
 		t.Error("queued a scan of another organization's source")
 	}
 }
@@ -301,7 +303,7 @@ func TestKilledWorkerLeavesRunRetryable(t *testing.T) {
 
 	stuck := blocked{started: make(chan struct{})}
 	first := startQueue(t, pool, s, stuck)
-	queued, err := first.EnqueueDomainScan(ctx, org, src.ID)
+	queued, err := first.EnqueueScan(ctx, org, src.ID, service.KindDomain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,4 +360,136 @@ func TestQueueConfig(t *testing.T) {
 		t.Error(err)
 	}
 	stop(t, q, time.Second)
+}
+
+// recorder is a scanner that keeps the target it was given and scans nothing.
+type recorder struct {
+	got chan collector.Target
+	err error
+}
+
+func (r recorder) RunWith(_ context.Context, t collector.Target, _ service.ScanOverrides) (service.ScanResult, error) {
+	r.got <- t
+	return service.ScanResult{Target: t, StartedAt: time.Now(), FinishedAt: time.Now()}, r.err
+}
+
+type noDNS struct{}
+
+func (noDNS) TXT(context.Context, string) ([]string, error) { return nil, nil }
+
+// W3-07: an AWS account and a GitHub organization added through the service
+// are scanned by the scan.aws and scan.repo workers with the credentials
+// stored for them, and the queue never holds those credentials.
+func TestQueuedAWSAndRepoScansUseStoredCredentials(t *testing.T) {
+	ctx := context.Background()
+	pool, org := database(t)
+	st := postgres.NewStore(pool)
+	s := newStack(t, pool)
+	box, err := secrets.New(bytes.Repeat([]byte{3}, secrets.KeyLen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectors, err := service.NewConnectors(service.NewCredentials(st, box), "github.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awsScans, repoScans := recorder{got: make(chan collector.Target, 4)}, recorder{got: make(chan collector.Target, 4)}
+	cfg := jobs.Config{
+		Workers: true, Concurrency: 2, ScanTimeout: time.Minute, ScanMaxAttempts: 1, RescueAfter: 2 * time.Minute,
+		RetentionInterval: time.Hour, Ports: "443",
+	}
+	deps := jobs.Deps{Runs: s.runs, Domain: s.scanner, AWS: awsScans, Repo: repoScans, Targets: connectors, Retention: noRetention{}}
+	if _, err := jobs.New(pool, cfg, jobs.Deps{Runs: s.runs, Domain: s.scanner, Targets: connectors, Retention: noRetention{}}, quiet); err == nil {
+		t.Error("a queue for connected sources was built without their scanners")
+	}
+	q, err := jobs.New(pool, cfg, deps, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer stop(t, q, 30*time.Second)
+	sources := service.NewSources(st, q, noDNS{}, quiet, time.Now).WithConnectors(connectors)
+
+	const role = "arn:aws:iam::123456789012:role/cryptomap-readonly"
+	account, err := sources.CreateAWS(ctx, org, "123456789012", role, "s3cret-external-id", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := sources.StartScan(ctx, org, account.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-awsScans.got:
+		if got.Kind != collector.TargetAWSAccount || got.Ref != "123456789012" || !got.OwnershipProven ||
+			got.Params["role_arn"] != role || got.Params["external_id"] != "s3cret-external-id" {
+			t.Errorf("AWS target: %+v", got)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the scan.aws worker did not run")
+	}
+	// The recorder saw nothing, so the run fails as an empty scan; what
+	// matters is that it ran and ended.
+	waitFor(t, st, org, run.ID, model.ScanSucceeded, model.ScanPartial, model.ScanFailed)
+
+	github, err := sources.CreateGitHub(ctx, org, "github.com/acme", "ghp_s3crettoken", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err = sources.StartScan(ctx, org, github.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-repoScans.got:
+		if got.Kind != collector.TargetRepo || got.Ref != "github.com/acme" || got.Params["token"] != "ghp_s3crettoken" {
+			t.Errorf("repository target: kind %s ref %s", got.Kind, got.Ref)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the scan.repo worker did not run")
+	}
+	waitFor(t, st, org, run.ID, model.ScanSucceeded, model.ScanPartial, model.ScanFailed)
+
+	// An account with no stored role is never scanned: the run fails and
+	// says why, and the scanner is not called.
+	bare, err := st.CreateSource(ctx, org, model.Source{Kind: service.KindAWS, Ref: "210987654321", DisplayName: "cli"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := q.EnqueueScan(ctx, org, bare.ID, service.KindAWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitFor(t, st, org, queued.ID, model.ScanFailed); !strings.Contains(got.Error, "credentials") {
+		t.Errorf("scan without a role: %q", got.Error)
+	}
+	// A job of the wrong kind for its source is refused too.
+	queued, err = q.EnqueueScan(ctx, org, github.ID, service.KindAWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitFor(t, st, org, queued.ID, model.ScanFailed); !strings.Contains(got.Error, "not aws") {
+		t.Errorf("an AWS job for a repository source: %q", got.Error)
+	}
+	if len(awsScans.got) != 0 {
+		t.Error("the AWS scanner ran for a source it must not scan")
+	}
+	if _, err := q.EnqueueScan(ctx, org, github.ID, "ldap"); err == nil {
+		t.Error("queued a scan of an unknown kind")
+	}
+
+	// Nothing the queue or the runs table holds contains a credential.
+	for _, table := range []string{"river_job", "scan_runs", "sources"} {
+		var dump string
+		if err := pool.QueryRow(ctx, `SELECT coalesce(string_agg(t::text, ' '), '') FROM `+table+` t`).Scan(&dump); err != nil {
+			t.Fatal(err)
+		}
+		for _, secret := range []string{"s3cret-external-id", "ghp_s3crettoken", "cryptomap-readonly"} {
+			if strings.Contains(dump, secret) {
+				t.Errorf("%s holds %q in clear", table, secret)
+			}
+		}
+	}
 }

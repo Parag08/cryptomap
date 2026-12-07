@@ -244,3 +244,63 @@ func TestScanDiscoveryRefusals(t *testing.T) {
 		t.Errorf("unproven target: got %v, discovery root %q, %d collector calls", err, disc.root, c.calls)
 	}
 }
+
+// A combined scan scores the observations of every target together, and a
+// target that fails as a whole does not stop the others.
+func TestRunAll(t *testing.T) {
+	ctx := context.Background()
+	obs := func(source string) model.Observation { return model.Observation{Source: source} }
+	b := &fakeBuilder{}
+	tls := &fakeCollector{name: "external.tls", observations: []model.Observation{obs("external.tls")}}
+	acm := &fakeCollector{
+		name: "aws.acm", observations: []model.Observation{obs("aws.acm"), obs("aws.acm")},
+		errors: []model.ScanError{{Source: "aws.acm", Message: "eu-west-1: throttled"}},
+	}
+	broken := &fakeCollector{name: "code.semgrep", err: errors.New("semgrep is not installed")}
+	parts := []service.Part{
+		{Scan: newScan(b, tls), Target: owned()},
+		{Scan: newScan(b, tls), Target: collector.Target{Kind: collector.TargetDomain, Ref: "example.org", OwnershipProven: true}},
+		{Scan: newScan(b, acm), Target: collector.Target{Kind: collector.TargetAWSAccount, Ref: "123456789012", OwnershipProven: true}},
+		{Scan: newScan(b, broken), Target: collector.Target{Kind: collector.TargetRepo, Ref: ".", OwnershipProven: true}},
+	}
+	res, err := service.RunAll(ctx, parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Target.Kind != service.TargetAll || res.Target.Ref != "example.com,example.org,123456789012,." {
+		t.Errorf("target: %+v", res.Target)
+	}
+	// One build over everything: that is what lets sources correlate.
+	if len(b.got) != 4 || len(res.Observations) != 4 || len(res.Inventory.Assets) != 4 {
+		t.Errorf("built from %d observations, result has %d", len(b.got), len(res.Observations))
+	}
+	if got := strings.Join(res.Collectors, ","); got != "external.tls,aws.acm" {
+		t.Errorf("collectors: %s", got)
+	}
+	if len(res.Errors) != 2 || res.Errors[0].Source != "aws.acm" || res.Errors[1].Source != service.SourceScan ||
+		!strings.Contains(res.Errors[1].Message, "repo . was not scanned") || !strings.Contains(res.Errors[1].Message, "semgrep is not installed") {
+		t.Errorf("errors: %+v", res.Errors)
+	}
+	if err := res.Checked(); err != nil {
+		t.Errorf("a scan that saw something is not empty: %v", err)
+	}
+
+	// Nothing scanned at all is the same failure as for one target.
+	res, err = service.RunAll(ctx, []service.Part{{Scan: newScan(b, broken), Target: owned()}})
+	if err != nil || !errors.Is(res.Checked(), service.ErrNothingScanned) {
+		t.Errorf("all targets failed: %v, checked %v", err, res.Checked())
+	}
+	// An unproven domain is refused as part of a combined scan too.
+	res, err = service.RunAll(ctx, []service.Part{{Scan: newScan(b, tls), Target: collector.Target{Kind: collector.TargetDomain, Ref: "example.com"}}})
+	if err != nil || len(res.Observations) != 0 || len(res.Errors) != 1 || !strings.Contains(res.Errors[0].Message, "ownership") {
+		t.Errorf("unproven target: %+v, %v", res.Errors, err)
+	}
+	if _, err := service.RunAll(ctx, nil); err == nil {
+		t.Error("no parts: want an error")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := service.RunAll(cancelled, []service.Part{{Scan: newScan(b, broken), Target: owned()}}); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+}
