@@ -85,10 +85,13 @@ templ Overview(v OverviewView) {
 					<div>
 						<dt>Blocked findings</dt>
 						<dd id="blocked">
-							if v.Summary.Score.Blocked > 0 {
-								<a href="/findings?wave=blocked">{ strconv.Itoa(v.Summary.Score.Blocked) }</a>
+							if v.BlockedOpen() > 0 {
+								<a href="/findings?wave=blocked">{ strconv.Itoa(v.BlockedOpen()) }</a>
 							} else {
 								0
+							}
+							if v.Summary.BlockedAccepted > 0 {
+								open · <a href="/findings?wave=blocked&status=accepted">{ strconv.Itoa(v.Summary.BlockedAccepted) } accepted</a>
 							}
 						</dd>
 					</div>

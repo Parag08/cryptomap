@@ -37,6 +37,11 @@ func (v OverviewView) Statuses() []StatusCount {
 	return out
 }
 
+// BlockedOpen is how many of the score's blocked findings are still open.
+func (v OverviewView) BlockedOpen() int {
+	return v.Summary.Score.Blocked - v.Summary.BlockedAccepted
+}
+
 // Uses is the number of crypto uses.
 func (v OverviewView) Uses() int {
 	n := 0

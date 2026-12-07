@@ -118,6 +118,9 @@ type Summary struct {
 	// Statuses counts the crypto uses by quantum status.
 	Statuses map[model.QuantumStatus]int
 	Assets   int
+	// BlockedAccepted is how many of the score's blocked findings are
+	// accepted; the rest are open.
+	BlockedAccepted int
 	// OpenFindings counts the open findings of both kinds.
 	OpenFindings int
 	Priorities   []FindingItem // open post-quantum findings, highest risk first
@@ -251,6 +254,9 @@ func (r *Readiness) Summary(ctx context.Context, orgID uuid.UUID) (Summary, erro
 	}
 	for _, f := range st.findings {
 		if f.Status != model.FindingOpen {
+			if f.Wave == model.WaveBlocked && r.scoring.RuleKind(f.RuleID) == inventory.KindPQ {
+				sum.BlockedAccepted++
+			}
 			continue
 		}
 		sum.OpenFindings++

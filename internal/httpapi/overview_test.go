@@ -104,6 +104,28 @@ func TestOverviewOnlyBlockedFindings(t *testing.T) {
 	if href, _ := doc.Find("#blocked a").Attr("href"); href != "/findings?wave=blocked" {
 		t.Errorf("blocked count links to %q", href)
 	}
+	// An accepted one still counts, and is listed apart from the open one,
+	// each linked to the list that shows it.
+	if _, err := a.store.AcceptFinding(context.Background(), a.org, s.vpnFinding.ID, store.Acceptance{
+		Note: "vendor", ExpiresAt: time.Now().Add(time.Hour), At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc = a.page("/", 200)
+	if got := text(doc, "#blocked"); got != "1 open · 1 accepted" || text(doc, "#achievable") != "100.0" {
+		t.Errorf("blocked with an acceptance: %q", got)
+	}
+	for href, want := range map[string]string{
+		"/findings?wave=blocked":                 "Finding pq.kex.classical-only",
+		"/findings?wave=blocked&status=accepted": "Finding pq.cert.classical-signature",
+	} {
+		if doc.Find("#blocked a[href='"+href+"']").Length() != 1 {
+			t.Errorf("no link to %s", href)
+		}
+		if got := strings.Join(texts(a.page(href, 200), "#findings tbody th a"), ","); got != want {
+			t.Errorf("%s lists %s", href, got)
+		}
+	}
 	score := a.want(200, "")(a.call("GET", "/api/v1/summary", nil))["score"].(map[string]any)
 	if score["readiness_achievable"] != float64(100) || score["readiness"] != 55.2 || score["blocked_findings"] != float64(2) {
 		t.Errorf("score %v", score)
