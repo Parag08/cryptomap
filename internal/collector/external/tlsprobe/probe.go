@@ -268,7 +268,8 @@ type attempt struct {
 }
 
 // handshake waits for the host's rate limiter, connects and handshakes once.
-func (p *Prober) handshake(ctx context.Context, e endpoint, cfg *tls.Config) attempt {
+// A non-empty ip is dialled instead of resolving the host again.
+func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, cfg *tls.Config) attempt {
 	if err := p.limiter(e.host).Wait(ctx); err != nil {
 		return attempt{outcome: inconclusive, err: err}
 	}
@@ -276,7 +277,11 @@ func (p *Prober) handshake(ctx context.Context, e endpoint, cfg *tls.Config) att
 	defer cancel()
 
 	var d net.Dialer
-	raw, err := d.DialContext(ctx, "tcp", e.addr())
+	addr := e.addr()
+	if ip != "" {
+		addr = net.JoinHostPort(ip, strconv.Itoa(e.port))
+	}
+	raw, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return attempt{outcome: inconclusive, err: err}
 	}
@@ -372,7 +377,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	}
 
 	// 1. Default handshake: the Go client's own preferences.
-	first := p.handshake(ctx, e, &tls.Config{NextProtos: []string{"h2", "http/1.1"}})
+	first := p.handshake(ctx, e, "", &tls.Config{NextProtos: []string{"h2", "http/1.1"}})
 	keep(first)
 	switch first.outcome {
 	case accepted:
@@ -393,10 +398,14 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 		return nil, fail("unreachable: %v", first.err)
 	}
 
+	// Every later handshake goes to the address the first one reached (out.IP).
+	// A name with several addresses can sit in front of differently configured
+	// servers; one observation must describe one of them.
+
 	// 2. Which key-exchange groups the server accepts. TLS 1.2 is allowed
 	// too, so a server without TLS 1.3 still reports its classical groups.
 	for _, g := range p.groups {
-		a := p.handshake(ctx, e, &tls.Config{
+		a := p.handshake(ctx, e, out.IP, &tls.Config{
 			MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{g.id}, CipherSuites: ecdheCipherSuites(),
 		})
 		keep(a)
@@ -410,7 +419,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 
 	// 3. Which TLS versions the server accepts.
 	for _, v := range versions {
-		a := p.handshake(ctx, e, &tls.Config{MinVersion: v.id, MaxVersion: v.id, CipherSuites: allCipherSuites()})
+		a := p.handshake(ctx, e, out.IP, &tls.Config{MinVersion: v.id, MaxVersion: v.id, CipherSuites: allCipherSuites()})
 		keep(a)
 		switch {
 		case a.outcome == accepted:
