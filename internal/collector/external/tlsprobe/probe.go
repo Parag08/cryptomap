@@ -531,6 +531,11 @@ func selfIssued(c *x509.Certificate) bool {
 // checked, because crypto/x509 refuses the SHA-1 and MD5 signatures this
 // probe must still describe.
 func issuerOf(c *x509.Certificate, chain []*x509.Certificate) *x509.Certificate {
+	if selfIssued(c) {
+		// Its issuer is itself. A same-named CA in the chain (a key rollover)
+		// would otherwise be linked both ways.
+		return nil
+	}
 	for _, candidate := range chain {
 		if candidate != c && bytes.Equal(candidate.RawSubject, c.RawIssuer) && !keyIDsDiffer(c, candidate) {
 			return candidate

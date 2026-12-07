@@ -875,6 +875,8 @@ func TestIssuerOf(t *testing.T) {
 		"same name, other key":            {leaf, []*x509.Certificate{leaf, twin, inter}, inter},
 		"only the wrong key was sent":     {leaf, []*x509.Certificate{leaf, twin}, nil},
 		"no key identifiers: name only":   {noIDs, []*x509.Certificate{noIDs, root, twin}, twin},
+		// Key rollover: the old root and the cross-signed new CA share a name.
+		"root without key ids, same-named CA": {cert("ca", "ca", nil, nil), []*x509.Certificate{leaf, cert("ca", "ca", []byte{7}, []byte{8})}, nil},
 	} {
 		if got := issuerOf(tc.c, tc.chain); got != tc.want {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
