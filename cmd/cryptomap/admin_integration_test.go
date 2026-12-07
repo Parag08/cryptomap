@@ -101,7 +101,7 @@ func TestAdminCommandsAgainstPostgres(t *testing.T) {
 	// Reset: the old password stops working and open sessions are closed.
 	u, _ := st.UserByEmail(ctx, "alice@example.com")
 	_, hash := auth.NewToken()
-	if err := st.CreateSession(ctx, u.ID, hash, time.Now().Add(time.Hour), "", ""); err != nil {
+	if err := st.CreateSession(ctx, u.ID, u.PasswordHash, hash, time.Now().Add(time.Hour), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	const newPassword = "a brand new passphrase"

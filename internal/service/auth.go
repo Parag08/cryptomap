@@ -38,7 +38,10 @@ type AuthStore interface {
 	// SetPassword also deletes the user's sessions.
 	SetPassword(ctx context.Context, orgID, userID uuid.UUID, passwordHash string) error
 	RecordLogin(ctx context.Context, orgID, userID uuid.UUID) error
-	CreateSession(ctx context.Context, userID uuid.UUID, tokenHash []byte, expiresAt time.Time, ip, userAgent string) error
+	// CreateSession returns store.ErrNotFound if the user's password hash is
+	// no longer passwordHash or the user is disabled, so a login that raced a
+	// password reset cannot leave a session behind.
+	CreateSession(ctx context.Context, userID uuid.UUID, passwordHash string, tokenHash []byte, expiresAt time.Time, ip, userAgent string) error
 	SessionIdentity(ctx context.Context, tokenHash []byte) (auth.Identity, error)
 	DeleteSession(ctx context.Context, tokenHash []byte) error
 	DeleteExpiredSessions(ctx context.Context) error
@@ -134,7 +137,11 @@ func (a *Auth) Login(ctx context.Context, email, password, ip, userAgent string)
 	if len(userAgent) > maxUserAgentLen {
 		userAgent = userAgent[:maxUserAgentLen]
 	}
-	if err := a.store.CreateSession(ctx, user.ID, tokenHash, expires, ip, userAgent); err != nil {
+	err = a.store.CreateSession(ctx, user.ID, user.PasswordHash, tokenHash, expires, ip, userAgent)
+	if errors.Is(err, store.ErrNotFound) {
+		return fail("credentials changed during login")
+	}
+	if err != nil {
 		return auth.Session{}, fmt.Errorf("create session: %w", err)
 	}
 	// Housekeeping; a failure here must not fail the login.

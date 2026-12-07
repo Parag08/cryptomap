@@ -287,6 +287,22 @@ func runAuthSuite(t *testing.T, newStore func(t *testing.T) authStore) {
 		}
 	})
 
+	t.Run("a login that raced a password reset opens no session", func(t *testing.T) {
+		st := newStore(t)
+		f := newFixture(st)
+		f.user(t, "alice@example.com")
+		// The reset lands after the login read the user and before it stores the session.
+		racing := newFixture(afterLookup{authStore: st, hook: func() {
+			if err := f.svc.ResetPassword(ctx, "alice@example.com", "a brand new passphrase"); err != nil {
+				t.Fatal(err)
+			}
+		}})
+		s, err := racing.svc.Login(ctx, "alice@example.com", goodPassword, "198.51.100.1", "ua")
+		if !errors.Is(err, service.ErrInvalidCredentials) || s.Token != "" {
+			t.Errorf("got %v, token %q: the old password opened a session after the reset", err, s.Token)
+		}
+	})
+
 	t.Run("create user rejects bad input", func(t *testing.T) {
 		f := newFixture(newStore(t))
 		f.user(t, "alice@example.com")
@@ -336,6 +352,19 @@ func runAuthSuite(t *testing.T, newStore func(t *testing.T) authStore) {
 			t.Errorf("logins are not logged:\n%s", logs)
 		}
 	})
+}
+
+// afterLookup runs hook right after a user is read, to stage a change that
+// lands in the middle of a login.
+type afterLookup struct {
+	authStore
+	hook func()
+}
+
+func (s afterLookup) UserByEmail(ctx context.Context, email string) (auth.User, error) {
+	u, err := s.authStore.UserByEmail(ctx, email)
+	s.hook()
+	return u, err
 }
 
 func TestAuthWithMemoryStore(t *testing.T) {

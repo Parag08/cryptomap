@@ -119,11 +119,15 @@ func (s *AuthStore) RecordLogin(ctx context.Context, orgID, userID uuid.UUID) er
 	return nil
 }
 
-// CreateSession stores a session by the hash of its token.
-func (s *AuthStore) CreateSession(ctx context.Context, userID uuid.UUID, tokenHash []byte, expiresAt time.Time, ip, userAgent string) error {
+// CreateSession stores a session by the hash of its token. It returns
+// store.ErrNotFound if the user no longer has passwordHash or is disabled.
+func (s *AuthStore) CreateSession(ctx context.Context, userID uuid.UUID, passwordHash string, tokenHash []byte, expiresAt time.Time, ip, userAgent string) error {
 	_, err := s.q.CreateSession(ctx, sqlcgen.CreateSessionParams{
-		UserID: userID, TokenHash: tokenHash, ExpiresAt: expiresAt, Ip: ip, UserAgent: userAgent,
+		UserID: userID, PasswordHash: passwordHash, TokenHash: tokenHash, ExpiresAt: expiresAt, Ip: ip, UserAgent: userAgent,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("insert session: %w", err)
 	}

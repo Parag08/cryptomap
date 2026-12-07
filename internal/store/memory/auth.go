@@ -119,10 +119,10 @@ func (a *Auth) SetDisabled(_ context.Context, orgID, userID uuid.UUID, disabled 
 func (a *Auth) RecordLogin(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 
 // CreateSession stores a session by the hash of its token.
-func (a *Auth) CreateSession(_ context.Context, userID uuid.UUID, tokenHash []byte, expiresAt time.Time, _, _ string) error {
+func (a *Auth) CreateSession(_ context.Context, userID uuid.UUID, passwordHash string, tokenHash []byte, expiresAt time.Time, _, _ string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if _, ok := a.users[userID]; !ok {
+	if u, ok := a.users[userID]; !ok || u.PasswordHash != passwordHash || u.DisabledAt != nil {
 		return store.ErrNotFound
 	}
 	a.sessions = append(a.sessions, session{userID: userID, tokenHash: tokenHash, expiresAt: expiresAt})
