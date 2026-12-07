@@ -480,14 +480,25 @@ func TestScanRunsStoreReadiness(t *testing.T) {
 		t.Errorf("failed run: %s, %v, %d points", done.Status, err, len(points()))
 	}
 
-	// When the scores cannot be stored the run stays running, to be retried.
+	// The scores are those after the run resolved what it no longer saw.
+	clean := found
+	clean.Inventory.Findings = nil
+	if done, err = execute(runs, clean, nil); err != nil || done.Status != model.ScanSucceeded {
+		t.Fatalf("clean run %+v, %v", done, err)
+	}
+	if got := points(); len(got) != 3 || got[2].Readiness != 100 || got[2].Achievable != 100 {
+		t.Errorf("after a run that resolved the finding: %+v", got)
+	}
+
+	// When the scores cannot be stored the run is finished and the error is
+	// reported, so that trying again stores them.
 	down := errors.New("database is down")
 	broken := NewScanRuns(st, quiet, RunsConfig{RegistryVersion: 1, RulesVersion: 1, MaxStoredErrors: 2}, func() time.Time { return now }).WithReadiness(failingSnapshots{down})
-	if done, err = execute(broken, found, nil); !errors.Is(err, down) || errors.Is(err, ErrScanFailed) || done.Status != model.ScanRunning {
+	if done, err = execute(broken, found, nil); !errors.Is(err, down) || errors.Is(err, ErrScanFailed) || done.Status != model.ScanSucceeded || len(points()) != 3 {
 		t.Errorf("snapshot failure: %s, %v", done.Status, err)
 	}
 	if again, err := runs.Execute(ctx, org, done.ID, func(context.Context, model.Source, ScanOverrides) (ScanResult, error) { return found, nil }); err != nil ||
-		again.Status != model.ScanSucceeded || len(points()) != 3 {
+		again.Status != model.ScanSucceeded || len(points()) != 4 {
 		t.Errorf("retry: %s, %v, %d points", again.Status, err, len(points()))
 	}
 }
