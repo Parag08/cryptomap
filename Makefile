@@ -12,7 +12,8 @@ build:
 test:
 	go test -race ./...
 
-# Integration tests need Docker. They carry the `integration` build tag.
+# Integration tests need Docker and the scan fixtures (`make fixtures-up`).
+# They carry the `integration` build tag.
 test-integration:
 	go test -race -tags=integration ./...
 

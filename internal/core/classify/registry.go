@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,7 +68,8 @@ type Registry struct {
 	version  int
 	entries  []entry
 	exact    map[string]target
-	prefixes []prefix // longest first
+	codes    map[int][]uint16 // entry -> its TLS codepoint aliases
+	prefixes []prefix         // longest first
 	curves   map[string]string
 	log      *slog.Logger
 
@@ -147,7 +149,7 @@ func Parse(b []byte, log *slog.Logger) (*Registry, error) {
 	}
 	r := &Registry{
 		version: f.Version, entries: f.Algorithms, log: log,
-		exact: map[string]target{}, curves: map[string]string{}, logged: map[string]struct{}{},
+		exact: map[string]target{}, codes: map[int][]uint16{}, curves: map[string]string{}, logged: map[string]struct{}{},
 	}
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
@@ -227,6 +229,9 @@ func Parse(b []byte, log *slog.Logger) (*Registry, error) {
 			}
 			owner[k] = e.ID
 			r.exact[k] = t
+			if code, isCode := codepoint(k); isCode {
+				r.codes[t.entry] = append(r.codes[t.entry], code)
+			}
 		}
 		add(e.ID, target{entry: i})
 		for _, a := range e.Aliases {
@@ -334,6 +339,26 @@ func (r *Registry) Resolve(raw string, h Hints) (Algorithm, bool) {
 		}
 	}
 	return a, true
+}
+
+// TLSGroup returns the TLS NamedGroup codepoint of a key-exchange group given
+// in any spelling ("X25519MLKEM768", "P-256", "0x11ec"), with its canonical
+// id. It reports false for anything that is not one group with one codepoint.
+func (r *Registry) TLSGroup(raw string) (id string, code uint16, ok bool) {
+	t, found := r.exact[key(raw)]
+	if !found || len(r.codes[t.entry]) != 1 || !slices.Contains(r.entries[t.entry].Purpose, string(model.PurposeKeyExchange)) {
+		return "", 0, false
+	}
+	return r.entries[t.entry].ID, r.codes[t.entry][0], true
+}
+
+// codepoint reads a key in the "0x001d" form that key produces.
+func codepoint(k string) (uint16, bool) {
+	if len(k) != 6 || !strings.HasPrefix(k, "0x") {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(k[2:], 16, 16)
+	return uint16(n), err == nil
 }
 
 // maxLoggedUnknown bounds the memory spent remembering what was logged; names
