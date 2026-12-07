@@ -1,0 +1,204 @@
+# Cryptomap Semgrep rules: Python.
+# Every rule carries metadata the code collector reads:
+#   algorithm       a name the registry (data/algorithms.yaml) resolves; "unknown"
+#                   when it depends on a key or value the rule cannot see, and a
+#                   protocol version for hygiene.tls.legacy-version
+#   purpose         key-exchange | signature | encryption | hash | unknown
+#   cryptomap_rule  the finding rule of docs/RISK_MODEL.md this is evidence for,
+#                   or "none" for inventory only (safe or hybrid algorithms)
+# Tests: test/semgrep/testdata/python.py; run `make test-rules`.
+rules:
+  - id: cryptomap.python.cryptography-rsa-keygen
+    languages: [python]
+    severity: WARNING
+    message: "RSA key generation. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key(...)"
+  - id: cryptomap.python.cryptography-ec-keygen
+    languages: [python]
+    severity: WARNING
+    message: "Elliptic curve key generation. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.ec.generate_private_key(...)"
+  - id: cryptomap.python.cryptography-ecdh
+    languages: [python]
+    severity: WARNING
+    message: "ECDH key exchange. ECDH is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.ec.ECDH()"
+  - id: cryptomap.python.cryptography-ecdsa
+    languages: [python]
+    severity: WARNING
+    message: "ECDSA signature. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.ec.ECDSA(...)"
+  - id: cryptomap.python.cryptography-rsa-oaep
+    languages: [python]
+    severity: WARNING
+    message: "RSA-OAEP encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: encryption
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.padding.OAEP(...)"
+  - id: cryptomap.python.cryptography-rsa-sign-padding
+    languages: [python]
+    severity: WARNING
+    message: "RSA signature padding. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PSS(...)"
+      - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
+  - id: cryptomap.python.cryptography-x25519
+    languages: [python]
+    severity: WARNING
+    message: "X25519 key exchange. ecdhe-x25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.x25519.X25519PrivateKey.generate()"
+  - id: cryptomap.python.cryptography-ed25519
+    languages: [python]
+    severity: WARNING
+    message: "Ed25519 signature. Ed25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey.generate()"
+  - id: cryptomap.python.cryptography-dsa
+    languages: [python]
+    severity: WARNING
+    message: "DSA key generation. DSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.dsa.generate_private_key(...)"
+  - id: cryptomap.python.cryptography-dh
+    languages: [python]
+    severity: WARNING
+    message: "Diffie-Hellman parameters. Diffie-Hellman is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern: "cryptography.hazmat.primitives.asymmetric.dh.generate_parameters(...)"
+  - id: cryptomap.python.pycryptodome-rsa
+    languages: [python]
+    severity: WARNING
+    message: "RSA key generation. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "Crypto.PublicKey.RSA.generate(...)"
+      - pattern: "Cryptodome.PublicKey.RSA.generate(...)"
+  - id: cryptomap.python.pycryptodome-ecc
+    languages: [python]
+    severity: WARNING
+    message: "Elliptic curve key generation. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "Crypto.PublicKey.ECC.generate(...)"
+      - pattern: "Cryptodome.PublicKey.ECC.generate(...)"
+  - id: cryptomap.python.pycryptodome-dsa
+    languages: [python]
+    severity: WARNING
+    message: "DSA key generation. DSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "Crypto.PublicKey.DSA.generate(...)"
+      - pattern: "Cryptodome.PublicKey.DSA.generate(...)"
+  - id: cryptomap.python.md5
+    languages: [python]
+    severity: WARNING
+    message: "MD5 hash. MD5 is broken today; do not use it for security."
+    metadata:
+      algorithm: "md5"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern-either:
+      - pattern: "hashlib.md5(...)"
+      - pattern: "hashlib.new(\"md5\", ...)"
+      - pattern: "Crypto.Hash.MD5.new(...)"
+  - id: cryptomap.python.sha1
+    languages: [python]
+    severity: WARNING
+    message: "SHA-1 hash. SHA-1 is broken today; do not use it for security."
+    metadata:
+      algorithm: "sha1"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern-either:
+      - pattern: "hashlib.sha1(...)"
+      - pattern: "hashlib.new(\"sha1\", ...)"
+      - pattern: "Crypto.Hash.SHA1.new(...)"
+  - id: cryptomap.python.jwt-rsa
+    languages: [python]
+    severity: WARNING
+    message: "JWT signed with RSA. Classical JWT signatures are broken by a quantum computer; centralize the signing configuration."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.jwt.classical-alg
+    patterns:
+      - pattern-either:
+          - pattern: "jwt.encode(..., algorithm=\"$A\", ...)"
+          - pattern: "jwt.decode(..., algorithms=[..., \"$A\", ...], ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^(RS|PS)(256|384|512)$"
+  - id: cryptomap.python.jwt-ecdsa
+    languages: [python]
+    severity: WARNING
+    message: "JWT signed with ECDSA. Classical JWT signatures are broken by a quantum computer; centralize the signing configuration."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.jwt.classical-alg
+    patterns:
+      - pattern-either:
+          - pattern: "jwt.encode(..., algorithm=\"$A\", ...)"
+          - pattern: "jwt.decode(..., algorithms=[..., \"$A\", ...], ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^ES(256|256K|384|512)$"
+  - id: cryptomap.python.jwt-eddsa
+    languages: [python]
+    severity: WARNING
+    message: "JWT signed with EdDSA. Classical JWT signatures are broken by a quantum computer; centralize the signing configuration."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.jwt.classical-alg
+    patterns:
+      - pattern-either:
+          - pattern: "jwt.encode(..., algorithm=\"$A\", ...)"
+          - pattern: "jwt.decode(..., algorithms=[..., \"$A\", ...], ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^EdDSA$"

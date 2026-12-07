@@ -1,0 +1,30 @@
+# The exact matches of a scan of this repository with rules/semgrep.
+# Regenerate with `go test -tags=semgrep ./rules/ -update`, then review the diff.
+matches:
+  - path: src/main/java/com/example/billing/Channel.java
+    line: 13
+    rule: cryptomap.java.keypairgen-ec
+  - path: src/main/java/com/example/billing/Channel.java
+    line: 15
+    rule: cryptomap.java.keyagreement-ecdh
+  - path: src/main/java/com/example/billing/Channel.java
+    line: 19
+    rule: cryptomap.java.cipher-rsa
+  - path: src/main/java/com/example/billing/Channel.java
+    line: 27
+    rule: cryptomap.java.sha1
+  - path: src/main/java/com/example/billing/Channel.java
+    line: 31
+    rule: cryptomap.java.mlkem768
+  - path: src/main/java/com/example/billing/Signer.java
+    line: 12
+    rule: cryptomap.java.keypairgen-rsa
+  - path: src/main/java/com/example/billing/Signer.java
+    line: 18
+    rule: cryptomap.java.signature-rsa
+  - path: src/main/java/com/example/billing/Signer.java
+    line: 25
+    rule: cryptomap.java.signature-ecdsa
+  - path: src/main/java/com/example/billing/Signer.java
+    line: 33
+    rule: cryptomap.java.md5

@@ -1,0 +1,292 @@
+# Cryptomap Semgrep rules: Java.
+# Every rule carries metadata the code collector reads:
+#   algorithm       a name the registry (data/algorithms.yaml) resolves; "unknown"
+#                   when it depends on a key or value the rule cannot see, and a
+#                   protocol version for hygiene.tls.legacy-version
+#   purpose         key-exchange | signature | encryption | hash | unknown
+#   cryptomap_rule  the finding rule of docs/RISK_MODEL.md this is evidence for,
+#                   or "none" for inventory only (safe or hybrid algorithms)
+# Tests: test/semgrep/testdata/java.java; run `make test-rules`.
+rules:
+  - id: cryptomap.java.keypairgen-rsa
+    languages: [java]
+    severity: WARNING
+    message: "RSA key generation. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "KeyPairGenerator.getInstance(\"$A\")"
+          - pattern: "KeyPairGenerator.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(RSA|RSASSA-PSS)$"
+  - id: cryptomap.java.keypairgen-ec
+    languages: [java]
+    severity: WARNING
+    message: "Elliptic curve key generation. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "KeyPairGenerator.getInstance(\"$A\")"
+          - pattern: "KeyPairGenerator.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(EC|ECDSA)$"
+  - id: cryptomap.java.keypairgen-dsa
+    languages: [java]
+    severity: WARNING
+    message: "DSA key generation. DSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "KeyPairGenerator.getInstance(\"$A\")"
+          - pattern: "KeyPairGenerator.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^DSA$"
+  - id: cryptomap.java.keypairgen-dh
+    languages: [java]
+    severity: WARNING
+    message: "Diffie-Hellman key generation. Diffie-Hellman is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "KeyPairGenerator.getInstance(\"$A\")"
+          - pattern: "KeyPairGenerator.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(DH|DiffieHellman)$"
+  - id: cryptomap.java.cipher-rsa
+    languages: [java]
+    severity: WARNING
+    message: "RSA encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: encryption
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Cipher.getInstance(\"$A\")"
+          - pattern: "Cipher.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^RSA(/.*)?$"
+  - id: cryptomap.java.signature-rsa
+    languages: [java]
+    severity: WARNING
+    message: "RSA signature. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Signature.getInstance(\"$A\")"
+          - pattern: "Signature.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(.*withRSA.*|RSASSA-PSS)$"
+  - id: cryptomap.java.signature-ecdsa
+    languages: [java]
+    severity: WARNING
+    message: "ECDSA signature. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Signature.getInstance(\"$A\")"
+          - pattern: "Signature.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^.*withECDSA.*$"
+  - id: cryptomap.java.signature-dsa
+    languages: [java]
+    severity: WARNING
+    message: "DSA signature. DSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Signature.getInstance(\"$A\")"
+          - pattern: "Signature.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^.*withDSA$"
+  - id: cryptomap.java.keyagreement-ecdh
+    languages: [java]
+    severity: WARNING
+    message: "ECDH key agreement. ECDH is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "KeyAgreement.getInstance(\"$A\")"
+          - pattern: "KeyAgreement.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^ECDH.*$"
+  - id: cryptomap.java.keyagreement-dh
+    languages: [java]
+    severity: WARNING
+    message: "Diffie-Hellman key agreement. Diffie-Hellman is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "KeyAgreement.getInstance(\"$A\")"
+          - pattern: "KeyAgreement.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(DH|DiffieHellman)$"
+  - id: cryptomap.java.md5
+    languages: [java]
+    severity: WARNING
+    message: "MD5 hash. MD5 is broken today; do not use it for security."
+    metadata:
+      algorithm: "md5"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    patterns:
+      - pattern-either:
+          - pattern: "MessageDigest.getInstance(\"$A\")"
+          - pattern: "MessageDigest.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^MD5$"
+  - id: cryptomap.java.sha1
+    languages: [java]
+    severity: WARNING
+    message: "SHA-1 hash. SHA-1 is broken today; do not use it for security."
+    metadata:
+      algorithm: "sha1"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    patterns:
+      - pattern-either:
+          - pattern: "MessageDigest.getInstance(\"$A\")"
+          - pattern: "MessageDigest.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^SHA-?1$"
+  - id: cryptomap.java.des
+    languages: [java]
+    severity: WARNING
+    message: "DES cipher. DES is broken today; do not use it for security."
+    metadata:
+      algorithm: "des"
+      purpose: encryption
+      cryptomap_rule: hygiene.code.broken-algo
+    patterns:
+      - pattern-either:
+          - pattern: "Cipher.getInstance(\"$A\")"
+          - pattern: "Cipher.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^DES(/.*)?$"
+  - id: cryptomap.java.3des
+    languages: [java]
+    severity: WARNING
+    message: "Triple DES cipher. Triple DES is broken today; do not use it for security."
+    metadata:
+      algorithm: "3des"
+      purpose: encryption
+      cryptomap_rule: hygiene.code.broken-algo
+    patterns:
+      - pattern-either:
+          - pattern: "Cipher.getInstance(\"$A\")"
+          - pattern: "Cipher.getInstance(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(DESede|TripleDES)(/.*)?$"
+  - id: cryptomap.java.mlkem512
+    languages: [java]
+    severity: INFO
+    message: "ML-KEM-512 key encapsulation. Recorded for the inventory."
+    metadata:
+      algorithm: "mlkem512"
+      purpose: key-exchange
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "MLKEMParameters.ml_kem_512"
+      - pattern: "MLKEMParameterSpec.ml_kem_512"
+      - pattern: "$C.getInstance(\"ML-KEM-512\", ...)"
+  - id: cryptomap.java.mlkem768
+    languages: [java]
+    severity: INFO
+    message: "ML-KEM-768 key encapsulation. Recorded for the inventory."
+    metadata:
+      algorithm: "mlkem768"
+      purpose: key-exchange
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "MLKEMParameters.ml_kem_768"
+      - pattern: "MLKEMParameterSpec.ml_kem_768"
+      - pattern: "$C.getInstance(\"ML-KEM-768\", ...)"
+  - id: cryptomap.java.mlkem1024
+    languages: [java]
+    severity: INFO
+    message: "ML-KEM-1024 key encapsulation. Recorded for the inventory."
+    metadata:
+      algorithm: "mlkem1024"
+      purpose: key-exchange
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "MLKEMParameters.ml_kem_1024"
+      - pattern: "MLKEMParameterSpec.ml_kem_1024"
+      - pattern: "$C.getInstance(\"ML-KEM-1024\", ...)"
+  - id: cryptomap.java.mldsa44
+    languages: [java]
+    severity: INFO
+    message: "ML-DSA-44 signature. Recorded for the inventory."
+    metadata:
+      algorithm: "ml-dsa-44"
+      purpose: signature
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "MLDSAParameters.ml_dsa_44"
+      - pattern: "MLDSAParameterSpec.ml_dsa_44"
+      - pattern: "$C.getInstance(\"ML-DSA-44\", ...)"
+  - id: cryptomap.java.mldsa65
+    languages: [java]
+    severity: INFO
+    message: "ML-DSA-65 signature. Recorded for the inventory."
+    metadata:
+      algorithm: "ml-dsa-65"
+      purpose: signature
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "MLDSAParameters.ml_dsa_65"
+      - pattern: "MLDSAParameterSpec.ml_dsa_65"
+      - pattern: "$C.getInstance(\"ML-DSA-65\", ...)"
+  - id: cryptomap.java.mldsa87
+    languages: [java]
+    severity: INFO
+    message: "ML-DSA-87 signature. Recorded for the inventory."
+    metadata:
+      algorithm: "ml-dsa-87"
+      purpose: signature
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "MLDSAParameters.ml_dsa_87"
+      - pattern: "MLDSAParameterSpec.ml_dsa_87"
+      - pattern: "$C.getInstance(\"ML-DSA-87\", ...)"

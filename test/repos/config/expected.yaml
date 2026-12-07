@@ -1,0 +1,42 @@
+# The exact matches of a scan of this repository with rules/semgrep.
+# Regenerate with `go test -tags=semgrep ./rules/ -update`, then review the diff.
+matches:
+  - path: nginx/site.conf
+    line: 7
+    rule: cryptomap.config.nginx-protocol-tls11
+  - path: nginx/site.conf
+    line: 8
+    rule: cryptomap.config.nginx-curve-p256
+  - path: nginx/site.conf
+    line: 8
+    rule: cryptomap.config.nginx-curve-x25519
+  - path: nginx/site.conf
+    line: 18
+    rule: cryptomap.config.nginx-curve-x25519
+  - path: nginx/site.conf
+    line: 18
+    rule: cryptomap.config.nginx-curve-x25519mlkem768
+  - path: ssh/sshd_config
+    line: 4
+    rule: cryptomap.config.sshd-kex-dh
+  - path: ssh/sshd_config
+    line: 4
+    rule: cryptomap.config.sshd-kex-ecdh-p256
+  - path: ssh/sshd_config
+    line: 4
+    rule: cryptomap.config.sshd-kex-x25519
+  - path: ssh/sshd_config
+    line: 5
+    rule: cryptomap.config.sshd-hostkey-ed25519
+  - path: ssh/sshd_config
+    line: 5
+    rule: cryptomap.config.sshd-hostkey-rsa
+  - path: terraform/main.tf
+    line: 5
+    rule: cryptomap.config.terraform-lb-policy-classical
+  - path: terraform/main.tf
+    line: 12
+    rule: cryptomap.config.terraform-acm-rsa
+  - path: terraform/main.tf
+    line: 17
+    rule: cryptomap.config.terraform-kms-ecc

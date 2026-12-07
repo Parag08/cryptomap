@@ -1,0 +1,36 @@
+# The exact matches of a scan of this repository with rules/semgrep.
+# Regenerate with `go test -tags=semgrep ./rules/ -update`, then review the diff.
+matches:
+  - path: src/keys.js
+    line: 6
+    rule: cryptomap.js.keygen-rsa
+  - path: src/keys.js
+    line: 10
+    rule: cryptomap.js.keygen-ec
+  - path: src/keys.js
+    line: 14
+    rule: cryptomap.js.sign-rsa
+  - path: src/keys.js
+    line: 18
+    rule: cryptomap.js.ecdh-p256
+  - path: src/keys.js
+    line: 24
+    rule: cryptomap.js.rsa-encrypt
+  - path: src/keys.js
+    line: 28
+    rule: cryptomap.js.md5
+  - path: src/tokens.js
+    line: 7
+    rule: cryptomap.js.jwt-rsa
+  - path: src/tokens.js
+    line: 11
+    rule: cryptomap.js.jwt-rsa
+  - path: src/tokens.js
+    line: 19
+    rule: cryptomap.js.jwt-ecdsa
+  - path: web/enroll.ts
+    line: 3
+    rule: cryptomap.js.webcrypto-ecdsa
+  - path: web/enroll.ts
+    line: 7
+    rule: cryptomap.js.webcrypto-ecdh

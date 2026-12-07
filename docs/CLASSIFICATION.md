@@ -83,6 +83,7 @@ Rules the loader (`internal/core/classify`) applies:
 | `mlkem512`, `mlkem768`, `mlkem1024` | safe | ML-KEM-*, 0x0200, 0x0201, 0x0202 |
 | `ecdhe-x25519` | vulnerable | X25519, curve25519-sha256(@libssh.org), 0x001d |
 | `ecdhe-x448` | vulnerable | X448, 0x001e |
+| `ecdh` (curve not known, from code) | vulnerable | ECDH, ECDHE, ECDH-ES |
 | `ecdhe-p256` / `-p384` / `-p521` | vulnerable | P-256, secp256r1, prime256v1, ecdh-sha2-nistp256, 0x0017 (etc.) |
 | `dh` | vulnerable | ffdhe2048…, diffie-hellman-group14-sha256, group16, group18, group-exchange |
 | `rsa-kex` | vulnerable | TLS_RSA_* cipher suites (static RSA key transport) |

@@ -1,0 +1,367 @@
+# Cryptomap Semgrep rules: configuration files (nginx, sshd_config, Terraform).
+# Every rule carries metadata the code collector reads:
+#   algorithm       a name the registry (data/algorithms.yaml) resolves; "unknown"
+#                   when it depends on a key or value the rule cannot see, and a
+#                   protocol version for hygiene.tls.legacy-version
+#   purpose         key-exchange | signature | encryption | hash | unknown
+#   cryptomap_rule  the finding rule of docs/RISK_MODEL.md this is evidence for,
+#                   or "none" for inventory only (safe or hybrid algorithms)
+# Tests: test/semgrep/testdata/config.conf, config.sshd_config and config.tf; run `make test-rules`.
+rules:
+  - id: cryptomap.config.nginx-curve-p256
+    languages: [generic]
+    severity: WARNING
+    message: "nginx offers the classical group P-256. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-p256"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_ecdh_curve[ \\t][^;#\\n]*\\b(?:prime256v1|secp256r1|P-256)\\b"
+  - id: cryptomap.config.nginx-curve-p384
+    languages: [generic]
+    severity: WARNING
+    message: "nginx offers the classical group P-384. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-p384"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_ecdh_curve[ \\t][^;#\\n]*\\b(?:secp384r1|P-384)\\b"
+  - id: cryptomap.config.nginx-curve-p521
+    languages: [generic]
+    severity: WARNING
+    message: "nginx offers the classical group P-521. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-p521"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_ecdh_curve[ \\t][^;#\\n]*\\b(?:secp521r1|P-521)\\b"
+  - id: cryptomap.config.nginx-curve-x25519
+    languages: [generic]
+    severity: WARNING
+    message: "nginx offers the classical group X25519. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_ecdh_curve[ \\t](?:[^;#\\n]*:)?[ \\t]*(?i:X25519)[ \\t]*[:;]"
+  - id: cryptomap.config.nginx-curve-x25519mlkem768
+    languages: [generic]
+    severity: INFO
+    message: "nginx offers the hybrid group X25519MLKEM768. Recorded for the inventory."
+    metadata:
+      algorithm: "x25519mlkem768"
+      purpose: key-exchange
+      cryptomap_rule: none
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_ecdh_curve[ \\t][^;#\\n]*\\b(?:X25519MLKEM768)\\b"
+  - id: cryptomap.config.nginx-protocol-tls10
+    languages: [generic]
+    severity: WARNING
+    message: "nginx accepts TLS 1.0. TLS 1.0 and 1.1 are obsolete; require TLS 1.2 or later."
+    metadata:
+      algorithm: "TLSv1.0"
+      purpose: unknown
+      cryptomap_rule: hygiene.tls.legacy-version
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_protocols[ \\t][^;#\\n]*\\bTLSv1(?![.\\w])"
+  - id: cryptomap.config.nginx-protocol-tls11
+    languages: [generic]
+    severity: WARNING
+    message: "nginx accepts TLS 1.1. TLS 1.0 and 1.1 are obsolete; require TLS 1.2 or later."
+    metadata:
+      algorithm: "TLSv1.1"
+      purpose: unknown
+      cryptomap_rule: hygiene.tls.legacy-version
+    paths:
+      include:
+        - "*.conf"
+        - "*.conf.template"
+        - "/**/nginx/**"
+    pattern-regex: "(?m)^[ \\t]*ssl_protocols[ \\t][^;#\\n]*\\bTLSv1\\.1(?![.\\w])"
+  - id: cryptomap.config.sshd-kex-x25519
+    languages: [generic]
+    severity: WARNING
+    message: "sshd offers classical X25519 key exchange. Prefer mlkem768x25519-sha256 (OpenSSH 9.9 or later)."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.ssh.classical-kex
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:curve25519-sha256(?:@libssh\\.org)?)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-kex-ecdh-p256
+    languages: [generic]
+    severity: WARNING
+    message: "sshd offers classical ECDH on P-256. Prefer mlkem768x25519-sha256 (OpenSSH 9.9 or later)."
+    metadata:
+      algorithm: "ecdhe-p256"
+      purpose: key-exchange
+      cryptomap_rule: pq.ssh.classical-kex
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ecdh-sha2-nistp256)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-kex-ecdh-p384
+    languages: [generic]
+    severity: WARNING
+    message: "sshd offers classical ECDH on P-384. Prefer mlkem768x25519-sha256 (OpenSSH 9.9 or later)."
+    metadata:
+      algorithm: "ecdhe-p384"
+      purpose: key-exchange
+      cryptomap_rule: pq.ssh.classical-kex
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ecdh-sha2-nistp384)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-kex-ecdh-p521
+    languages: [generic]
+    severity: WARNING
+    message: "sshd offers classical ECDH on P-521. Prefer mlkem768x25519-sha256 (OpenSSH 9.9 or later)."
+    metadata:
+      algorithm: "ecdhe-p521"
+      purpose: key-exchange
+      cryptomap_rule: pq.ssh.classical-kex
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ecdh-sha2-nistp521)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-kex-dh
+    languages: [generic]
+    severity: WARNING
+    message: "sshd offers finite-field Diffie-Hellman. Prefer mlkem768x25519-sha256 (OpenSSH 9.9 or later)."
+    metadata:
+      algorithm: "dh"
+      purpose: key-exchange
+      cryptomap_rule: pq.ssh.classical-kex
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:diffie-hellman-group[\\w-]+)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-kex-mlkem768x25519
+    languages: [generic]
+    severity: INFO
+    message: "sshd offers the hybrid mlkem768x25519-sha256. Recorded for the inventory."
+    metadata:
+      algorithm: "mlkem768x25519-sha256"
+      purpose: key-exchange
+      cryptomap_rule: none
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:mlkem768x25519-sha256)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-kex-sntrup761x25519
+    languages: [generic]
+    severity: INFO
+    message: "sshd offers the hybrid sntrup761x25519-sha512. Recorded for the inventory."
+    metadata:
+      algorithm: "sntrup761x25519-sha512"
+      purpose: key-exchange
+      cryptomap_rule: none
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*KexAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:sntrup761x25519-sha512(?:@openssh\\.com)?)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-hostkey-rsa
+    languages: [generic]
+    severity: INFO
+    message: "sshd host keys use RSA. Recorded for the inventory."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: none
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*HostKeyAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ssh-rsa|rsa-sha2-256|rsa-sha2-512)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-hostkey-ecdsa
+    languages: [generic]
+    severity: INFO
+    message: "sshd host keys use ECDSA. Recorded for the inventory."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: none
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*HostKeyAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ecdsa-sha2-nistp(?:256|384|521))(?![\\w@.-])"
+  - id: cryptomap.config.sshd-hostkey-ed25519
+    languages: [generic]
+    severity: INFO
+    message: "sshd host keys use Ed25519. Recorded for the inventory."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: none
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*HostKeyAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ssh-ed25519)(?![\\w@.-])"
+  - id: cryptomap.config.sshd-hostkey-dsa
+    languages: [generic]
+    severity: WARNING
+    message: "sshd host keys use DSA. ssh-dss is obsolete; remove it."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: hygiene.ssh.weak-algos
+    paths:
+      include:
+        - "*sshd_config*"
+        - "/**/sshd_config.d/**"
+    pattern-regex: "(?mi)^[ \\t]*HostKeyAlgorithms[ \\t=]+[^#\\n]*?(?<![\\w@.-])(?:ssh-dss)(?![\\w@.-])"
+  - id: cryptomap.config.terraform-lb-policy-classical
+    languages: [hcl]
+    severity: WARNING
+    message: "Load balancer listener uses a TLS policy without a post-quantum group. Switch to an AWS post-quantum TLS security policy."
+    metadata:
+      algorithm: "unknown"
+      purpose: key-exchange
+      cryptomap_rule: pq.lb.classical-policy
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              resource "aws_lb_listener" $NAME {
+                ...
+              }
+          - pattern-inside: |
+              resource "aws_alb_listener" $NAME {
+                ...
+              }
+      - pattern: "ssl_policy = \"$V\""
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^(?!.*-PQ-).*$"
+  - id: cryptomap.config.terraform-lb-policy-pq
+    languages: [hcl]
+    severity: INFO
+    message: "Load balancer listener uses a post-quantum TLS policy. Recorded for the inventory."
+    metadata:
+      algorithm: "x25519mlkem768"
+      purpose: key-exchange
+      cryptomap_rule: none
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              resource "aws_lb_listener" $NAME {
+                ...
+              }
+          - pattern-inside: |
+              resource "aws_alb_listener" $NAME {
+                ...
+              }
+      - pattern: "ssl_policy = \"$V\""
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^.*-PQ-.*$"
+  - id: cryptomap.config.terraform-kms-rsa
+    languages: [hcl]
+    severity: WARNING
+    message: "KMS key is RSA. Plan ML-DSA keys for signing; use symmetric keys or envelope encryption for encryption."
+    metadata:
+      algorithm: "rsa"
+      purpose: unknown
+      cryptomap_rule: pq.kms.asym-key
+    patterns:
+      - pattern-inside: |
+          resource "aws_kms_key" $NAME {
+            ...
+          }
+      - pattern-either:
+          - pattern: "customer_master_key_spec = \"$V\""
+          - pattern: "key_spec = \"$V\""
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^RSA_\\d+$"
+  - id: cryptomap.config.terraform-kms-ecc
+    languages: [hcl]
+    severity: WARNING
+    message: "KMS key is elliptic curve. Plan ML-DSA keys for signing; use symmetric keys or envelope encryption for encryption."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: unknown
+      cryptomap_rule: pq.kms.asym-key
+    patterns:
+      - pattern-inside: |
+          resource "aws_kms_key" $NAME {
+            ...
+          }
+      - pattern-either:
+          - pattern: "customer_master_key_spec = \"$V\""
+          - pattern: "key_spec = \"$V\""
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^ECC_(NIST|SECG)_P\\w+$"
+  - id: cryptomap.config.terraform-acm-rsa
+    languages: [hcl]
+    severity: WARNING
+    message: "ACM certificate key is RSA. Track post-quantum certificate availability and keep renewal automated."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.cert.classical
+    patterns:
+      - pattern-inside: |
+          resource "aws_acm_certificate" $NAME {
+            ...
+          }
+      - pattern: "key_algorithm = \"$V\""
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^RSA_\\d+$"
+  - id: cryptomap.config.terraform-acm-ecdsa
+    languages: [hcl]
+    severity: WARNING
+    message: "ACM certificate key is ECDSA. Track post-quantum certificate availability and keep renewal automated."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.cert.classical
+    patterns:
+      - pattern-inside: |
+          resource "aws_acm_certificate" $NAME {
+            ...
+          }
+      - pattern: "key_algorithm = \"$V\""
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^EC_\\w+$"

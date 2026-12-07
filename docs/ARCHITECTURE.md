@@ -360,6 +360,8 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 
 - Run `semgrep --config rules/semgrep --json --metrics=off` as a subprocess (`CRYPTOMAP_SEMGREP_BIN`). Parse JSON. Each rule carries `metadata.algorithm` and `metadata.purpose`.
 - Config-file rules (nginx, sshd, Terraform, JWT) live in `rules/semgrep/config.yaml` where Semgrep supports the format; otherwise small Go parsers in `collector/code/configfiles.go`.
+- Rule metadata: `algorithm` is a name the registry resolves (`unknown` when it depends on a key or value the rule cannot see; a protocol version such as `TLSv1.0` for `hygiene.tls.legacy-version`), `purpose` is a purpose of the model, and `cryptomap_rule` is the finding rule of RISK_MODEL.md the match is evidence for, or `none` for inventory only (safe and hybrid algorithms, and SSH host keys, which have no finding rule). A rule only hints: the core still classifies and decides the finding.
+- Rule tests: annotated cases per rule file in `test/semgrep/testdata/` (`semgrep --test`), and one sample repository per language in `test/repos/` with an `expected.yaml` of exact matches. `make test-rules` runs both; CI pins the Semgrep version.
 - Dependency parsers produce `Dependency` observations; `data/crypto-libraries.yaml` defines which packages are crypto libraries and the minimum version with ML-KEM/ML-DSA support.
 - Redact anything matching secret patterns in snippets before storing.
 

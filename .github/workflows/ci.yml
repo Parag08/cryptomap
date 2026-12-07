@@ -50,6 +50,21 @@ jobs:
           go-version-file: go.mod
       - run: make fuzz
 
+  # W3-03 "Done when": `semgrep --test` passes for every rule file, and each
+  # sample repository produces exactly its expected.yaml.
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install semgrep==1.188.0
+      - run: make test-rules
+
   integration:
     runs-on: ubuntu-latest
     steps:

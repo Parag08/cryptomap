@@ -1,0 +1,16 @@
+# Annotated cases for rules/semgrep/config.yaml (sshd_config).
+Port 22
+# ruleid: cryptomap.config.sshd-kex-mlkem768x25519, cryptomap.config.sshd-kex-sntrup761x25519, cryptomap.config.sshd-kex-x25519
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256
+# ruleid: cryptomap.config.sshd-kex-ecdh-p256, cryptomap.config.sshd-kex-ecdh-p384, cryptomap.config.sshd-kex-ecdh-p521, cryptomap.config.sshd-kex-dh
+kexalgorithms ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group14-sha256
+# ruleid: cryptomap.config.sshd-kex-mlkem768x25519
+KexAlgorithms mlkem768x25519-sha256
+# ruleid: cryptomap.config.sshd-hostkey-ed25519, cryptomap.config.sshd-hostkey-rsa, cryptomap.config.sshd-hostkey-ecdsa
+HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,ecdsa-sha2-nistp256
+# ruleid: cryptomap.config.sshd-hostkey-dsa
+HostKeyAlgorithms=ssh-dss
+# ok: cryptomap.config.sshd-hostkey-rsa
+#HostKeyAlgorithms ssh-rsa
+# ok: cryptomap.config.sshd-hostkey-ed25519
+PubkeyAcceptedAlgorithms ssh-ed25519

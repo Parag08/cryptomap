@@ -122,6 +122,13 @@ algorithms:
     standards: [FIPS-203]
 
   # --- Key exchange: classical ---
+  # ECDH where the curve is not known, as in code that names only "ECDH".
+  - id: ecdh
+    family: ecdh
+    purpose: key-exchange
+    status: vulnerable
+    aliases: [ECDHE, ECDH-ES]
+    recommendation: "Plan migration to a hybrid ML-KEM key exchange."
   - id: ecdhe-x25519
     family: ecdh
     purpose: key-exchange
