@@ -881,3 +881,27 @@ func TestIssuerOf(t *testing.T) {
 		}
 	}
 }
+
+func TestSelfIssued(t *testing.T) {
+	cert := func(subject, issuer string, ski, aki []byte) *x509.Certificate {
+		return &x509.Certificate{RawSubject: []byte(subject), RawIssuer: []byte(issuer), SubjectKeyId: ski, AuthorityKeyId: aki}
+	}
+	for name, tc := range map[string]struct {
+		c    *x509.Certificate
+		want bool
+	}{
+		"self-signed":                        {cert("a", "a", []byte{1}, []byte{1}), true},
+		"self-signed, no key identifiers":    {cert("a", "a", nil, nil), true},
+		"self-signed, no authority key id":   {cert("a", "a", []byte{1}, nil), true},
+		"issued by a CA":                     {cert("a", "ca", []byte{1}, []byte{2}), false},
+		"issued by a CA with the same name":  {cert("a", "a", []byte{1}, []byte{2}), false},
+		"issued by a CA, no key identifiers": {cert("a", "ca", nil, nil), false},
+	} {
+		if got := selfIssued(tc.c); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+	if got := certificate(cert("a", "a", []byte{1}, []byte{2}), 0); got.SelfIssued {
+		t.Error("a leaf issued by a same-named CA is recorded as self-issued")
+	}
+}

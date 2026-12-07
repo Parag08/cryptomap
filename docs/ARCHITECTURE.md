@@ -286,7 +286,7 @@ Rules the schema must uphold:
 
 | Kind | Payload fields |
 |---|---|
-| `TLSHandshake` | host, ip, port, sni, versions_supported[], default_negotiation {version, cipher, group}, groups_supported[] (from per-group probes), alpn, error |
+| `TLSHandshake` | host, ip, port, sni, versions_supported[], default_negotiation {version, cipher, group}, groups_supported[] (from per-group probes), alpn, error, version_negotiations[] (what each accepted version probe negotiated), groups_unanswered[], versions_unanswered[] (probes that got no answer: support unknown, not refused) |
 | `Certificate` | position (leaf/intermediate/root), subject, sans[], issuer, serial, not_before, not_after, pubkey_alg, pubkey_bits/curve, sig_alg, sha256_cert, sha256_spki, is_ca, self_issued, issuer_sha256_cert (the next certificate of the presented chain, when it is the issuer) |
 | `SSHKexInit` | host, port, banner, kex[], hostkey[], ciphers_c2s[], macs_c2s[] |
 | `SMTPStartTLS` | host, port, starttls_offered, then embedded TLSHandshake |

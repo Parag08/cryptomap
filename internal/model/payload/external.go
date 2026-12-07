@@ -71,7 +71,8 @@ type Certificate struct {
 	SHA256Cert string    `json:"sha256_cert"`
 	SHA256SPKI string    `json:"sha256_spki"`
 	IsCA       bool      `json:"is_ca,omitempty"`
-	// SelfIssued says issuer and subject are the same name, which is how a
+	// SelfIssued says issuer and subject are the same name and the authority
+	// key identifier, when present, is the certificate's own key: how a
 	// self-signed certificate looks without checking its signature.
 	SelfIssued bool `json:"self_issued,omitempty"`
 	// IssuerSHA256Cert is the next certificate of the presented chain, when

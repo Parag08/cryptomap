@@ -518,6 +518,13 @@ func keyIDsDiffer(c, candidate *x509.Certificate) bool {
 	return len(c.AuthorityKeyId) > 0 && len(candidate.SubjectKeyId) > 0 && !bytes.Equal(c.AuthorityKeyId, candidate.SubjectKeyId)
 }
 
+// selfIssued reports whether c names itself as its issuer: the same name, and
+// key identifiers that do not point at another key. A leaf issued by a CA
+// that shares its name is not self-issued.
+func selfIssued(c *x509.Certificate) bool {
+	return bytes.Equal(c.RawSubject, c.RawIssuer) && !keyIDsDiffer(c, c)
+}
+
 // issuerOf finds the certificate of the presented chain that issued c, or nil.
 // Servers do not always send the chain in order, so every certificate is a
 // candidate. Names and key identifiers are compared; signatures are not
@@ -547,7 +554,7 @@ func certificate(c *x509.Certificate, index int) payload.Certificate {
 		SHA256Cert: fingerprint(c.Raw),
 		SHA256SPKI: fingerprint(c.RawSubjectPublicKeyInfo),
 		IsCA:       c.IsCA,
-		SelfIssued: bytes.Equal(c.RawSubject, c.RawIssuer),
+		SelfIssued: selfIssued(c),
 	}
 	switch {
 	case index == 0:

@@ -203,7 +203,7 @@ func TestClassicalKeyExchange(t *testing.T) {
 	t.Run("static RSA the default handshake cannot reach", func(t *testing.T) {
 		// Go's default client offers no static RSA: only the version probe gets through.
 		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
-			VersionsSupported:   []string{"TLS1.2"}, GroupsSupported: []string{},
+			VersionsSupported: []string{"TLS1.2"}, GroupsSupported: []string{},
 			VersionNegotiations: []payload.Negotiation{{Version: "TLS1.2", Cipher: "TLS_RSA_WITH_AES_128_GCM_SHA256"}},
 		})
 		inv := build(t, options(), o)
@@ -216,7 +216,7 @@ func TestClassicalKeyExchange(t *testing.T) {
 	})
 	t.Run("TLS 1.0 only, ECDHE", func(t *testing.T) {
 		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
-			VersionsSupported:   []string{"TLS1.0"}, GroupsSupported: []string{},
+			VersionsSupported: []string{"TLS1.0"}, GroupsSupported: []string{},
 			VersionNegotiations: []payload.Negotiation{{Version: "TLS1.0", Cipher: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", Group: "P-256"}},
 		})
 		got := rules(build(t, options(), o), host)

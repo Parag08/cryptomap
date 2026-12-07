@@ -14,23 +14,23 @@ import (
 
 // Labels the normalizers put on assets. Finding rules read them.
 const (
-	LabelTLSVersions   = "tls.versions"    // endpoint: accepted versions, comma-separated, oldest first
+	LabelTLSVersions        = "tls.versions"         // endpoint: accepted versions, comma-separated, oldest first
 	LabelTLSVersionsUnknown = "tls.versions_unknown" // endpoint: versions whose probe got no answer
 	// LabelTLSKexIncomplete is "true" when the probe of a hybrid or
 	// post-quantum group got no answer, so "classical only" is not proven.
 	LabelTLSKexIncomplete = "tls.kex_incomplete"
-	LabelTLSChainError = "tls.chain_error" // endpoint: why the presented chain does not verify
-	LabelCertSubject   = "cert.subject"
-	LabelCertIssuer    = "cert.issuer"
-	LabelCertNotBefore = "cert.not_before" // RFC 3339
-	LabelCertNotAfter  = "cert.not_after"  // RFC 3339
-	LabelCertPosition  = "cert.position"   // leaf, intermediate or root
-	LabelCertIsCA      = "cert.is_ca"      // "true" when set
-	LabelCertSelf      = "cert.self_signed"
-	LabelCertSigHash   = "cert.signature_hash" // canonical id of the signature's hash, e.g. sha1
-	LabelKeyAlgorithm  = "key.algorithm"       // canonical id, e.g. rsa
-	LabelKeyBits       = "key.bits"
-	LabelKeyCurve      = "key.curve"
+	LabelTLSChainError    = "tls.chain_error" // endpoint: why the presented chain does not verify
+	LabelCertSubject      = "cert.subject"
+	LabelCertIssuer       = "cert.issuer"
+	LabelCertNotBefore    = "cert.not_before" // RFC 3339
+	LabelCertNotAfter     = "cert.not_after"  // RFC 3339
+	LabelCertPosition     = "cert.position"   // leaf, intermediate or root
+	LabelCertIsCA         = "cert.is_ca"      // "true" when set
+	LabelCertSelf         = "cert.self_signed"
+	LabelCertSigHash      = "cert.signature_hash" // canonical id of the signature's hash, e.g. sha1
+	LabelKeyAlgorithm     = "key.algorithm"       // canonical id, e.g. rsa
+	LabelKeyBits          = "key.bits"
+	LabelKeyCurve         = "key.curve"
 )
 
 // Kinds of finding rule.
