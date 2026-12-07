@@ -11,6 +11,8 @@ dist
 docs
 plan
 deploy
+# The read-only AWS policy is embedded in the binary (deploy/aws/policy.go).
+!deploy/aws
 coverage.out
 a1-retry.env
 a1-result.txt
