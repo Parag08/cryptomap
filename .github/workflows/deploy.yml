@@ -97,7 +97,9 @@ jobs:
         if: env.IMAGE != ''
         run: |
           scp docker-compose.yml "vm:${DEPLOY_DIR}/docker-compose.yml"
-          if [[ -d deploy/caddy ]]; then scp -r deploy/caddy "vm:${DEPLOY_DIR}/"; fi
+          # Kept at the path docker-compose.yml mounts it from.
+          ssh vm "mkdir -p '${DEPLOY_DIR}/deploy'"
+          scp -r deploy/caddy "vm:${DEPLOY_DIR}/deploy/"
           echo "${{ secrets.GITHUB_TOKEN }}" | ssh vm 'docker login ghcr.io -u "${{ github.actor }}" --password-stdin >/dev/null'
           ssh vm "set -e; cd '${DEPLOY_DIR}'
             sed -i '/^CRYPTOMAP_IMAGE=/d' .env && echo 'CRYPTOMAP_IMAGE=${IMAGE}' >> .env
