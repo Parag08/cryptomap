@@ -394,8 +394,8 @@ func TestDashboardFindingAccept(t *testing.T) {
 
 	until := time.Now().UTC().AddDate(0, 1, 0).Format(time.DateOnly)
 	today := time.Now().UTC().Format(time.DateOnly)
-	if min, _ := doc.Find("#expires").Attr("min"); min != today {
-		t.Errorf("earliest end date %q, want today %s", min, today)
+	if earliest, _ := doc.Find("#expires").Attr("min"); earliest != today {
+		t.Errorf("earliest end date %q, want today %s", earliest, today)
 	}
 	// Accepting for the rest of today works.
 	other := "/findings/" + s.vpnFinding.ID.String()
