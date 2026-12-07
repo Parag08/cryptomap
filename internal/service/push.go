@@ -28,7 +28,8 @@ type Push struct {
 	StartedAt time.Time `json:"started_at"`
 	// Probed counts the observations that collectors made, as opposed to
 	// discovery: a scan that only discovered names reached nothing.
-	Probed       int               `json:"probed"`
+	// It is a pointer so that a push without it is refused, not read as 0.
+	Probed       *int              `json:"probed"`
 	Collectors   []string          `json:"collectors,omitempty"`
 	Observations []PushObservation `json:"observations"`
 	Errors       []PushError       `json:"errors,omitempty"`
@@ -55,7 +56,7 @@ type PushError struct {
 // NewPush is the scan result as it is sent to a server.
 func NewPush(res ScanResult) Push {
 	p := Push{
-		Kind: SourceKind(res.Target.Kind), Ref: res.Target.Ref, Limited: res.Limited, StartedAt: res.StartedAt, Probed: res.probed,
+		Kind: SourceKind(res.Target.Kind), Ref: res.Target.Ref, Limited: res.Limited, StartedAt: res.StartedAt, Probed: &res.probed,
 		Collectors: res.Collectors, Observations: make([]PushObservation, len(res.Observations)),
 	}
 	for i, o := range res.Observations {
@@ -105,8 +106,8 @@ func (p Push) result(now time.Time) (ScanResult, error) {
 	case p.Observations == nil:
 		// An answer cut short must not pass for a scan that saw nothing.
 		return invalid("observations is missing; send [] for a scan that observed nothing")
-	case p.Probed < 0 || p.Probed > len(p.Observations):
-		return invalid("probed must be between 0 and the number of observations")
+	case p.Probed == nil || *p.Probed < 0 || *p.Probed > len(p.Observations):
+		return invalid("probed must be a number between 0 and the number of observations")
 	}
 	res := ScanResult{
 		Target:    collector.Target{Kind: kind, Ref: p.Ref, OwnershipProven: true},
@@ -132,7 +133,7 @@ func (p Push) result(now time.Time) (ScanResult, error) {
 		}
 		res.Errors = append(res.Errors, model.ScanError{Source: e.Source, Subject: e.Subject, At: past(e.At), Message: e.Message})
 	}
-	res.probed = p.Probed
+	res.probed = *p.Probed
 	return res, nil
 }
 

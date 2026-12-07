@@ -101,7 +101,7 @@ func TestPushes(t *testing.T) {
 			t.Errorf("with errors: %+v, %v", run, err)
 		}
 		// Discovery found names but no probe answered: nothing was reached.
-		in.Probed = 0
+		in.Probed = new(0)
 		run, err := p.Store(ctx, org, in)
 		if err != nil || run.Status != model.ScanFailed || !strings.Contains(run.Error, "connection refused") {
 			t.Errorf("only discovery: %+v, %v", run, err)
@@ -176,8 +176,9 @@ func TestPushes(t *testing.T) {
 			"ref with a line break": func(p *Push) { p.Ref = "a\nb" },
 			"no start":              func(p *Push) { p.StartedAt = time.Time{} },
 			"no observations field": func(p *Push) { p.Observations = nil },
-			"negative probed":       func(p *Push) { p.Probed = -1 },
-			"more probed than seen": func(p *Push) { p.Probed = 2 },
+			"no probed field":       func(p *Push) { p.Probed = nil },
+			"negative probed":       func(p *Push) { p.Probed = new(-1) },
+			"more probed than seen": func(p *Push) { p.Probed = new(2) },
 			"observation, no source": func(p *Push) {
 				p.Observations = []PushObservation{{Kind: "tls", ObservedAt: now, Payload: json.RawMessage(`{}`)}}
 			},

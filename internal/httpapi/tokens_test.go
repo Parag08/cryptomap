@@ -497,6 +497,13 @@ func TestAPIPushRefusals(t *testing.T) {
 	if res.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), "observations") {
 		t.Errorf("no observations: %d %s", res.StatusCode, out)
 	}
+	// Without "probed" its observations would be dropped as never probed.
+	a.bearer = push
+	res, out = a.exchange("POST", "/api/v1/scans", map[string]any{"kind": "domain", "ref": "pushed.example", "started_at": started, "observations": []any{}}, nil, false)
+	a.bearer = ""
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), "probed") {
+		t.Errorf("no probed: %d %s", res.StatusCode, out)
+	}
 	// A scan from before the stored one.
 	scan["started_at"] = started.Add(-time.Hour)
 	body := a.want(409, "conflict")(a.callWith(push, "POST", "/api/v1/scans", scan))
