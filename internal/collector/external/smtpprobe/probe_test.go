@@ -358,6 +358,19 @@ func TestMailHostsOfADomain(t *testing.T) {
 		t.Fatalf("observations %+v, errors %+v, asked %v", r.observations, r.errors, mx.asked)
 	}
 
+	// A port also listed as an SSH port belongs to the SSH probe.
+	both := d
+	both.Scan.SSHPorts = []int{srv.port}
+	p, err := New(both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.mx = &fakeMX{hosts: []string{"127.0.0.1"}}
+	var claimed recorder
+	if err := p.Collect(context.Background(), target, &claimed); err != nil || len(claimed.observations)+len(claimed.errors) != 0 {
+		t.Errorf("port in both lists: %v, observations %+v, errors %+v", err, claimed.observations, claimed.errors)
+	}
+
 	// Without discovery the mail hosts are not looked up.
 	quiet := &fakeMX{hosts: []string{"127.0.0.1"}}
 	off := target

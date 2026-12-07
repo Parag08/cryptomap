@@ -106,6 +106,10 @@ func (p *Prober) Collect(ctx context.Context, t collector.Target, emit collector
 		}
 		for _, host := range hosts {
 			for _, port := range p.scan.SMTPPorts {
+				// A port also in CRYPTOMAP_SCAN_SSH_PORTS is the SSH probe's.
+				if external.ProtocolOf(p.scan, port) != external.SMTP {
+					continue
+				}
 				if e := (external.Endpoint{Host: host, Port: port}); !seen[e] {
 					seen[e] = true
 					endpoints = append(endpoints, e)
