@@ -241,8 +241,9 @@ api_tokens      (id, org_id, created_by, name, token_hash UNIQUE, scopes text[],
 -- sources and scans
 sources         (id, org_id, kind, ref, display_name, config_encrypted bytea, default_secrecy_years,
                  verify_token, verified_at, created_at, UNIQUE(org_id, kind, ref))
-scan_runs       (id, org_id, source_id, status, started_at, finished_at, counts jsonb, error text,
-                 registry_version, rules_version)
+scan_runs       (id, org_id, source_id, status, created_at, started_at, finished_at, counts jsonb,
+                 error text, registry_version, rules_version)
+                 -- status: queued -> running -> succeeded | failed | partial
 observations    (id, org_id, scan_run_id, source, kind, payload_version, subject jsonb, payload jsonb,
                  observed_at)                      -- partitioned by month on observed_at
 
@@ -263,8 +264,8 @@ evidence        (id, crypto_use_id, source, observation_id, observed_at, excerpt
 -- findings and scores
 findings        (id, org_id, asset_id, rule_id, severity, risk_score, risk_factors jsonb, wave, title,
                  recommendation, status, first_seen, last_seen, last_scan_run_id, resolved_at,
-                 UNIQUE(asset_id, rule_id))
-finding_crypto_uses (finding_id, crypto_use_id, PRIMARY KEY(finding_id, crypto_use_id))
+                 accepted_until, UNIQUE(asset_id, rule_id))
+finding_crypto_uses (finding_id, crypto_use_id, position, PRIMARY KEY(finding_id, crypto_use_id))
 finding_events  (id, finding_id, actor_user_id, kind, note, expires_at, created_at)
 readiness_snapshots (id, org_id, scan_run_id, scope, scope_ref, readiness, readiness_achievable,
                  counts jsonb, created_at)
@@ -275,10 +276,12 @@ Rules the schema must uphold:
 - **Tenancy.** Every table carries `org_id` directly or through its parent, and every query filters on it. Phase 1 runs with one organization, created at bootstrap, but nothing assumes there is only one. Unique keys always include `org_id`.
 - **Idempotent scans.** Re-scanning upserts on the unique keys above: `first_seen` is kept, `last_seen` and `last_scan_run_id` are updated. A second scan of an unchanged target adds observations only.
 - **Provenance.** `asset_sources` records which sources reported an asset and in which run. Deleting a source removes its rows there, and deletes assets no other source reports.
-- **Resolution.** A crypto use or finding is marked no longer observed only when a run of a source that previously reported its asset finishes `succeeded` and did not see it. A `partial` or `failed` run resolves nothing.
-- **Evidence outlives observations.** Observations are append-only and pruned after `CRYPTOMAP_OBSERVATION_RETENTION_DAYS` by dropping monthly partitions. `evidence` keeps the latest excerpt per crypto use and source (the handshake result, API field or redacted snippet shown in the UI), so pruning never removes what a finding is based on. `observation_id` is a soft reference and may point at a pruned row.
+- **Resolution.** A finding is resolved only when a run finishes `succeeded` without reporting it, and the run that last reported it was an earlier run of the same source. A `partial` or `failed` run resolves nothing, a run of another source resolves nothing, and a run that started before the one that last reported the finding resolves nothing. An accepted finding that disappears is resolved too; a resolved finding seen again is reopened under the same id. A crypto use is never deleted or flagged: its `last_seen` and `last_scan_run_id` simply stop advancing.
+- **References are checked.** A write that names a source, scan run, owner or user must name one in the same organization, in both stores. `last_scan_run_id` may be empty (a result stored without a run), and such a finding is never resolved by a scan.
+- **Evidence outlives observations.** Observations are append-only and pruned after `CRYPTOMAP_OBSERVATION_RETENTION_DAYS` by dropping monthly partitions (calendar months in UTC, created on first use by a database function). A month is dropped only once all of it is past the window, so an observation can outlive the window by up to a month. The retention pass (`service.Retention`) also reopens findings whose acceptance has ended. `evidence` keeps the latest excerpt per crypto use and source (the handshake result, API field or redacted snippet shown in the UI), so pruning never removes what a finding is based on. `observation_id` is a soft reference and may point at a pruned row.
 - **Explainable, recomputable results.** `crypto_uses.registry_version`, `scan_runs.registry_version` / `rules_version` and `findings.risk_factors` record what produced a status or score. When `data/*.yaml` changes, a re-classify job recomputes from stored crypto uses without re-scanning.
-- **Finding history.** Every status change (opened, resolved, reopened, accepted, acceptance expired) is a `finding_events` row with who, when and why. Accepting a finding requires a note and an expiry date.
+- **Finding history.** Every status change (opened, resolved, reopened, accepted, acceptance expired) is a `finding_events` row with who, when and why, written in the same transaction as the change. Accepting a finding requires a note and an expiry date, kept in `findings.accepted_until`.
+- **Stable order.** Tables that are listed carry a `seq` identity column; "oldest first" means insertion order.
 - **Domain verification** lives on the source (`verify_token`, `verified_at`); there is no separate table.
 - **Score history.** `readiness_snapshots` holds one row per scope (`org`, `source`, `surface`) after each completed run; the Overview trend reads from it.
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -9,15 +10,50 @@ import (
 	"github.com/Parag08/cryptomap/internal/model"
 )
 
+// FinishScan is how a scan run ended.
+type FinishScan struct {
+	Status model.ScanStatus // succeeded, failed or partial
+	Counts json.RawMessage  // optional JSON object
+	Error  string
+	At     time.Time
+}
+
+// Acceptance is a decision to live with a finding for a while.
+type Acceptance struct {
+	Actor     *uuid.UUID // the user who decided; nil for the system
+	Note      string     // required: why
+	ExpiresAt time.Time  // required, after At
+	At        time.Time
+}
+
 // Store is the inventory: assets, their crypto uses, evidence and findings.
 //
 // Every method takes the organization and never reads or changes another
 // organization's rows; an ID from another organization is ErrNotFound.
 //
+// A source, scan run, owner or user an argument names must exist in the
+// organization, or the call is ErrNotFound. A scan run ID that may be
+// uuid.Nil (a crypto use's or finding's last run) is then not checked.
+//
 // Writes are idempotent. Writing the same row again returns the row already
 // stored, keeps its ID and first-seen time, and moves its last-seen time
 // forward. Invalid input is ErrInvalid.
 type Store interface {
+	// CreateSource adds something to scan. (org, s.Kind, s.Ref) is unique: a
+	// second one is ErrConflict.
+	CreateSource(ctx context.Context, orgID uuid.UUID, s model.Source, at time.Time) (model.Source, error)
+	// CreateScanRun queues a run of a source.
+	CreateScanRun(ctx context.Context, orgID, sourceID uuid.UUID, registryVersion, rulesVersion int, at time.Time) (model.ScanRun, error)
+	// StartScanRun moves a queued run to running. Any other state is ErrConflict.
+	StartScanRun(ctx context.Context, orgID, runID uuid.UUID, at time.Time) (model.ScanRun, error)
+	// FinishScanRun ends a running run; any other state is ErrConflict. A
+	// succeeded run resolves every open or accepted finding last reported by
+	// an earlier run of the same source: the source looked again and did not
+	// see it. A failed or partial run resolves nothing.
+	FinishScanRun(ctx context.Context, orgID, runID uuid.UUID, f FinishScan) (model.ScanRun, error)
+	// UpsertOwner is keyed by (org, name).
+	UpsertOwner(ctx context.Context, orgID uuid.UUID, name, email string) (model.Owner, error)
+
 	// UpsertAsset is keyed by (org, a.Type, a.Natural). a.ID and a.OrgID are ignored.
 	UpsertAsset(ctx context.Context, orgID uuid.UUID, a model.Asset, seenAt time.Time) (model.Asset, error)
 	// RecordAssetSource notes that a run of a source reported the asset. The
@@ -35,9 +71,35 @@ type Store interface {
 	SetEvidence(ctx context.Context, orgID uuid.UUID, e model.Evidence) error
 	// UpsertFinding is keyed by (f.AssetID, f.RuleID). f.Status is ignored: a
 	// new finding is open, a resolved one seen again is reopened, and an
-	// accepted one stays accepted. (Resolving and accepting arrive in Week 2,
-	// with the conformance tests for this rule.)
+	// accepted one stays accepted. Opening and reopening write a finding event.
 	UpsertFinding(ctx context.Context, orgID uuid.UUID, f model.Finding, seenAt time.Time) (model.Finding, error)
+	// AcceptFinding accepts the risk of an open finding until a.ExpiresAt. A
+	// finding that is not open is ErrConflict.
+	AcceptFinding(ctx context.Context, orgID, findingID uuid.UUID, a Acceptance) (model.Finding, error)
+	// ExpireAcceptances reopens, in every organization, the accepted findings
+	// whose acceptance ended at or before now, and returns how many.
+	ExpireAcceptances(ctx context.Context, now time.Time) (int, error)
+	// AddReadinessSnapshot records the score of one scope after a run.
+	AddReadinessSnapshot(ctx context.Context, orgID uuid.UUID, s model.ReadinessSnapshot) (model.ReadinessSnapshot, error)
+	// PruneObservations drops, in every organization, the calendar months (UTC)
+	// of observations that ended at or before the given time, and returns how
+	// many months it dropped. Evidence is untouched.
+	PruneObservations(ctx context.Context, before time.Time) (int, error)
+
+	// Source returns one source.
+	Source(ctx context.Context, orgID, id uuid.UUID) (model.Source, error)
+	// Sources lists sources, oldest first.
+	Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error)
+	// ScanRun returns one run.
+	ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error)
+	// ScanRuns lists the runs of a source, oldest first.
+	ScanRuns(ctx context.Context, orgID, sourceID uuid.UUID) ([]model.ScanRun, error)
+	// Owners lists owners, oldest first.
+	Owners(ctx context.Context, orgID uuid.UUID) ([]model.Owner, error)
+	// FindingEvents lists the history of one finding, oldest first.
+	FindingEvents(ctx context.Context, orgID, findingID uuid.UUID) ([]model.FindingEvent, error)
+	// ReadinessSnapshots lists the snapshots of one scope, oldest first.
+	ReadinessSnapshots(ctx context.Context, orgID uuid.UUID, scope, scopeRef string) ([]model.ReadinessSnapshot, error)
 
 	// Asset returns one asset.
 	Asset(ctx context.Context, orgID, id uuid.UUID) (model.Asset, error)

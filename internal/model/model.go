@@ -251,4 +251,103 @@ type Finding struct {
 	FirstSeen      time.Time
 	LastSeen       time.Time
 	LastScanRunID  uuid.UUID
+	ResolvedAt     *time.Time // set while Status is resolved
+	AcceptedUntil  *time.Time // set while Status is accepted
+}
+
+// Source is something an organization has asked to be scanned: a domain, a
+// cloud account or a repository.
+type Source struct {
+	ID                  uuid.UUID
+	OrgID               uuid.UUID
+	Kind                string // "domain", "aws", "repo"
+	Ref                 string // the domain, account id or repository
+	DisplayName         string
+	DefaultSecrecyYears *int // nil = the organization's default (docs/RISK_MODEL.md §1a)
+	VerifyToken         string
+	VerifiedAt          *time.Time // nil until ownership is proven
+	CreatedAt           time.Time
+}
+
+// ScanStatus is where a scan run is in its life.
+type ScanStatus string
+
+// Scan statuses. A partial run finished with some errors.
+const (
+	ScanQueued    ScanStatus = "queued"
+	ScanRunning   ScanStatus = "running"
+	ScanSucceeded ScanStatus = "succeeded"
+	ScanFailed    ScanStatus = "failed"
+	ScanPartial   ScanStatus = "partial"
+)
+
+// Finished reports whether the status is one a run ends in.
+func (s ScanStatus) Finished() bool {
+	return s == ScanSucceeded || s == ScanFailed || s == ScanPartial
+}
+
+// ScanRun is one scan of one source.
+type ScanRun struct {
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	SourceID        uuid.UUID
+	Status          ScanStatus
+	CreatedAt       time.Time
+	StartedAt       *time.Time // nil while queued
+	FinishedAt      *time.Time
+	Counts          json.RawMessage // what the run found, e.g. {"assets":3,"errors":1}
+	Error           string
+	RegistryVersion int // version of algorithms.yaml the run classified with
+	RulesVersion    int // version of rules.yaml the run evaluated
+}
+
+// Owner is the team or person answerable for an asset.
+type Owner struct {
+	ID    uuid.UUID
+	OrgID uuid.UUID
+	Name  string
+	Email string
+}
+
+// FindingEventKind names a change of a finding's status.
+type FindingEventKind string
+
+// Finding event kinds.
+const (
+	EventOpened            FindingEventKind = "opened"
+	EventResolved          FindingEventKind = "resolved"
+	EventReopened          FindingEventKind = "reopened"
+	EventAccepted          FindingEventKind = "accepted"
+	EventAcceptanceExpired FindingEventKind = "acceptance-expired"
+)
+
+// FindingEvent is one entry in a finding's history: who, when and why.
+type FindingEvent struct {
+	ID          uuid.UUID
+	FindingID   uuid.UUID
+	ActorUserID *uuid.UUID // nil when the system made the change
+	Kind        FindingEventKind
+	Note        string
+	ExpiresAt   *time.Time // when an acceptance ends
+	CreatedAt   time.Time
+}
+
+// Snapshot scopes.
+const (
+	ScopeOrg     = "org"
+	ScopeSource  = "source"
+	ScopeSurface = "surface"
+)
+
+// ReadinessSnapshot is the score of one scope after a scan run.
+type ReadinessSnapshot struct {
+	ID         uuid.UUID
+	OrgID      uuid.UUID
+	ScanRunID  uuid.UUID
+	Scope      string // ScopeOrg, ScopeSource or ScopeSurface
+	ScopeRef   string // the source id or surface name; empty for the organization
+	Readiness  float64
+	Achievable float64
+	Counts     json.RawMessage
+	CreatedAt  time.Time
 }

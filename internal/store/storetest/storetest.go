@@ -1,5 +1,5 @@
 // Package storetest is the conformance suite every store.Store must pass.
-// The memory store runs it now; the Postgres store reuses it.
+// The memory store and the Postgres store both run it.
 package storetest
 
 import (
@@ -39,6 +39,15 @@ func Run(t *testing.T, newStore func(t *testing.T) (s store.Store, orgA, orgB uu
 		"invalid rows are rejected":                 testInvalid,
 		"returned rows are copies":                  testCopies,
 		"concurrent upserts make one row":           testConcurrent,
+		"sources are unique per organization":       testSources,
+		"scan runs move forward only":               testScanRuns,
+		"a succeeded run resolves what it missed":   testResolution,
+		"a run resolves only its own source":        testResolutionScope,
+		"accepting needs a reason and an end":       testAcceptance,
+		"owners are keyed by name":                  testOwners,
+		"readiness snapshots are kept per scope":    testSnapshots,
+		"pruning observations keeps evidence":       testPrune,
+		"rows must point into the organization":     testReferences,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, a, b := newStore(t)
@@ -51,6 +60,32 @@ type fixture struct {
 	store.Store
 	ctx        context.Context
 	org, other uuid.UUID
+}
+
+// source creates a new domain source in the organization.
+func (f fixture) source(t *testing.T, org uuid.UUID) uuid.UUID {
+	t.Helper()
+	ref := uuid.NewString() + ".example.com"
+	return need(f.CreateSource(f.ctx, org, model.Source{Kind: "domain", Ref: ref}, t1))(t).ID
+}
+
+// runAt creates a run of the source and starts it at the given time.
+func (f fixture) runAt(t *testing.T, org, source uuid.UUID, at time.Time) uuid.UUID {
+	t.Helper()
+	run := need(f.CreateScanRun(f.ctx, org, source, 1, 1, at))(t)
+	need(f.StartScanRun(f.ctx, org, run.ID, at))(t)
+	return run.ID
+}
+
+// run starts a run of a new source in the fixture's organization.
+func (f fixture) run(t *testing.T) uuid.UUID {
+	t.Helper()
+	return f.runAt(t, f.org, f.source(t, f.org), t1)
+}
+
+func (f fixture) finish(t *testing.T, run uuid.UUID, status model.ScanStatus, at time.Time) {
+	t.Helper()
+	need(f.FinishScanRun(f.ctx, f.org, run, store.FinishScan{Status: status, At: at}))(t)
 }
 
 func endpoint(natural string) model.Asset {
@@ -197,7 +232,7 @@ func testCertificateAndKey(t *testing.T, f fixture) {
 
 func testCryptoUseUpsert(t *testing.T, f fixture) {
 	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
-	run1, run2 := uuid.New(), uuid.New()
+	run1, run2 := f.run(t), f.run(t)
 	u := kex(asset.ID)
 	u.LastScanRunID = run1
 	first := need(f.UpsertCryptoUse(f.ctx, f.org, u, t1))(t)
@@ -355,8 +390,8 @@ func testLinks(t *testing.T, f fixture) {
 
 func testAssetSources(t *testing.T, f fixture) {
 	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
-	domain, aws := uuid.New(), uuid.New()
-	run1, run2, run3 := uuid.New(), uuid.New(), uuid.New()
+	domain, aws := f.source(t, f.org), f.source(t, f.org)
+	run1, run2, run3 := f.runAt(t, f.org, domain, t1), f.runAt(t, f.org, domain, t2), f.runAt(t, f.org, aws, t2)
 	ok(t, f.RecordAssetSource(f.ctx, f.org, asset.ID, domain, run1))
 	ok(t, f.RecordAssetSource(f.ctx, f.org, asset.ID, domain, run2))
 	ok(t, f.RecordAssetSource(f.ctx, f.org, asset.ID, aws, run3))
@@ -385,7 +420,7 @@ func observation(host string) model.Observation {
 }
 
 func testObservations(t *testing.T, f fixture) {
-	run1, run2 := uuid.New(), uuid.New()
+	run1, run2 := f.run(t), f.run(t)
 	a := need(f.AddObservation(f.ctx, f.org, run1, observation("a.example.com")))(t)
 	b := need(f.AddObservation(f.ctx, f.org, run1, observation("a.example.com")))(t) // same fact twice: two rows
 	need(f.AddObservation(f.ctx, f.org, run1, observation("b.example.com")))(t)
@@ -417,9 +452,9 @@ func testObservations(t *testing.T, f fixture) {
 
 // Scanning an unchanged target twice adds observations and nothing else.
 func testRescan(t *testing.T, f fixture) {
-	source := uuid.New()
+	source := f.source(t, f.org)
 	scan := func(at time.Time) {
-		run := uuid.New()
+		run := f.runAt(t, f.org, source, at)
 		obsID := need(f.AddObservation(f.ctx, f.org, run, observation("shop.example.com")))(t)
 		ep := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), at))(t)
 		cert := need(f.UpsertAsset(f.ctx, f.org, model.Asset{Type: model.AssetCertificate, Natural: "cert-1"}, at))(t)
@@ -481,10 +516,11 @@ func testIsolation(t *testing.T, f fixture) {
 		t.Fatal("two organizations share one asset row")
 	}
 	use := need(f.UpsertCryptoUse(f.ctx, f.org, kex(mine.ID), t1))(t)
-	run := uuid.New()
+	source := f.source(t, f.org)
+	run := f.runAt(t, f.org, source, t1)
 	need(f.AddObservation(f.ctx, f.org, run, observation("shared.example.com")))(t)
-	need(f.UpsertFinding(f.ctx, f.org, classicalOnly(mine.ID, use.ID), t1))(t)
-	ok(t, f.RecordAssetSource(f.ctx, f.org, mine.ID, uuid.New(), run))
+	finding := need(f.UpsertFinding(f.ctx, f.org, classicalOnly(mine.ID, use.ID), t1))(t)
+	ok(t, f.RecordAssetSource(f.ctx, f.org, mine.ID, source, run))
 	ok(t, f.SetEvidence(f.ctx, f.org, model.Evidence{CryptoUseID: use.ID, Source: "external.tls", ObservedAt: t1}))
 	cert := need(f.UpsertAsset(f.ctx, f.org, model.Asset{Type: model.AssetCertificate, Natural: "cert-1"}, t1))(t)
 	ok(t, f.LinkAssets(f.ctx, f.org, mine.ID, cert.ID, model.RelationPresents, t1))
@@ -522,7 +558,30 @@ func testIsolation(t *testing.T, f fixture) {
 	wantErr(t, "evidence on another organization's crypto use",
 		f.SetEvidence(f.ctx, f.other, model.Evidence{CryptoUseID: use.ID, Source: "external.tls", ObservedAt: t2}), store.ErrNotFound)
 	wantErr(t, "source on another organization's asset",
-		f.RecordAssetSource(f.ctx, f.other, mine.ID, uuid.New(), uuid.New()), store.ErrNotFound)
+		f.RecordAssetSource(f.ctx, f.other, mine.ID, source, run), store.ErrNotFound)
+	// A source, a run or a finding of the first organization is unknown to the other.
+	_, err = f.Source(f.ctx, f.other, source)
+	wantErr(t, "read another organization's source", err, store.ErrNotFound)
+	_, err = f.ScanRun(f.ctx, f.other, run)
+	wantErr(t, "read another organization's run", err, store.ErrNotFound)
+	_, err = f.ScanRuns(f.ctx, f.other, source)
+	wantErr(t, "list another organization's runs", err, store.ErrNotFound)
+	_, err = f.CreateScanRun(f.ctx, f.other, source, 1, 1, t2)
+	wantErr(t, "run of another organization's source", err, store.ErrNotFound)
+	_, err = f.FinishScanRun(f.ctx, f.other, run, store.FinishScan{Status: model.ScanSucceeded, At: t2})
+	wantErr(t, "finish another organization's run", err, store.ErrNotFound)
+	_, err = f.AddObservation(f.ctx, f.other, run, observation("shared.example.com"))
+	wantErr(t, "observation in another organization's run", err, store.ErrNotFound)
+	_, err = f.FindingEvents(f.ctx, f.other, finding.ID)
+	wantErr(t, "history of another organization's finding", err, store.ErrNotFound)
+	_, err = f.AcceptFinding(f.ctx, f.other, finding.ID, store.Acceptance{Note: "x", At: t1, ExpiresAt: t2})
+	wantErr(t, "accept another organization's finding", err, store.ErrNotFound)
+	if n := len(need(f.Sources(f.ctx, f.other))(t)); n != 0 {
+		t.Errorf("the other organization sees %d sources", n)
+	}
+	// The same source may exist in both.
+	need(f.CreateSource(f.ctx, f.org, model.Source{Kind: "domain", Ref: "shared.example.com"}, t1))(t)
+	need(f.CreateSource(f.ctx, f.other, model.Source{Kind: "domain", Ref: "shared.example.com"}, t1))(t)
 	wantErr(t, "link into another organization",
 		f.LinkAssets(f.ctx, f.other, theirs.ID, mine.ID, model.RelationPresents, t2), store.ErrNotFound)
 	wantErr(t, "link out of another organization",
@@ -589,18 +648,22 @@ func testInvalid(t *testing.T, f fixture) {
 
 	wantErr(t, "asset source without a source", f.RecordAssetSource(f.ctx, f.org, asset.ID, uuid.Nil, uuid.New()), store.ErrInvalid)
 	wantErr(t, "asset source without a run", f.RecordAssetSource(f.ctx, f.org, asset.ID, uuid.New(), uuid.Nil), store.ErrInvalid)
+	wantErr(t, "evidence that is not JSON", f.SetEvidence(f.ctx, f.org, model.Evidence{
+		CryptoUseID: use.ID, Source: "external.tls", ObservedAt: t1, Excerpt: json.RawMessage(`{"group":`),
+	}), store.ErrInvalid)
 
 	wantErr(t, "evidence without a source",
 		f.SetEvidence(f.ctx, f.org, model.Evidence{CryptoUseID: use.ID, ObservedAt: t1}), store.ErrInvalid)
 	wantErr(t, "evidence without a time",
 		f.SetEvidence(f.ctx, f.org, model.Evidence{CryptoUseID: use.ID, Source: "external.tls"}), store.ErrInvalid)
 
-	run := uuid.New()
+	run := f.run(t)
 	for name, change := range map[string]func(*model.Observation){
-		"no source":  func(o *model.Observation) { o.Source = "" },
-		"no kind":    func(o *model.Observation) { o.Kind = "" },
-		"no version": func(o *model.Observation) { o.PayloadVersion = 0 },
-		"no time":    func(o *model.Observation) { o.ObservedAt = zero },
+		"bad payload": func(o *model.Observation) { o.Payload = json.RawMessage(`{"host":`) },
+		"no source":   func(o *model.Observation) { o.Source = "" },
+		"no kind":     func(o *model.Observation) { o.Kind = "" },
+		"no version":  func(o *model.Observation) { o.PayloadVersion = 0 },
+		"no time":     func(o *model.Observation) { o.ObservedAt = zero },
 	} {
 		o := observation("a.example.com")
 		change(&o)
@@ -652,7 +715,7 @@ func testCopies(t *testing.T, f fixture) {
 	payload := json.RawMessage(`{"host":"a"}`)
 	o := observation("a")
 	o.Payload = payload
-	run := uuid.New()
+	run := f.run(t)
 	need(f.AddObservation(f.ctx, f.org, run, o))(t)
 	payload[2] = 'X'
 	if got := need(f.Observations(f.ctx, f.org, run))(t); !json.Valid(got[0].Payload) || string(got[0].Payload) == string(payload) {
@@ -662,6 +725,7 @@ func testCopies(t *testing.T, f fixture) {
 
 func testConcurrent(t *testing.T, f fixture) {
 	const workers = 16
+	run := f.run(t)
 	var wg sync.WaitGroup
 	ids := make([]uuid.UUID, workers)
 	errs := make([]error, workers)
@@ -682,7 +746,7 @@ func testConcurrent(t *testing.T, f fixture) {
 				errs[i] = err
 				return
 			}
-			if _, err := f.AddObservation(f.ctx, f.org, uuid.New(), observation("shop.example.com")); err != nil {
+			if _, err := f.AddObservation(f.ctx, f.org, run, observation("shop.example.com")); err != nil {
 				errs[i] = err
 			}
 		})
@@ -703,4 +767,516 @@ func testConcurrent(t *testing.T, f fixture) {
 		t.Fatalf("%d assets, %d crypto uses, %d findings; want 1 of each", len(assets), len(uses), len(findings))
 	}
 	seenBetween(t, "asset", assets[0].FirstSeen, assets[0].LastSeen, t1, t1.Add((workers-1)*time.Minute))
+	if events := need(f.FindingEvents(f.ctx, f.org, findings[0].ID))(t); len(events) != 1 {
+		t.Errorf("%d events for a finding opened once, want 1", len(events))
+	}
+	if n := len(need(f.Observations(f.ctx, f.org, run))(t)); n != workers {
+		t.Errorf("%d observations, want %d", n, workers)
+	}
+}
+
+func testSources(t *testing.T, f fixture) {
+	years := 25
+	verified := t1
+	in := model.Source{
+		Kind: "domain", Ref: "example.com", DisplayName: "Example", DefaultSecrecyYears: &years,
+		VerifyToken: "tok", VerifiedAt: &verified,
+	}
+	src := need(f.CreateSource(f.ctx, f.org, in, t1))(t)
+	if src.ID == uuid.Nil || src.OrgID != f.org || !src.CreatedAt.Equal(t1) {
+		t.Fatalf("new source: %+v", src)
+	}
+	got := need(f.Source(f.ctx, f.org, src.ID))(t)
+	if got.Kind != "domain" || got.Ref != "example.com" || got.DisplayName != "Example" || got.VerifyToken != "tok" ||
+		got.DefaultSecrecyYears == nil || *got.DefaultSecrecyYears != 25 || got.VerifiedAt == nil || !got.VerifiedAt.Equal(t1) {
+		t.Errorf("source changed in storage: %+v", got)
+	}
+	_, err := f.CreateSource(f.ctx, f.org, in, t2)
+	wantErr(t, "the same source twice", err, store.ErrConflict)
+	need(f.CreateSource(f.ctx, f.org, model.Source{Kind: "repo", Ref: "example.com"}, t2))(t) // another kind is another source
+	if all := need(f.Sources(f.ctx, f.org))(t); len(all) != 2 || all[0].ID != src.ID {
+		t.Errorf("sources: %+v", all)
+	}
+	_, err = f.Source(f.ctx, f.org, uuid.New())
+	wantErr(t, "an unknown source", err, store.ErrNotFound)
+
+	negative := -1
+	for name, bad := range map[string]model.Source{
+		"no kind":          {Ref: "example.org"},
+		"no ref":           {Kind: "domain"},
+		"negative secrecy": {Kind: "domain", Ref: "example.org", DefaultSecrecyYears: &negative},
+	} {
+		_, err := f.CreateSource(f.ctx, f.org, bad, t1)
+		wantErr(t, "source: "+name, err, store.ErrInvalid)
+	}
+	_, err = f.CreateSource(f.ctx, f.org, model.Source{Kind: "domain", Ref: "example.org"}, time.Time{})
+	wantErr(t, "source without a time", err, store.ErrInvalid)
+}
+
+func testScanRuns(t *testing.T, f fixture) {
+	source := f.source(t, f.org)
+	run := need(f.CreateScanRun(f.ctx, f.org, source, 3, 2, t1))(t)
+	if run.Status != model.ScanQueued || run.StartedAt != nil || run.FinishedAt != nil || run.SourceID != source ||
+		run.RegistryVersion != 3 || run.RulesVersion != 2 || !run.CreatedAt.Equal(t1) {
+		t.Fatalf("new run: %+v", run)
+	}
+	finish := store.FinishScan{Status: model.ScanPartial, Counts: json.RawMessage(`{"errors":1}`), Error: "one host timed out", At: t2}
+	_, err := f.FinishScanRun(f.ctx, f.org, run.ID, finish)
+	wantErr(t, "finish a run that never started", err, store.ErrConflict)
+
+	started := need(f.StartScanRun(f.ctx, f.org, run.ID, t1.Add(time.Minute)))(t)
+	if started.Status != model.ScanRunning || started.StartedAt == nil || !started.StartedAt.Equal(t1.Add(time.Minute)) {
+		t.Errorf("started run: %+v", started)
+	}
+	_, err = f.StartScanRun(f.ctx, f.org, run.ID, t2)
+	wantErr(t, "start a run twice", err, store.ErrConflict)
+
+	for name, bad := range map[string]store.FinishScan{
+		"still running": {Status: model.ScanRunning, At: t2},
+		"no status":     {At: t2},
+		"no time":       {Status: model.ScanSucceeded},
+		"bad counts":    {Status: model.ScanSucceeded, At: t2, Counts: json.RawMessage(`{`)},
+	} {
+		_, err := f.FinishScanRun(f.ctx, f.org, run.ID, bad)
+		wantErr(t, "finish: "+name, err, store.ErrInvalid)
+	}
+	need(f.FinishScanRun(f.ctx, f.org, run.ID, finish))(t)
+	got := need(f.ScanRun(f.ctx, f.org, run.ID))(t)
+	var counts struct{ Errors int }
+	if got.Status != model.ScanPartial || got.FinishedAt == nil || !got.FinishedAt.Equal(t2) || got.Error != "one host timed out" ||
+		json.Unmarshal(got.Counts, &counts) != nil || counts.Errors != 1 {
+		t.Errorf("finished run: %+v", got)
+	}
+	_, err = f.FinishScanRun(f.ctx, f.org, run.ID, finish)
+	wantErr(t, "finish a run twice", err, store.ErrConflict)
+	_, err = f.StartScanRun(f.ctx, f.org, run.ID, t2)
+	wantErr(t, "restart a finished run", err, store.ErrConflict)
+
+	second := need(f.CreateScanRun(f.ctx, f.org, source, 3, 2, t2))(t)
+	if runs := need(f.ScanRuns(f.ctx, f.org, source))(t); len(runs) != 2 || runs[0].ID != run.ID || runs[1].ID != second.ID {
+		t.Errorf("runs of the source: %+v", runs)
+	}
+
+	_, err = f.CreateScanRun(f.ctx, f.org, uuid.New(), 1, 1, t1)
+	wantErr(t, "run of an unknown source", err, store.ErrNotFound)
+	_, err = f.CreateScanRun(f.ctx, f.org, source, 0, 1, t1)
+	wantErr(t, "run without a registry version", err, store.ErrInvalid)
+	_, err = f.CreateScanRun(f.ctx, f.org, source, 1, 1, time.Time{})
+	wantErr(t, "run without a time", err, store.ErrInvalid)
+	_, err = f.StartScanRun(f.ctx, f.org, uuid.New(), t1)
+	wantErr(t, "start an unknown run", err, store.ErrNotFound)
+	_, err = f.StartScanRun(f.ctx, f.org, second.ID, time.Time{})
+	wantErr(t, "start without a time", err, store.ErrInvalid)
+	_, err = f.FinishScanRun(f.ctx, f.org, uuid.New(), finish)
+	wantErr(t, "finish an unknown run", err, store.ErrNotFound)
+	_, err = f.ScanRun(f.ctx, f.org, uuid.New())
+	wantErr(t, "an unknown run", err, store.ErrNotFound)
+	_, err = f.ScanRuns(f.ctx, f.org, uuid.New())
+	wantErr(t, "runs of an unknown source", err, store.ErrNotFound)
+}
+
+func kinds(events []model.FindingEvent) []model.FindingEventKind {
+	var out []model.FindingEventKind
+	for _, e := range events {
+		out = append(out, e.Kind)
+	}
+	return out
+}
+
+func (f fixture) finding(t *testing.T, id uuid.UUID) model.Finding {
+	t.Helper()
+	for _, x := range need(f.Findings(f.ctx, f.org))(t) {
+		if x.ID == id {
+			return x
+		}
+	}
+	t.Fatalf("finding %s is gone", id)
+	return model.Finding{}
+}
+
+func wantKinds(t *testing.T, f fixture, finding uuid.UUID, want ...model.FindingEventKind) {
+	t.Helper()
+	got := kinds(need(f.FindingEvents(f.ctx, f.org, finding))(t))
+	if len(got) != len(want) {
+		t.Errorf("finding history %v, want %v", got, want)
+		return
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("finding history %v, want %v", got, want)
+			return
+		}
+	}
+}
+
+// docs/RISK_MODEL.md §6: the run-1/run-2 cases.
+func testResolution(t *testing.T, f fixture) {
+	source := f.source(t, f.org)
+	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
+	report := func(run uuid.UUID, rule string, at time.Time) model.Finding {
+		t.Helper()
+		in := classicalOnly(asset.ID)
+		in.RuleID, in.LastScanRunID = rule, run
+		return need(f.UpsertFinding(f.ctx, f.org, in, at))(t)
+	}
+	at := func(days int) time.Time { return t1.AddDate(0, 0, days) }
+
+	// Run 1 reports two findings.
+	run1 := f.runAt(t, f.org, source, at(0))
+	stays := report(run1, "pq.kex.classical-only", at(0))
+	goes := report(run1, "hygiene.tls.old-version", at(0))
+	f.finish(t, run1, model.ScanSucceeded, at(0))
+	if got := f.finding(t, goes.ID); got.Status != model.FindingOpen || got.ResolvedAt != nil {
+		t.Fatalf("a run resolved what it reported itself: %+v", got)
+	}
+	wantKinds(t, f, goes.ID, model.EventOpened)
+
+	// Run 2: the host errors, so the run is partial and sees neither. Both stay open.
+	run2 := f.runAt(t, f.org, source, at(1))
+	f.finish(t, run2, model.ScanPartial, at(1))
+	// Run 3 fails outright. Still open.
+	run3 := f.runAt(t, f.org, source, at(2))
+	f.finish(t, run3, model.ScanFailed, at(2))
+	for _, id := range []uuid.UUID{stays.ID, goes.ID} {
+		if got := f.finding(t, id); got.Status != model.FindingOpen {
+			t.Errorf("a partial or failed run changed finding %s to %s", got.RuleID, got.Status)
+		}
+	}
+
+	// Run 4 succeeds and reports only one of them.
+	run4 := f.runAt(t, f.org, source, at(3))
+	report(run4, "pq.kex.classical-only", at(3))
+	f.finish(t, run4, model.ScanSucceeded, at(3))
+	if got := f.finding(t, stays.ID); got.Status != model.FindingOpen || got.ID != stays.ID || !got.FirstSeen.Equal(at(0)) {
+		t.Errorf("the finding still reported: %+v", got)
+	}
+	gone := f.finding(t, goes.ID)
+	if gone.Status != model.FindingResolved || gone.ResolvedAt == nil || !gone.ResolvedAt.Equal(at(3)) {
+		t.Errorf("the finding no longer reported: %+v", gone)
+	}
+	wantKinds(t, f, stays.ID, model.EventOpened)
+	wantKinds(t, f, goes.ID, model.EventOpened, model.EventResolved)
+	if events := need(f.FindingEvents(f.ctx, f.org, goes.ID))(t); len(events) == 2 &&
+		(!events[1].CreatedAt.Equal(at(3)) || events[1].ActorUserID != nil || events[1].ID == events[0].ID) {
+		t.Errorf("resolved event: %+v", events[1])
+	}
+
+	// Run 5 sees it again: same finding, reopened, first-seen kept.
+	run5 := f.runAt(t, f.org, source, at(4))
+	back := report(run5, "hygiene.tls.old-version", at(4))
+	if back.ID != goes.ID || back.Status != model.FindingOpen || back.ResolvedAt != nil || !back.FirstSeen.Equal(at(0)) {
+		t.Errorf("reopened finding: %+v", back)
+	}
+	wantKinds(t, f, goes.ID, model.EventOpened, model.EventResolved, model.EventReopened)
+
+	// An accepted finding that disappears is resolved too, and comes back open.
+	f.finish(t, run5, model.ScanSucceeded, at(4)) // resolves "stays", not reported by run 5
+	if got := f.finding(t, stays.ID); got.Status != model.FindingResolved {
+		t.Fatalf("finding missed by run 5 is %s", got.Status)
+	}
+	run6 := f.runAt(t, f.org, source, at(5))
+	report(run6, "pq.kex.classical-only", at(5))
+	need(f.AcceptFinding(f.ctx, f.org, stays.ID, store.Acceptance{Note: "vendor fix due", At: at(5), ExpiresAt: at(90)}))(t)
+	report(run6, "hygiene.tls.old-version", at(5))
+	f.finish(t, run6, model.ScanSucceeded, at(5))
+	run7 := f.runAt(t, f.org, source, at(6))
+	f.finish(t, run7, model.ScanSucceeded, at(6))
+	if got := f.finding(t, stays.ID); got.Status != model.FindingResolved || got.AcceptedUntil != nil {
+		t.Errorf("accepted finding no longer reported: %+v", got)
+	}
+	wantKinds(t, f, stays.ID, model.EventOpened, model.EventResolved, model.EventReopened, model.EventAccepted, model.EventResolved)
+
+	// A run that started before the one that last reported a finding says
+	// nothing about it, even if it finishes later.
+	early := f.runAt(t, f.org, source, at(7))
+	late := f.runAt(t, f.org, source, at(8))
+	seen := report(late, "hygiene.cert.expiring", at(8))
+	f.finish(t, late, model.ScanSucceeded, at(8))
+	f.finish(t, early, model.ScanSucceeded, at(9))
+	if got := f.finding(t, seen.ID); got.Status != model.FindingOpen {
+		t.Errorf("an older run resolved a finding reported by a newer one: %s", got.Status)
+	}
+}
+
+func testResolutionScope(t *testing.T, f fixture) {
+	domain, aws := f.source(t, f.org), f.source(t, f.org)
+	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
+	awsRun := f.runAt(t, f.org, aws, t1)
+	in := classicalOnly(asset.ID)
+	in.LastScanRunID = awsRun
+	fromAWS := need(f.UpsertFinding(f.ctx, f.org, in, t1))(t)
+	f.finish(t, awsRun, model.ScanSucceeded, t1)
+	// A finding stored without a run (a one-off import) is never resolved by a scan.
+	manual := classicalOnly(asset.ID)
+	manual.RuleID = "hygiene.cert.expiring"
+	noRun := need(f.UpsertFinding(f.ctx, f.org, manual, t1))(t)
+
+	// The domain source scans, succeeds and reports nothing: not its finding to resolve.
+	domainRun := f.runAt(t, f.org, domain, t2)
+	f.finish(t, domainRun, model.ScanSucceeded, t2)
+	for _, id := range []uuid.UUID{fromAWS.ID, noRun.ID} {
+		if got := f.finding(t, id); got.Status != model.FindingOpen {
+			t.Errorf("a run of another source resolved %s", got.RuleID)
+		}
+	}
+	// Another organization's successful run changes nothing here either.
+	otherSource := f.source(t, f.other)
+	otherRun := f.runAt(t, f.other, otherSource, t2)
+	need(f.FinishScanRun(f.ctx, f.other, otherRun, store.FinishScan{Status: model.ScanSucceeded, At: t2}))(t)
+	if got := f.finding(t, fromAWS.ID); got.Status != model.FindingOpen {
+		t.Error("another organization's run resolved a finding")
+	}
+
+	// The source that reported it looks again and does not see it.
+	f.finish(t, f.runAt(t, f.org, aws, t2), model.ScanSucceeded, t2)
+	if got := f.finding(t, fromAWS.ID); got.Status != model.FindingResolved {
+		t.Errorf("finding is %s after its own source missed it, want resolved", got.Status)
+	}
+	if got := f.finding(t, noRun.ID); got.Status != model.FindingOpen {
+		t.Error("a finding without a run was resolved")
+	}
+}
+
+func testAcceptance(t *testing.T, f fixture) {
+	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
+	finding := need(f.UpsertFinding(f.ctx, f.org, classicalOnly(asset.ID), t1))(t)
+	until := t1.AddDate(0, 3, 0)
+
+	for name, bad := range map[string]store.Acceptance{
+		"no note":         {At: t1, ExpiresAt: until},
+		"no expiry":       {Note: "x", At: t1},
+		"already expired": {Note: "x", At: t2, ExpiresAt: t1},
+		"no time":         {Note: "x", ExpiresAt: until},
+	} {
+		_, err := f.AcceptFinding(f.ctx, f.org, finding.ID, bad)
+		wantErr(t, "acceptance: "+name, err, store.ErrInvalid)
+	}
+	accept := store.Acceptance{Note: "vendor fix due in Q2", At: t1, ExpiresAt: until}
+	_, err := f.AcceptFinding(f.ctx, f.org, uuid.New(), accept)
+	wantErr(t, "accept an unknown finding", err, store.ErrNotFound)
+
+	got := need(f.AcceptFinding(f.ctx, f.org, finding.ID, accept))(t)
+	if got.Status != model.FindingAccepted || got.AcceptedUntil == nil || !got.AcceptedUntil.Equal(until) || got.ID != finding.ID {
+		t.Fatalf("accepted finding: %+v", got)
+	}
+	_, err = f.AcceptFinding(f.ctx, f.org, finding.ID, accept)
+	wantErr(t, "accept twice", err, store.ErrConflict)
+
+	// Seen again by the next scan: still accepted.
+	again := need(f.UpsertFinding(f.ctx, f.org, classicalOnly(asset.ID), t2))(t)
+	if again.Status != model.FindingAccepted || again.AcceptedUntil == nil || !again.AcceptedUntil.Equal(until) {
+		t.Errorf("accepted finding after a re-scan: %+v", again)
+	}
+	events := need(f.FindingEvents(f.ctx, f.org, finding.ID))(t)
+	if len(events) != 2 || events[1].Kind != model.EventAccepted || events[1].Note != accept.Note ||
+		events[1].ExpiresAt == nil || !events[1].ExpiresAt.Equal(until) || !events[1].CreatedAt.Equal(t1) {
+		t.Fatalf("history: %+v", events)
+	}
+
+	// Not yet due, then due.
+	if n := need(f.ExpireAcceptances(f.ctx, until.Add(-time.Second)))(t); n != 0 {
+		t.Errorf("%d acceptances expired early", n)
+	}
+	if n := need(f.ExpireAcceptances(f.ctx, until))(t); n != 1 {
+		t.Errorf("%d acceptances expired, want 1", n)
+	}
+	if got := f.finding(t, finding.ID); got.Status != model.FindingOpen || got.AcceptedUntil != nil {
+		t.Errorf("finding after its acceptance expired: %+v", got)
+	}
+	wantKinds(t, f, finding.ID, model.EventOpened, model.EventAccepted, model.EventAcceptanceExpired)
+	if n := need(f.ExpireAcceptances(f.ctx, until))(t); n != 0 {
+		t.Errorf("%d acceptances expired twice", n)
+	}
+
+	_, err = f.FindingEvents(f.ctx, f.org, uuid.New())
+	wantErr(t, "history of an unknown finding", err, store.ErrNotFound)
+}
+
+func testOwners(t *testing.T, f fixture) {
+	first := need(f.UpsertOwner(f.ctx, f.org, "Payments", "pay@example.com"))(t)
+	second := need(f.UpsertOwner(f.ctx, f.org, "Payments", "payments@example.com"))(t)
+	if first.ID == uuid.Nil || second.ID != first.ID || second.Email != "payments@example.com" || second.OrgID != f.org {
+		t.Errorf("owner upsert: %+v then %+v", first, second)
+	}
+	need(f.UpsertOwner(f.ctx, f.org, "Platform", ""))(t)
+	theirs := need(f.UpsertOwner(f.ctx, f.other, "Payments", ""))(t)
+	if theirs.ID == first.ID {
+		t.Error("two organizations share one owner")
+	}
+	if all := need(f.Owners(f.ctx, f.org))(t); len(all) != 2 || all[0].ID != first.ID || all[0].Email != "payments@example.com" {
+		t.Errorf("owners: %+v", all)
+	}
+	_, err := f.UpsertOwner(f.ctx, f.org, "", "x@example.com")
+	wantErr(t, "owner without a name", err, store.ErrInvalid)
+
+	owned := endpoint("shop.example.com:443")
+	owned.OwnerID = &first.ID
+	asset := need(f.UpsertAsset(f.ctx, f.org, owned, t1))(t)
+	if got := need(f.Asset(f.ctx, f.org, asset.ID))(t); got.OwnerID == nil || *got.OwnerID != first.ID {
+		t.Errorf("asset owner: %+v", got.OwnerID)
+	}
+	owned.Natural, owned.OwnerID = "vpn.example.com:443", &theirs.ID
+	_, err = f.UpsertAsset(f.ctx, f.org, owned, t1)
+	wantErr(t, "asset owned by another organization's owner", err, store.ErrNotFound)
+	unknown := uuid.New()
+	owned.OwnerID = &unknown
+	_, err = f.UpsertAsset(f.ctx, f.org, owned, t1)
+	wantErr(t, "asset with an unknown owner", err, store.ErrNotFound)
+	if n := len(need(f.Assets(f.ctx, f.org, ""))(t)); n != 1 {
+		t.Errorf("%d assets, want 1", n)
+	}
+}
+
+func testSnapshots(t *testing.T, f fixture) {
+	source := f.source(t, f.org)
+	run1, run2 := f.runAt(t, f.org, source, t1), f.runAt(t, f.org, source, t2)
+	snap := func(run uuid.UUID, scope, ref string, readiness float64, at time.Time) model.ReadinessSnapshot {
+		return model.ReadinessSnapshot{
+			ScanRunID: run, Scope: scope, ScopeRef: ref, Readiness: readiness, Achievable: readiness + 10,
+			Counts: json.RawMessage(`{"assets":3}`), CreatedAt: at,
+		}
+	}
+	first := need(f.AddReadinessSnapshot(f.ctx, f.org, snap(run1, model.ScopeOrg, "", 60, t1)))(t)
+	need(f.AddReadinessSnapshot(f.ctx, f.org, snap(run1, model.ScopeSource, source.String(), 55, t1)))(t)
+	need(f.AddReadinessSnapshot(f.ctx, f.org, snap(run2, model.ScopeOrg, "", 65, t2)))(t)
+	if first.ID == uuid.Nil || first.OrgID != f.org {
+		t.Errorf("new snapshot: %+v", first)
+	}
+
+	trend := need(f.ReadinessSnapshots(f.ctx, f.org, model.ScopeOrg, ""))(t)
+	var counts struct{ Assets int }
+	if len(trend) != 2 || trend[0].Readiness != 60 || trend[1].Readiness != 65 || trend[1].Achievable != 75 ||
+		trend[0].ScanRunID != run1 || !trend[1].CreatedAt.Equal(t2) ||
+		json.Unmarshal(trend[0].Counts, &counts) != nil || counts.Assets != 3 {
+		t.Errorf("organization trend: %+v", trend)
+	}
+	if got := need(f.ReadinessSnapshots(f.ctx, f.org, model.ScopeSource, source.String()))(t); len(got) != 1 || got[0].Readiness != 55 {
+		t.Errorf("source trend: %+v", got)
+	}
+	if got := need(f.ReadinessSnapshots(f.ctx, f.other, model.ScopeOrg, ""))(t); len(got) != 0 {
+		t.Errorf("the other organization sees %d snapshots", len(got))
+	}
+
+	for name, change := range map[string]func(*model.ReadinessSnapshot){
+		"no run":             func(s *model.ReadinessSnapshot) { s.ScanRunID = uuid.Nil },
+		"unknown scope":      func(s *model.ReadinessSnapshot) { s.Scope = "galaxy" },
+		"org with a ref":     func(s *model.ReadinessSnapshot) { s.ScopeRef = "x" },
+		"score > 100":        func(s *model.ReadinessSnapshot) { s.Readiness = 101 },
+		"achievable < 0":     func(s *model.ReadinessSnapshot) { s.Achievable = -1 },
+		"no time":            func(s *model.ReadinessSnapshot) { s.CreatedAt = time.Time{} },
+		"bad counts":         func(s *model.ReadinessSnapshot) { s.Counts = json.RawMessage(`[`) },
+		"source with no ref": func(s *model.ReadinessSnapshot) { s.Scope = model.ScopeSource },
+	} {
+		s := snap(run1, model.ScopeOrg, "", 60, t1)
+		change(&s)
+		_, err := f.AddReadinessSnapshot(f.ctx, f.org, s)
+		wantErr(t, "snapshot: "+name, err, store.ErrInvalid)
+	}
+	_, err := f.AddReadinessSnapshot(f.ctx, f.org, snap(uuid.New(), model.ScopeOrg, "", 60, t1))
+	wantErr(t, "snapshot of an unknown run", err, store.ErrNotFound)
+	_, err = f.AddReadinessSnapshot(f.ctx, f.other, snap(run1, model.ScopeOrg, "", 60, t1))
+	wantErr(t, "snapshot of another organization's run", err, store.ErrNotFound)
+}
+
+// Observations are dropped by month; what a finding rests on is not.
+func testPrune(t *testing.T, f fixture) {
+	// Other tests may have left observations in a shared database; start clean.
+	need(f.PruneObservations(f.ctx, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))(t)
+
+	run := f.run(t)
+	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
+	use := need(f.UpsertCryptoUse(f.ctx, f.org, kex(asset.ID), t1))(t)
+	finding := need(f.UpsertFinding(f.ctx, f.org, classicalOnly(asset.ID, use.ID), t1))(t)
+
+	at := func(y int, m time.Month, d int) model.Observation {
+		o := observation("shop.example.com")
+		o.ObservedAt = time.Date(y, m, d, 12, 0, 0, 0, time.UTC)
+		return o
+	}
+	old := need(f.AddObservation(f.ctx, f.org, run, at(2025, 11, 30)))(t)
+	need(f.AddObservation(f.ctx, f.org, run, at(2025, 12, 1)))(t)
+	// The last instant of December and the first of January, in UTC.
+	edge := at(2025, 12, 31)
+	edge.ObservedAt = time.Date(2025, 12, 31, 23, 59, 59, 0, time.UTC)
+	need(f.AddObservation(f.ctx, f.org, run, edge))(t)
+	kept := at(2026, 1, 1)
+	kept.ObservedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	keptID := need(f.AddObservation(f.ctx, f.org, run, kept))(t)
+	ok(t, f.SetEvidence(f.ctx, f.org, model.Evidence{
+		CryptoUseID: use.ID, Source: "external.tls", ObservationID: old, ObservedAt: at(2025, 11, 30).ObservedAt,
+		Excerpt: json.RawMessage(`{"group":"X25519"}`),
+	}))
+
+	// A cutoff inside December drops November only: December has not ended.
+	if n := need(f.PruneObservations(f.ctx, time.Date(2025, 12, 15, 0, 0, 0, 0, time.UTC)))(t); n != 1 {
+		t.Errorf("pruned %d months, want 1 (November)", n)
+	}
+	if n := len(need(f.Observations(f.ctx, f.org, run))(t)); n != 3 {
+		t.Errorf("%d observations left, want 3", n)
+	}
+	// A cutoff on the month boundary drops December and keeps January.
+	if n := need(f.PruneObservations(f.ctx, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))(t); n != 1 {
+		t.Errorf("pruned %d months, want 1 (December)", n)
+	}
+	left := need(f.Observations(f.ctx, f.org, run))(t)
+	if len(left) != 1 || left[0].ID != keptID {
+		t.Errorf("observations left: %+v", left)
+	}
+	if n := need(f.PruneObservations(f.ctx, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))(t); n != 0 {
+		t.Errorf("a second prune dropped %d months", n)
+	}
+
+	// The evidence, the crypto use and the finding are all still there, and
+	// the evidence still names the observation it came from.
+	evidence := need(f.Evidence(f.ctx, f.org, use.ID))(t)
+	var excerpt struct{ Group string }
+	if len(evidence) != 1 || evidence[0].ObservationID != old || json.Unmarshal(evidence[0].Excerpt, &excerpt) != nil || excerpt.Group != "X25519" {
+		t.Errorf("evidence after pruning: %+v", evidence)
+	}
+	if got := f.finding(t, finding.ID); got.Status != model.FindingOpen || len(got.CryptoUseIDs) != 1 {
+		t.Errorf("finding after pruning: %+v", got)
+	}
+	// A pruned month can be written to again.
+	need(f.AddObservation(f.ctx, f.org, run, at(2025, 11, 30)))(t)
+	if n := len(need(f.Observations(f.ctx, f.org, run))(t)); n != 2 {
+		t.Errorf("%d observations after writing to a pruned month, want 2", n)
+	}
+}
+
+// Unknown runs and sources are rejected, not stored as dangling references.
+func testReferences(t *testing.T, f fixture) {
+	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
+	source := f.source(t, f.org)
+	run := f.runAt(t, f.org, source, t1)
+	otherSource := f.source(t, f.org)
+
+	_, err := f.AddObservation(f.ctx, f.org, uuid.New(), observation("shop.example.com"))
+	wantErr(t, "observation in an unknown run", err, store.ErrNotFound)
+	u := kex(asset.ID)
+	u.LastScanRunID = uuid.New()
+	_, err = f.UpsertCryptoUse(f.ctx, f.org, u, t1)
+	wantErr(t, "crypto use from an unknown run", err, store.ErrNotFound)
+	x := classicalOnly(asset.ID)
+	x.LastScanRunID = uuid.New()
+	_, err = f.UpsertFinding(f.ctx, f.org, x, t1)
+	wantErr(t, "new finding from an unknown run", err, store.ErrNotFound)
+	need(f.UpsertFinding(f.ctx, f.org, classicalOnly(asset.ID), t1))(t)
+	_, err = f.UpsertFinding(f.ctx, f.org, x, t2)
+	wantErr(t, "known finding from an unknown run", err, store.ErrNotFound)
+	if got := need(f.Findings(f.ctx, f.org))(t); len(got) != 1 || !got[0].LastSeen.Equal(t1) {
+		t.Errorf("a rejected write changed the finding: %+v", got)
+	}
+
+	wantErr(t, "asset source with an unknown source",
+		f.RecordAssetSource(f.ctx, f.org, asset.ID, uuid.New(), run), store.ErrNotFound)
+	wantErr(t, "asset source with an unknown run",
+		f.RecordAssetSource(f.ctx, f.org, asset.ID, source, uuid.New()), store.ErrNotFound)
+	wantErr(t, "asset source with a run of another source",
+		f.RecordAssetSource(f.ctx, f.org, asset.ID, otherSource, run), store.ErrNotFound)
+	if n := len(need(f.AssetSources(f.ctx, f.org, asset.ID))(t)); n != 0 {
+		t.Errorf("%d asset sources stored by rejected writes", n)
+	}
+	if n := len(need(f.CryptoUses(f.ctx, f.org, uuid.Nil))(t)); n != 0 {
+		t.Errorf("%d crypto uses stored by rejected writes", n)
+	}
 }
