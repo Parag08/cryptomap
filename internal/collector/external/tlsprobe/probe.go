@@ -325,9 +325,10 @@ func (p *Prober) limiter(host string) *rate.Limiter {
 	return l
 }
 
-// alpn is offered on every handshake: some servers refuse a client that
-// offers no protocol.
-var alpn = []string{"h2", "http/1.1"}
+// httpALPN is offered on every handshake: some servers refuse a client that
+// offers no protocol. A server that refuses these two (a TLS service that is
+// not HTTP) is probed again without ALPN.
+var httpALPN = []string{"h2", "http/1.1"}
 
 // allCipherSuites lets the version probes reach servers that only offer what
 // crypto/tls no longer enables by default (static RSA, 3DES, RC4, CBC-SHA256).
@@ -381,7 +382,15 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	}
 
 	// 1. Default handshake: the Go client's own preferences.
+	alpn := httpALPN
 	first := p.handshake(ctx, e, "", &tls.Config{NextProtos: alpn})
+	if first.outcome == refused {
+		// crypto/tls does not expose which alert the server sent, so any
+		// refusal is retried once without ALPN.
+		if bare := p.handshake(ctx, e, first.ip, &tls.Config{}); bare.outcome == accepted {
+			alpn, first = nil, bare
+		}
+	}
 	keep(first)
 	switch first.outcome {
 	case accepted:

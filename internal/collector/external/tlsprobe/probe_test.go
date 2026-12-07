@@ -492,8 +492,8 @@ func TestHostsThatFail(t *testing.T) {
 		maxConns    int64
 	}{
 		"closed port":       {closedPort, "unreachable", func() int64 { return 0 }, 0},
-		"not a TLS server":  {plain.port, "no TLS handshake completed", plain.connections.Load, 11},
-		"server hangs up":   {hangup.port, "no TLS handshake completed", hangup.connections.Load, 11},
+		"not a TLS server":  {plain.port, "no TLS handshake completed", plain.connections.Load, 12},
+		"server hangs up":   {hangup.port, "no TLS handshake completed", hangup.connections.Load, 12},
 		"server stays mute": {silent.port, "unreachable", silent.connections.Load, 1}, // gives up after the first timeout
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -793,5 +793,21 @@ func TestHandshakeDialsPinnedAddress(t *testing.T) {
 	}
 	if a := prober(t).handshake(context.Background(), e, "", &tls.Config{}); a.outcome != inconclusive {
 		t.Errorf("an unresolvable name: outcome %v", a.outcome)
+	}
+}
+
+// A TLS service that is not HTTP and refuses HTTP's ALPN protocols is probed
+// without ALPN instead of being reported as not speaking TLS.
+func TestServerRefusingHTTPALPN(t *testing.T) {
+	ca := newPKI(t)
+	srv := serveTLS(t, &tls.Config{Certificates: []tls.Certificate{ca.leaf(ecKey(t), time.Now().Add(time.Hour))}, NextProtos: []string{"dot"}})
+	r := collect(t, prober(t), srv.target("localhost"))
+	h := r.handshake(t)
+	if h.DefaultNegotiation == nil || h.ALPN != "" || h.Error != "" || !slices.Equal(h.GroupsSupported, defaultGroups) ||
+		!slices.Equal(h.VersionsSupported, []string{"TLS1.2", "TLS1.3"}) || len(r.certificates(t)) != 2 {
+		t.Errorf("%+v", h)
+	}
+	if n := srv.connections.Load(); n != 12 { // one refused attempt with ALPN, then the usual 11
+		t.Errorf("%d handshakes, want 12", n)
 	}
 }
