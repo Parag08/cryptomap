@@ -74,3 +74,9 @@ func TestMigrateDoesNotPrintDatabasePassword(t *testing.T) {
 		t.Errorf("password leaked: %v %s", err, out)
 	}
 }
+
+func TestMigrateRejectsUnknownSubcommand(t *testing.T) {
+	if _, err := run(t, "migrate", "upp"); err == nil || !strings.Contains(err.Error(), "upp") {
+		t.Errorf("got %v, want an error naming the unknown subcommand", err)
+	}
+}

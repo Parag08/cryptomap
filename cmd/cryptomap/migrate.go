@@ -14,6 +14,9 @@ func newMigrateCmd() *cobra.Command {
 		Use:   "migrate",
 		Short: "Apply, roll back or list database migrations",
 		Long:  "Database migrations are embedded in the binary. Needs CRYPTOMAP_DATABASE_URL.",
+		// Without these, cobra prints help and exits 0 for a mistyped subcommand.
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 
 	// with loads the database config and opens a migrator for one command.
