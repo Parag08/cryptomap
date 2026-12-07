@@ -31,7 +31,7 @@
       "Sid": "CryptomapReadApiGatewayDomainNames",
       "Effect": "Allow",
       "Action": "apigateway:GET",
-      "Resource": "arn:*:apigateway:*::/domainnames"
+      "Resource": "arn:aws:apigateway:*::/domainnames"
     }
   ]
 }
