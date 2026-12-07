@@ -463,8 +463,8 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	observations := []model.Observation{p.observation(e, at, model.ObsTLSHandshake, payload.TLSHandshakeVersion, out)}
 	for i, cert := range chain {
 		body := certificate(cert, i)
-		if i+1 < len(chain) && bytes.Equal(chain[i+1].RawSubject, cert.RawIssuer) {
-			body.IssuerSHA256Cert = fingerprint(chain[i+1].Raw)
+		if issuer := issuerOf(cert, chain); issuer != nil {
+			body.IssuerSHA256Cert = fingerprint(issuer.Raw)
 		}
 		observations = append(observations, p.observation(e, at, model.ObsCertificate, payload.CertificateVersion, body))
 	}
@@ -509,6 +509,27 @@ func (p *Prober) verifyChain(chain []*x509.Certificate, sni, host string) string
 		return err.Error()
 	}
 	return ""
+}
+
+// keyIDsDiffer reports whether the authority key identifier of c names a key
+// other than the one in candidate. Unknown (either identifier absent) is not
+// a difference.
+func keyIDsDiffer(c, candidate *x509.Certificate) bool {
+	return len(c.AuthorityKeyId) > 0 && len(candidate.SubjectKeyId) > 0 && !bytes.Equal(c.AuthorityKeyId, candidate.SubjectKeyId)
+}
+
+// issuerOf finds the certificate of the presented chain that issued c, or nil.
+// Servers do not always send the chain in order, so every certificate is a
+// candidate. Names and key identifiers are compared; signatures are not
+// checked, because crypto/x509 refuses the SHA-1 and MD5 signatures this
+// probe must still describe.
+func issuerOf(c *x509.Certificate, chain []*x509.Certificate) *x509.Certificate {
+	for _, candidate := range chain {
+		if candidate != c && bytes.Equal(candidate.RawSubject, c.RawIssuer) && !keyIDsDiffer(c, candidate) {
+			return candidate
+		}
+	}
+	return nil
 }
 
 // certificate describes one certificate of the chain. Public data only.

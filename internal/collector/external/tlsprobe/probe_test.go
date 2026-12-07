@@ -850,3 +850,34 @@ func TestUnansweredProbesAreRecorded(t *testing.T) {
 		t.Errorf("%d scan errors, want one per unanswered probe: %+v", len(r.errors), r.errors)
 	}
 }
+
+func TestIssuerOf(t *testing.T) {
+	cert := func(subject, issuer string, ski, aki []byte) *x509.Certificate {
+		return &x509.Certificate{RawSubject: []byte(subject), RawIssuer: []byte(issuer), SubjectKeyId: ski, AuthorityKeyId: aki}
+	}
+	root := cert("root", "root", []byte{1}, []byte{1})
+	inter := cert("inter", "root", []byte{2}, []byte{1})
+	leaf := cert("leaf", "inter", []byte{3}, []byte{2})
+	// A second CA with the intermediate's name but another key.
+	twin := cert("inter", "root", []byte{9}, []byte{1})
+	noIDs := cert("leaf", "inter", nil, nil)
+
+	for name, tc := range map[string]struct {
+		c     *x509.Certificate
+		chain []*x509.Certificate
+		want  *x509.Certificate
+	}{
+		"in order":                        {leaf, []*x509.Certificate{leaf, inter, root}, inter},
+		"leaf, root, intermediate":        {leaf, []*x509.Certificate{leaf, root, inter}, inter},
+		"intermediate in a shuffled list": {inter, []*x509.Certificate{leaf, root, inter}, root},
+		"a root has no issuer but itself": {root, []*x509.Certificate{leaf, inter, root}, nil},
+		"issuer not sent":                 {leaf, []*x509.Certificate{leaf, root}, nil},
+		"same name, other key":            {leaf, []*x509.Certificate{leaf, twin, inter}, inter},
+		"only the wrong key was sent":     {leaf, []*x509.Certificate{leaf, twin}, nil},
+		"no key identifiers: name only":   {noIDs, []*x509.Certificate{noIDs, root, twin}, twin},
+	} {
+		if got := issuerOf(tc.c, tc.chain); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
