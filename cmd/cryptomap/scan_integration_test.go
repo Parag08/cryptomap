@@ -270,7 +270,8 @@ func TestScanDomainStoresIntoDatabase(t *testing.T) {
 		t.Fatalf("scan runs: %+v, %v", runs, err)
 	}
 	for _, r := range runs {
-		if r.Status != model.ScanSucceeded || r.RegistryVersion < 1 || r.RulesVersion < 1 {
+		// --hosts covers only part of the domain: stored as partial, which resolves nothing.
+		if r.Status != model.ScanPartial || r.RegistryVersion < 1 || r.RulesVersion < 1 {
 			t.Errorf("run: %+v", r)
 		}
 	}

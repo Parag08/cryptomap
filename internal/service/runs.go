@@ -39,7 +39,7 @@ type RunsConfig struct {
 }
 
 // ScanRuns records scans as scan runs: queued, running, then succeeded,
-// partial (some hosts failed) or failed.
+// partial (some hosts failed, or only part of the source was scanned) or failed.
 type ScanRuns struct {
 	store RunStore
 	log   *slog.Logger
@@ -146,7 +146,7 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 		return run, fmt.Errorf("scan run %s: %w", runID, err)
 	}
 	status := model.ScanSucceeded
-	if len(res.Errors) > 0 {
+	if len(res.Errors) > 0 || res.Limited {
 		status = model.ScanPartial
 	}
 	return r.finish(ctx, run, store.FinishScan{Status: status, Counts: r.counts(res)})

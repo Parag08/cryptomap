@@ -132,6 +132,15 @@ func TestScanRuns(t *testing.T) {
 		}
 	})
 
+	t.Run("a scan of part of the source is partial", func(t *testing.T) {
+		runs, _, run := setup(t)
+		limited := seen
+		limited.Limited = true
+		if done, err := runs.Execute(ctx, org, run.ID, returns(limited, nil)); err != nil || done.Status != model.ScanPartial {
+			t.Fatalf("run %+v, %v", done, err)
+		}
+	})
+
 	t.Run("a scan that cannot run fails the run", func(t *testing.T) {
 		for name, tc := range map[string]struct {
 			res  ScanResult

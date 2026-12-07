@@ -72,6 +72,10 @@ type ScanResult struct {
 	// Hosts is what subdomain discovery found, including hosts over the
 	// scan cap that were not probed; nil when it did not run.
 	Hosts []string
+	// Limited is set by a caller that scanned only part of the source (a
+	// host list, chosen ports). Such a scan is stored as partial, so findings
+	// on what it left out are not resolved.
+	Limited bool
 	// probed counts the observations made by collectors, as opposed to discovery.
 	probed int
 }

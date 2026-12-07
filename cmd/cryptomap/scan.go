@@ -104,7 +104,9 @@ standard output. Logs go to standard error.
 Storing. With --db, or whenever CRYPTOMAP_DATABASE_URL is set, the scan is
 also stored in the database as a scan run of the domain, where the dashboard
 shows it; --db=false prints the report only. The database must be migrated
-(cryptomap migrate up) and hold exactly one organization. The domain is
+(cryptomap migrate up) and hold exactly one organization. A scan
+limited with --hosts, --ports or --discover=false is stored as partial, so
+it never closes findings on what it did not scan. The domain is
 stored as an unverified source: --i-own-this covers this scan, not scans
 the server runs later.
 
@@ -237,7 +239,10 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	var res service.ScanResult
 	if f.db {
 		versions := service.RunsConfig{RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jobs.MaxStoredErrors}
-		res, err = scanIntoDatabase(ctx, db, versions, log, svc, target)
+		// A scan of listed hosts, chosen ports or the root alone says nothing
+		// about the rest of the domain.
+		limited := f.hostsFile != "" || cmd.Flags().Changed("ports") || !f.discover
+		res, err = scanIntoDatabase(ctx, db, versions, log, svc, target, limited)
 	} else {
 		res, err = svc.Run(ctx, target)
 	}
@@ -262,7 +267,7 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 // scanIntoDatabase runs the scan as a scan run of the organization's source
 // for the domain. A scan that ran is returned even when its run was stored
 // as failed (nothing answered), so the report is still printed.
-func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsConfig, log *slog.Logger, svc *service.Scan, target collector.Target) (service.ScanResult, error) {
+func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsConfig, log *slog.Logger, svc *service.Scan, target collector.Target, limited bool) (service.ScanResult, error) {
 	pool, err := postgres.Open(ctx, db.URL.Reveal())
 	if err != nil {
 		return service.ScanResult{}, fmt.Errorf("--db (use --db=false to scan without storing): %w", err)
@@ -292,6 +297,7 @@ func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsC
 		var err error
 		res, err = svc.Run(ctx, target)
 		ran = err == nil
+		res.Limited = limited
 		return res, err
 	})
 	switch {
