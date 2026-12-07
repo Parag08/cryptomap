@@ -36,6 +36,7 @@ Every phase expands coverage across these surfaces:
 Goal: a customer connects a domain, an AWS account and a GitHub org, and gets a credible readiness report the same day.
 
 - `cryptomap` CLI and server (single Go binary)
+- Login with real user accounts (created from the CLI), sessions and API tokens; schema scoped by organization from the first migration
 - External scanner: CT log + DNS subdomain discovery; TLS probe (versions, groups incl. PQ hybrids, certificate chain); SSH probe (KEX, host key algorithms)
 - AWS connector: KMS, ACM, ELBv2, CloudFront, API Gateway, IAM server certificates
 - Code scanner: Semgrep rules for Go/Java/Python/JS/TS crypto APIs; lockfile parsing for crypto library versions
@@ -43,6 +44,8 @@ Goal: a customer connects a domain, an AWS account and a GitHub org, and gets a 
 - Dashboard: readiness score, asset explorer with evidence, prioritized roadmap, quick wins
 - Exports: CycloneDX 1.6 CBOM, JSON, CSV
 - Domain ownership verification (DNS TXT) for active scans
+
+Build order within Phase 1: login and app shell, then the domain scan end to end, then AWS and code. Each week ends with something a user can click through.
 
 Spec: [PRD-phase1.md](PRD-phase1.md). Plan: [plan/](../plan/).
 
@@ -53,7 +56,7 @@ Spec: [PRD-phase1.md](PRD-phase1.md). Plan: [plan/](../plan/).
 - Internal CA connectors: AD CS, HashiCorp Vault PKI, EJBCA; existing cert managers (Venafi, Keyfactor) import
 - Azure (Key Vault, App Gateway, Front Door) and GCP (Cloud KMS, Certificate Manager, LB) connectors
 - Owner attestation workflow: ask each asset owner "how long must this data stay secret?" via email/Slack; feed into risk score
-- Multi-tenant hosted service, SSO login, RBAC
+- Hosted service for many organizations (the schema is organization-scoped since Phase 1), self sign-up, email password reset, SSO login, finer-grained RBAC
 - Graph view: blast radius of a CA, key or library
 
 ### Phase 3: Full coverage and closing the loop (≈ 8 weeks)
@@ -70,7 +73,7 @@ Spec: [PRD-phase1.md](PRD-phase1.md). Plan: [plan/](../plan/).
 Incumbents (IBM Quantum Safe, SandboxAQ AQtive Guard, Keyfactor, CyberArk/Venafi, DigiCert, Entrust) sell heavyweight discovery to large enterprises with long deployments. Cryptomap's wedge:
 
 1. **Agentless, same-day results** for mid-market and regulated firms (and their suppliers) that are being asked about PQ readiness now.
-2. **Free external scanner** as top of funnel: "SSL Labs for the quantum era."
+2. **Free external scanner** as top of funnel: "SSL Labs for the quantum era." Not yet scheduled: it conflicts with the ownership-proof rule for active scans, see [decisions/README.md](decisions/README.md#open-questions).
 3. **Remediation, not just inventory** (Phase 3): an agent that opens the fix.
 
 ## Non-goals (all phases)
