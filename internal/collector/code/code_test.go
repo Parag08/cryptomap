@@ -421,6 +421,10 @@ func TestSnippetLimits(t *testing.T) {
 			t.Errorf("snippet(%d, %d) = %q, want %q", tc.start, tc.end, got, tc.want)
 		}
 	}
+	// A secret is redacted before the cut, not left as a prefix too short to recognise.
+	if got := e.c.snippet([]string{"k = '" + strings.Repeat("0a1b", 10) + "'"}, 1, 1); got != "k = '[reda…" {
+		t.Errorf("got %q", got)
+	}
 	// A cut never leaves half a character.
 	if got := e.c.snippet([]string{"123456789é"}, 1, 1); got != "123456789…" {
 		t.Errorf("got %q", got)

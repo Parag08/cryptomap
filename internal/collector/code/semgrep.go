@@ -365,14 +365,15 @@ func (c *Collector) snippet(lines []string, start, end int) string {
 		return ""
 	}
 	end = min(max(end, start), start+c.cfg.SnippetMaxLines-1, len(lines))
-	out := make([]string, 0, end-start+1)
-	for _, l := range lines[start-1 : end] {
+	// Redact whole lines, then cut: a cut first could leave the start of a
+	// secret too short to be recognised.
+	out := strings.Split(c.redactor.redact(strings.Join(lines[start-1:end], "\n")), "\n")
+	for i, l := range out {
 		if len(l) > c.cfg.SnippetMaxLineBytes {
-			l = strings.ToValidUTF8(l[:c.cfg.SnippetMaxLineBytes], "") + "…"
+			out[i] = strings.ToValidUTF8(l[:c.cfg.SnippetMaxLineBytes], "") + "…"
 		}
-		out = append(out, l)
 	}
-	return c.redactor.redact(strings.Join(out, "\n"))
+	return strings.Join(out, "\n")
 }
 
 // language names what a match is written in, from the rule file its rule
