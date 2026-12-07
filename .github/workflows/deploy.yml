@@ -1,0 +1,115 @@
+# Continuous deploy: every push to main builds the image, pushes it to GHCR,
+# and rolls it out on the Azure VM with Docker Compose. See docs/deploy.md.
+#
+# Repo secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+# Repo variable: DEPLOY_DIR (app directory on the VM)
+#
+# Until deploy/docker/Dockerfile and docker-compose.yml exist (task W3-07),
+# the build is skipped and the deploy job only checks it can reach the VM.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        name: Decide whether there is an app to build
+        run: |
+          if [[ -f deploy/docker/Dockerfile && -f docker-compose.yml ]]; then
+            owner="${GITHUB_REPOSITORY_OWNER,,}"
+            echo "image=ghcr.io/${owner}/cryptomap:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No deploy/docker/Dockerfile + docker-compose.yml yet (W3-07); skipping build."
+          fi
+
+      - if: steps.meta.outputs.image != ''
+        uses: docker/setup-buildx-action@v3
+
+      - if: steps.meta.outputs.image != ''
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - if: steps.meta.outputs.image != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}
+            ghcr.io/${{ github.repository_owner }}/cryptomap:main
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vm
+            HostName ${HOST}
+            User ${DEPLOY_USER}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Check the VM is reachable
+        run: ssh vm 'docker version --format "docker {{.Server.Version}}" && test -d "'"$DEPLOY_DIR"'"'
+
+      - name: Roll out
+        if: env.IMAGE != ''
+        run: |
+          scp docker-compose.yml "vm:${DEPLOY_DIR}/docker-compose.yml"
+          if [[ -d deploy/caddy ]]; then scp -r deploy/caddy "vm:${DEPLOY_DIR}/"; fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh vm 'docker login ghcr.io -u "${{ github.actor }}" --password-stdin >/dev/null'
+          ssh vm "set -e; cd '${DEPLOY_DIR}'
+            sed -i '/^CRYPTOMAP_IMAGE=/d' .env && echo 'CRYPTOMAP_IMAGE=${IMAGE}' >> .env
+            docker compose pull
+            docker compose up -d --remove-orphans
+            docker image prune -f >/dev/null
+            docker logout ghcr.io >/dev/null
+            docker compose ps"
+
+      - name: Summary
+        run: |
+          if [[ -n "$IMAGE" ]]; then
+            echo "Deployed \`$IMAGE\` to the VM." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "VM reachable; nothing to deploy until W3-07 adds the Dockerfile and docker-compose.yml." >> "$GITHUB_STEP_SUMMARY"
+          fi

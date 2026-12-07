@@ -7,3 +7,7 @@
 /test/fixtures/certs/generated/
 coverage.out
 .DS_Store
+
+a1-retry.env
+a1-result.txt
+a1-retry.log

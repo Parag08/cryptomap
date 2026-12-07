@@ -83,6 +83,7 @@
 
 - `docs/deploy.md`: single VPS deploy (Docker Compose + Caddy for TLS — Caddy config enabling X25519MLKEM768 so our own dashboard is PQ-ready), first-user creation, backups (`pg_dump` cron), upgrades (`migrate up` on start).
 - GitHub Actions `release.yml`: on tag, build multi-arch image to GHCR and attach binaries (goreleaser).
+- Continuous deploy to the VM already exists (`.github/workflows/deploy.yml`, documented in `docs/deploy.md`). Follow its contract: Dockerfile at `deploy/docker/Dockerfile`, compose app service uses `image: ${CRYPTOMAP_IMAGE}`, config via `env_file: .env`, fits in 1 GB RAM. Extend `docs/deploy.md` rather than replacing it.
 
 **Done when:** release workflow dry-run passes; deploy guide verified on a clean machine.
 
