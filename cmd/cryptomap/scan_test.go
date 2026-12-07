@@ -147,3 +147,35 @@ func TestParseFailOn(t *testing.T) {
 		t.Errorf("got %v, want both bad values named", err)
 	}
 }
+
+func TestReplaceFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.json")
+	// An earlier report that other users could read.
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil { //nolint:gosec // the point of the test
+		t.Fatal(err)
+	}
+	if err := replaceFile(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path) //nolint:gosec // a file this test wrote
+	info, statErr := os.Stat(path)
+	if err != nil || statErr != nil || string(got) != "new" || info.Mode().Perm() != 0o600 {
+		t.Errorf("content %q, mode %v, errors %v %v; want new, 0600", got, info.Mode().Perm(), err, statErr)
+	}
+
+	// A write that cannot happen leaves the previous report and no debris.
+	if err := replaceFile(filepath.Join(dir, "missing", "report.json"), []byte("x")); err == nil {
+		t.Error("want an error for a directory that does not exist")
+	}
+	if err := replaceFile(dir, []byte("x")); err == nil {
+		t.Error("want an error when the path is a directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("directory has %d entries, want only the report (%v)", len(entries), err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new" { //nolint:gosec // as above
+		t.Errorf("the previous report changed to %q", got)
+	}
+}

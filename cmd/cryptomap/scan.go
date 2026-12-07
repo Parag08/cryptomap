@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -242,10 +243,33 @@ func writeReport(stdout io.Writer, f scanFlags, rep export.Report) error {
 		}
 		return nil
 	}
-	if err := os.WriteFile(f.out, buf.Bytes(), 0o600); err != nil {
+	if err := replaceFile(f.out, buf.Bytes()); err != nil {
 		return fmt.Errorf("--out: %w", err)
 	}
 	return nil
+}
+
+// replaceFile writes data to path through a temporary file in the same
+// directory. The result is readable by the owner only, whatever the mode of a
+// file it replaces, and a failed write leaves the previous file untouched.
+func replaceFile(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*") // created with mode 0600
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // failOn is the parsed --fail-on: the severities and rule ids that fail the scan.
