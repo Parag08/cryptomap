@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/collector/external/discover"
 	"github.com/Parag08/cryptomap/internal/core/findings"
 	"github.com/Parag08/cryptomap/internal/core/inventory"
 	"github.com/Parag08/cryptomap/internal/model"
@@ -142,15 +143,20 @@ func TestScanResultChecked(t *testing.T) {
 
 type fakeDiscoverer struct {
 	hosts []string
+	scan  []string // nil: all of hosts
 	obs   []model.Observation
 	errs  []model.ScanError
 	err   error
 	root  string
 }
 
-func (f *fakeDiscoverer) Discover(_ context.Context, root string) ([]string, []model.Observation, []model.ScanError, error) {
+func (f *fakeDiscoverer) Discover(_ context.Context, root string) (discover.Result, error) {
 	f.root = root
-	return f.hosts, f.obs, f.errs, f.err
+	scan := f.hosts
+	if f.scan != nil {
+		scan = f.scan
+	}
+	return discover.Result{Hosts: f.hosts, Scan: scan, Observations: f.obs, Errors: f.errs}, f.err
 }
 
 // targetRecorder is a collector that remembers the target it was given.
@@ -188,6 +194,15 @@ func TestScanDiscovery(t *testing.T) {
 	}
 	if len(res.Hosts) != 2 || len(res.Observations) != 2 || len(b.got) != 2 || len(res.Errors) != 1 || res.Checked() != nil {
 		t.Errorf("hosts %v, %d observations, errors %+v, checked %v", res.Hosts, len(res.Observations), res.Errors, res.Checked())
+	}
+
+	// Hosts over the cap are reported as found but not handed to the collectors.
+	capped := &fakeDiscoverer{hosts: []string{"example.com", "a.example.com", "b.example.com"}, scan: []string{"example.com", "a.example.com"}}
+	capTarget := owned()
+	capTarget.Params = map[string]string{collector.ParamDiscover: "true"}
+	res, err = newScan(&fakeBuilder{}, c).WithDiscovery(capped).Run(context.Background(), capTarget)
+	if err != nil || len(res.Hosts) != 3 || c.target.Params[collector.ParamHosts] != "example.com,a.example.com" {
+		t.Errorf("found %v, scanned %q, %v", res.Hosts, c.target.Params[collector.ParamHosts], err)
 	}
 
 	// DNS answers alone are not a scan: with every probe failing it is empty.

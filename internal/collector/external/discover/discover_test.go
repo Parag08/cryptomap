@@ -57,7 +57,8 @@ func TestDiscover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hosts, obs, errs, err := d.Discover(context.Background(), "example.com")
+	res, err := d.Discover(context.Background(), "example.com")
+	hosts, obs, errs := res.Hosts, res.Observations, res.Errors
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,8 @@ func TestDiscoverWithoutCTLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hosts, obs, errs, err := d.Discover(context.Background(), "example.com")
+	res, err := d.Discover(context.Background(), "example.com")
+	hosts, obs, errs := res.Hosts, res.Observations, res.Errors
 	if err != nil || !reflect.DeepEqual(hosts, []string{"example.com"}) || len(obs) != 0 {
 		t.Errorf("hosts %v, observations %d, %v", hosts, len(obs), err)
 	}
@@ -111,10 +113,13 @@ func TestDiscoverCapsHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hosts, _, errs, err := d.Discover(context.Background(), "example.com")
-	if err != nil || !reflect.DeepEqual(hosts, []string{"example.com", "a.example.com", "b.example.com"}) {
-		t.Errorf("hosts %v, %v", hosts, err)
+	res, err := d.Discover(context.Background(), "example.com")
+	all := []string{"example.com", "a.example.com", "b.example.com", "c.example.com", "d.example.com"}
+	// The hosts left out are still reported as found.
+	if err != nil || !reflect.DeepEqual(res.Hosts, all) || !reflect.DeepEqual(res.Scan, all[:3]) || len(res.Observations) != 5 {
+		t.Errorf("found %v, to scan %v, %v", res.Hosts, res.Scan, err)
 	}
+	errs := res.Errors
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "5 hosts found, only the first 3") ||
 		!strings.Contains(errs[0].Message, "CRYPTOMAP_SCAN_MAX_HOSTS") {
 		t.Errorf("errors %+v", errs)
@@ -129,7 +134,7 @@ func TestDiscoverCancelled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err := d.Discover(ctx, "example.com"); !errors.Is(err, context.Canceled) {
+		if _, err := d.Discover(ctx, "example.com"); !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: got %v, want context.Canceled", name, err)
 		}
 	}

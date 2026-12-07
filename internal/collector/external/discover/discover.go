@@ -53,17 +53,25 @@ func NewWith(ct ctlog.Source, r Resolver, concurrency, maxHosts int, now func() 
 	return &Discoverer{ct: ct, dns: r, concurrency: concurrency, maxHosts: maxHosts, now: now}, nil
 }
 
-// Discover returns the hosts to probe under root, a DNSResolution observation
+// Result is what discovery found.
+type Result struct {
+	Hosts        []string // every host found, root first, then sorted
+	Scan         []string // the first CRYPTOMAP_SCAN_MAX_HOSTS of Hosts: those to probe
+	Observations []model.Observation
+	Errors       []model.ScanError
+}
+
+// Discover returns the hosts under root, a DNSResolution observation
 // for each, and what went wrong. root itself is always a host, resolved or
 // not, so a failing lookup shows up as a probe error instead of an empty scan.
 // A name that does not exist is dropped without an error: most names in CT
 // logs are of hosts long gone. Discover fails only when ctx ends.
-func (d *Discoverer) Discover(ctx context.Context, root string) ([]string, []model.Observation, []model.ScanError, error) {
+func (d *Discoverer) Discover(ctx context.Context, root string) (Result, error) {
 	var errs []model.ScanError
 	names, err := d.ct.Names(ctx, root)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, nil, nil, ctx.Err()
+			return Result{}, ctx.Err()
 		}
 		errs = append(errs, model.ScanError{Source: ctlog.Name, Subject: model.SubjectRef{Host: root}, At: d.now(), Message: err.Error()})
 	}
@@ -96,7 +104,7 @@ func (d *Discoverer) Discover(ctx context.Context, root string) ([]string, []mod
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 
 	var (
@@ -116,7 +124,7 @@ func (d *Discoverer) Discover(ctx context.Context, root string) ([]string, []mod
 		}
 		body, err := json.Marshal(payload.DNSResolution{Name: name, CNAMEs: r.res.CNAMEs, Addresses: r.res.Addresses})
 		if err != nil { // unreachable: strings only
-			return nil, nil, nil, fmt.Errorf("encode DNS observation for %s: %w", name, err)
+			return Result{}, fmt.Errorf("encode DNS observation for %s: %w", name, err)
 		}
 		hosts = append(hosts, name)
 		obs = append(obs, model.Observation{
@@ -125,13 +133,14 @@ func (d *Discoverer) Discover(ctx context.Context, root string) ([]string, []mod
 		})
 	}
 	// The cap counts hosts that resolve; the dead names of a CT log do not use it up.
+	scan := hosts
 	if len(hosts) > d.maxHosts {
 		errs = append(errs, model.ScanError{
 			Source: ctlog.Name, Subject: model.SubjectRef{Host: root}, At: d.now(),
-			Message: fmt.Sprintf("%d hosts found, only the first %d are scanned; raise CRYPTOMAP_SCAN_MAX_HOSTS or list hosts with --hosts",
+			Message: fmt.Sprintf("%d hosts found, only the first %d of hosts_discovered are scanned; raise CRYPTOMAP_SCAN_MAX_HOSTS or list hosts with --hosts",
 				len(hosts), d.maxHosts),
 		})
-		hosts = hosts[:d.maxHosts]
+		scan = hosts[:d.maxHosts]
 	}
-	return hosts, obs, errs, nil
+	return Result{Hosts: hosts, Scan: scan, Observations: obs, Errors: errs}, nil
 }

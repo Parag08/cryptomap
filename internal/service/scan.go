@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/collector/external/discover"
 	"github.com/Parag08/cryptomap/internal/core/findings"
 	"github.com/Parag08/cryptomap/internal/core/inventory"
 	"github.com/Parag08/cryptomap/internal/model"
@@ -34,7 +35,7 @@ type ScanConfig struct {
 // Discoverer finds the hosts of a domain without connecting to them
 // (discover.Discoverer).
 type Discoverer interface {
-	Discover(ctx context.Context, root string) (hosts []string, obs []model.Observation, errs []model.ScanError, err error)
+	Discover(ctx context.Context, root string) (discover.Result, error)
 }
 
 // Scan runs collectors against one target and scores what they find.
@@ -68,7 +69,8 @@ type ScanResult struct {
 	Observations []model.Observation
 	Inventory    inventory.Inventory
 	Errors       []model.ScanError
-	// Hosts is what subdomain discovery found; nil when it did not run.
+	// Hosts is what subdomain discovery found, including hosts over the
+	// scan cap that were not probed; nil when it did not run.
 	Hosts []string
 	// probed counts the observations made by collectors, as opposed to discovery.
 	probed int
@@ -110,14 +112,14 @@ func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) 
 		if s.discoverer == nil {
 			return ScanResult{}, errors.New("subdomain discovery was asked for but is not set up")
 		}
-		hosts, obs, errs, err := s.discoverer.Discover(ctx, t.Ref)
+		found, err := s.discoverer.Discover(ctx, t.Ref)
 		if err != nil {
 			return ScanResult{}, fmt.Errorf("subdomain discovery: %w", err)
 		}
-		rec.observations, rec.errors = obs, errs
-		res.Hosts = hosts
-		t = withHosts(t, hosts)
-		s.log.DebugContext(ctx, "discovery finished", "target", t.Ref, "hosts", len(hosts), "errors", len(errs))
+		rec.observations, rec.errors = found.Observations, found.Errors
+		res.Hosts = found.Hosts
+		t = withHosts(t, found.Scan)
+		s.log.DebugContext(ctx, "discovery finished", "target", t.Ref, "hosts", len(found.Hosts), "errors", len(found.Errors))
 	}
 	discovered := len(rec.observations)
 	for _, c := range s.collectors {

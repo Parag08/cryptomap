@@ -33,7 +33,7 @@ Rules that hold for every report:
 | `target` | string | The `<root>` argument, lower-cased |
 | `target_kind` | string | `domain` |
 | `collectors` | string[] | Collectors that ran, e.g. `external.tls` |
-| `hosts_discovered` | string[] or null | Hosts found by subdomain discovery, the root first; `null` when discovery did not run (`--hosts` without `--discover`, or `--discover=false`) |
+| `hosts_discovered` | string[] or null | Hosts found by subdomain discovery, the root first. When there are more than `CRYPTOMAP_SCAN_MAX_HOSTS`, only the first that many are scanned (an entry in `errors` says so) and the rest are listed here unscanned; `null` when discovery did not run (`--hosts` without `--discover`, or `--discover=false`) |
 | `started_at`, `finished_at` | time | When the scan ran |
 | `readiness` | object or `null` | The two readiness scores (`docs/RISK_MODEL.md` §5). `null` when nothing that uses cryptography was found: an empty result has no score, not 100 |
 | `readiness.readiness` | number 0–100 | Share of exposure-weighted risk already retired |
