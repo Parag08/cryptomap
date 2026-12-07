@@ -1,0 +1,77 @@
+package payload
+
+import "time"
+
+// Versions of the payload structs below. Bump one when its fields change in a
+// way old readers cannot handle; normalizers must keep accepting every version
+// still inside the observation retention window.
+const (
+	TLSHandshakeVersion = 1
+	CertificateVersion  = 1
+	SSHKexInitVersion   = 1
+	SMTPStartTLSVersion = 1
+)
+
+// Negotiation is what a server picked when the client offered its defaults.
+type Negotiation struct {
+	Version string `json:"version"`
+	Cipher  string `json:"cipher"`
+	Group   string `json:"group"`
+}
+
+// TLSHandshake is what the TLS probe learned about one endpoint.
+type TLSHandshake struct {
+	Host               string       `json:"host"`
+	IP                 string       `json:"ip"`
+	Port               int          `json:"port"`
+	SNI                string       `json:"sni"`
+	VersionsSupported  []string     `json:"versions_supported"`
+	DefaultNegotiation *Negotiation `json:"default_negotiation,omitempty"`
+	GroupsSupported    []string     `json:"groups_supported"` // from per-group probes
+	ALPN               string       `json:"alpn,omitempty"`
+	Error              string       `json:"error,omitempty"`
+}
+
+// Certificate positions in a chain.
+const (
+	PositionLeaf         = "leaf"
+	PositionIntermediate = "intermediate"
+	PositionRoot         = "root"
+)
+
+// Certificate is one certificate of a presented chain. It carries public data
+// only.
+type Certificate struct {
+	Position   string    `json:"position"`
+	Subject    string    `json:"subject"`
+	SANs       []string  `json:"sans"`
+	Issuer     string    `json:"issuer"`
+	Serial     string    `json:"serial"`
+	NotBefore  time.Time `json:"not_before"`
+	NotAfter   time.Time `json:"not_after"`
+	PubkeyAlg  string    `json:"pubkey_alg"`
+	PubkeyBits int       `json:"pubkey_bits,omitempty"`
+	Curve      string    `json:"curve,omitempty"`
+	SigAlg     string    `json:"sig_alg"`
+	SHA256Cert string    `json:"sha256_cert"`
+	SHA256SPKI string    `json:"sha256_spki"`
+}
+
+// SSHKexInit is the algorithm lists a server sent in SSH_MSG_KEXINIT.
+type SSHKexInit struct {
+	Host       string   `json:"host"`
+	Port       int      `json:"port"`
+	Banner     string   `json:"banner"`
+	Kex        []string `json:"kex"`
+	HostKey    []string `json:"hostkey"`
+	CiphersC2S []string `json:"ciphers_c2s"`
+	MACsC2S    []string `json:"macs_c2s"`
+}
+
+// SMTPStartTLS is a mail server's STARTTLS offer and the handshake behind it.
+type SMTPStartTLS struct {
+	Host            string        `json:"host"`
+	Port            int           `json:"port"`
+	StartTLSOffered bool          `json:"starttls_offered"`
+	TLS             *TLSHandshake `json:"tls,omitempty"`
+}
