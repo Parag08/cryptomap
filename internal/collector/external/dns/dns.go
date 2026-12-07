@@ -63,7 +63,8 @@ func (r *Resolver) Resolve(ctx context.Context, name string) (Resolution, error)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			failed = err
 		}
-		if len(chain) > len(res.CNAMEs) {
+		// A chain that led to no address is not the one the addresses came from.
+		if len(addrs) > 0 && len(chain) > len(res.CNAMEs) {
 			res.CNAMEs = chain
 		}
 		res.Addresses = append(res.Addresses, addrs...)

@@ -192,6 +192,27 @@ func TestResolveFollowsAliasesAcrossQueries(t *testing.T) {
 	}
 }
 
+// Zones answering differently per record type (DNS mid-change): the chain
+// recorded is the one that led to the addresses.
+func TestResolveIgnoresADeadEndChain(t *testing.T) {
+	addr := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetReply(q)
+		switch name, v6 := q.Question[0].Name, q.Question[0].Qtype == mdns.TypeAAAA; {
+		case name == "app.example.com." && v6:
+			m.Answer = append(m.Answer, rr(t, "app.example.com. 60 IN CNAME old.example.net."), rr(t, "old.example.net. 60 IN CNAME older.example.net."))
+		case name == "app.example.com.":
+			m.Answer = append(m.Answer, rr(t, "app.example.com. 60 IN CNAME lb.example.net."), rr(t, "lb.example.net. 60 IN A 192.0.2.5"))
+		}
+		_ = w.WriteMsg(m)
+	})
+	got, err := resolver(t, addr).Resolve(context.Background(), "app.example.com")
+	want := dns.Resolution{Name: "app.example.com", CNAMEs: []string{"lb.example.net"}, Addresses: []string{"192.0.2.5"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
+	}
+}
+
 // An answer too large for UDP is fetched again over TCP.
 func TestResolveRetriesTruncatedAnswersOverTCP(t *testing.T) {
 	addr := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
