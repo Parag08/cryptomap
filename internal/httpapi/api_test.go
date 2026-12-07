@@ -673,6 +673,10 @@ func TestAPIErrorsAreJSON(t *testing.T) {
 	if body["error"].(map[string]any)["request_id"] == "" {
 		t.Errorf("no request id: %v", body)
 	}
+	// Also from a browser, which would be sent to the login form for a page.
+	if res := a.get("/api/v1/assets", true); res.StatusCode != 401 || !strings.Contains(body2(t, res), `"unauthenticated"`) {
+		t.Errorf("API read with Accept: text/html: status %d", res.StatusCode)
+	}
 	a.want(401, "unauthenticated")(a.callAs("POST", "/api/v1/sources", map[string]any{"kind": "domain", "ref": "example.org"}, nil, true))
 	// A session but no CSRF token: nothing changes.
 	a.want(403, "forbidden")(a.callAs("PATCH", "/api/v1/assets/"+s.shop.ID.String(), `{"owner":"x"}`, a.session, false))

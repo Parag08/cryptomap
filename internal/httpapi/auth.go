@@ -90,7 +90,8 @@ func (a *authHandlers) requireSession(next http.Handler) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			// A browser asking for a page goes to the login form; anything else
 			// (htmx, API clients, scrapers) gets a plain 401.
-			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, apiPrefix) &&
+				strings.Contains(r.Header.Get("Accept"), "text/html") {
 				http.Redirect(w, r, loginPath, http.StatusSeeOther)
 				return
 			}
