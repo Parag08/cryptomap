@@ -749,3 +749,20 @@ func TestRegistered(t *testing.T) {
 		t.Errorf("collector.For: %v, %v", all, err)
 	}
 }
+
+// A server that refuses clients offering no ALPN protocol still gets its
+// groups and versions reported.
+func TestServerRequiringALPN(t *testing.T) {
+	ca := newPKI(t)
+	base := &tls.Config{Certificates: []tls.Certificate{ca.leaf(ecKey(t), time.Now().Add(time.Hour))}, NextProtos: []string{"h2"}}
+	base.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if len(hello.SupportedProtos) == 0 {
+			return nil, errors.New("ALPN required")
+		}
+		return nil, nil
+	}
+	h := collect(t, prober(t), serveTLS(t, base).target("localhost")).handshake(t)
+	if !slices.Equal(h.GroupsSupported, defaultGroups) || !slices.Equal(h.VersionsSupported, []string{"TLS1.2", "TLS1.3"}) {
+		t.Errorf("groups %v, versions %v", h.GroupsSupported, h.VersionsSupported)
+	}
+}

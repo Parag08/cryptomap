@@ -325,6 +325,10 @@ func (p *Prober) limiter(host string) *rate.Limiter {
 	return l
 }
 
+// alpn is offered on every handshake: some servers refuse a client that
+// offers no protocol.
+var alpn = []string{"h2", "http/1.1"}
+
 // allCipherSuites lets the version probes reach servers that only offer what
 // crypto/tls no longer enables by default (static RSA, 3DES, RC4, CBC-SHA256).
 // Finding those servers is the point of the probe.
@@ -377,7 +381,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	}
 
 	// 1. Default handshake: the Go client's own preferences.
-	first := p.handshake(ctx, e, "", &tls.Config{NextProtos: []string{"h2", "http/1.1"}})
+	first := p.handshake(ctx, e, "", &tls.Config{NextProtos: alpn})
 	keep(first)
 	switch first.outcome {
 	case accepted:
@@ -406,7 +410,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	// too, so a server without TLS 1.3 still reports its classical groups.
 	for _, g := range p.groups {
 		a := p.handshake(ctx, e, out.IP, &tls.Config{
-			MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{g.id}, CipherSuites: ecdheCipherSuites(),
+			NextProtos: alpn, MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{g.id}, CipherSuites: ecdheCipherSuites(),
 		})
 		keep(a)
 		switch {
@@ -419,7 +423,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 
 	// 3. Which TLS versions the server accepts.
 	for _, v := range versions {
-		a := p.handshake(ctx, e, out.IP, &tls.Config{MinVersion: v.id, MaxVersion: v.id, CipherSuites: allCipherSuites()})
+		a := p.handshake(ctx, e, out.IP, &tls.Config{NextProtos: alpn, MinVersion: v.id, MaxVersion: v.id, CipherSuites: allCipherSuites()})
 		keep(a)
 		switch {
 		case a.outcome == accepted:
