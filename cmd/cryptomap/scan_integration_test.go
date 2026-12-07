@@ -4,6 +4,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -13,7 +14,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/testcontainers/testcontainers-go"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+
 	"github.com/Parag08/cryptomap/internal/export"
+	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/store/postgres"
 )
 
 func fixtureHosts(t *testing.T) (file, pq, classic, legacy string) {
@@ -196,5 +202,109 @@ func TestScanDomainSSHAndSMTPFixtures(t *testing.T) {
 	}
 	if !hybrid {
 		t.Error("openssh-new has no hybrid mlkem768x25519-sha256 use")
+	}
+}
+
+// W2-04: with a database, the scan is also stored as a scan run.
+func TestScanDomainStoresIntoDatabase(t *testing.T) {
+	ctx := context.Background()
+	c, err := tcpostgres.Run(ctx, "postgres:16-alpine",
+		tcpostgres.WithDatabase("cryptomap"), tcpostgres.WithUsername("cryptomap"), tcpostgres.WithPassword("cryptomap"),
+		tcpostgres.BasicWaitStrategies())
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatalf("start postgres: %v", err)
+	}
+	url, err := c.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_SCAN_RATE_PER_HOST", "1000")
+	hosts, _, _, _ := fixtureHosts(t)
+	scan := []string{"scan", "domain", "Fixtures.Test", "--i-own-this", "--hosts", hosts, "--format", "json"}
+
+	// --db without a database URL is refused before anything is scanned.
+	if out, err := run(t, append(scan, "--db")...); err == nil || !strings.Contains(err.Error(), "CRYPTOMAP_DATABASE_URL") {
+		t.Fatalf("--db without a URL: %v %s", err, out)
+	}
+
+	t.Setenv("CRYPTOMAP_DATABASE_URL", url)
+	// Not migrated yet: a clear error, and --db=false still scans.
+	if out, err := run(t, scan...); err == nil || !strings.Contains(err.Error(), "migrate up") {
+		t.Fatalf("scan into an empty database: %v %s", err, out)
+	}
+	if out, err := run(t, append(scan, "--db=false")...); err != nil {
+		t.Fatalf("--db=false: %v %s", err, out)
+	}
+	if out, err := run(t, "migrate", "up"); err != nil {
+		t.Fatalf("migrate up: %v %s", err, out)
+	}
+
+	pool, err := postgres.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	st := postgres.NewStore(pool)
+	orgs, err := postgres.NewAuthStore(pool).OrgIDs(ctx)
+	if err != nil || len(orgs) != 1 {
+		t.Fatalf("organizations: %v, %v", orgs, err)
+	}
+
+	for i := 1; i <= 2; i++ { // the URL alone turns storing on; twice, to see the source reused
+		out, err := run(t, scan...)
+		if err != nil {
+			t.Fatalf("scan %d: %v %s", i, err, out)
+		}
+		if !strings.Contains(out, `"findings"`) || !strings.Contains(out, "scan stored") {
+			t.Fatalf("scan %d printed no report or no log line:\n%s", i, out)
+		}
+	}
+	sources, err := st.Sources(ctx, orgs[0])
+	if err != nil || len(sources) != 1 || sources[0].Kind != "domain" || sources[0].Ref != "fixtures.test" || sources[0].VerifiedAt != nil {
+		t.Fatalf("sources: %+v, %v", sources, err)
+	}
+	runs, err := st.ScanRuns(ctx, orgs[0], sources[0].ID)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("scan runs: %+v, %v", runs, err)
+	}
+	for _, r := range runs {
+		if r.Status != model.ScanSucceeded || r.RegistryVersion < 1 || r.RulesVersion < 1 {
+			t.Errorf("run: %+v", r)
+		}
+	}
+	endpoints, err := st.Assets(ctx, orgs[0], model.AssetEndpoint)
+	if err != nil || len(endpoints) != 3 {
+		t.Errorf("stored endpoints: %d, %v", len(endpoints), err)
+	}
+	findings, err := st.Findings(ctx, orgs[0])
+	if err != nil || len(findings) == 0 {
+		t.Errorf("stored findings: %d, %v", len(findings), err)
+	}
+
+	// Nothing answers: the report is still printed, exit 1, and the run is stored as failed.
+	dead := hostsFile(t, "127.0.0.1:1\n")
+	out, err := run(t, "scan", "domain", "dead.test", "--i-own-this", "--hosts", dead, "--format", "json")
+	if err == nil || !strings.Contains(err.Error(), "no endpoint could be scanned") || !strings.Contains(out, `"errors"`) {
+		t.Fatalf("scan of a dead host: %v\n%s", err, out)
+	}
+	sources, _ = st.Sources(ctx, orgs[0])
+	for _, s := range sources {
+		if s.Ref != "dead.test" {
+			continue
+		}
+		runs, err := st.ScanRuns(ctx, orgs[0], s.ID)
+		if err != nil || len(runs) != 1 || runs[0].Status != model.ScanFailed || runs[0].Error == "" {
+			t.Errorf("runs of the dead domain: %+v, %v", runs, err)
+		}
+	}
+
+	// A second organization makes the choice ambiguous.
+	if _, err := pool.Exec(ctx, `INSERT INTO orgs (name) VALUES ('second')`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, scan...); err == nil || !strings.Contains(err.Error(), "2 organizations") {
+		t.Errorf("scan with two organizations: %v %s", err, out)
 	}
 }

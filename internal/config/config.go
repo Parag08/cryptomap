@@ -21,6 +21,7 @@ type Config struct {
 	Server   Server
 	Auth     Auth
 	Scan     Scan
+	Jobs     Jobs
 	AWS      AWS
 	Code     Code
 	Risk     Risk
@@ -89,6 +90,22 @@ type Scan struct {
 	CTLogMaxBytes      int      `env:"CRYPTOMAP_CTLOG_MAX_BYTES" min:"1"`
 	MaxHosts           int      `env:"CRYPTOMAP_SCAN_MAX_HOSTS" min:"1"`
 	CertExpiryWarnDays int      `env:"CRYPTOMAP_CERT_EXPIRY_WARN_DAYS" min:"0"`
+}
+
+// Jobs configures the job queue: the scans `serve` runs in the background
+// and how a scan run is recorded. `scan --db` uses MaxStoredErrors.
+type Jobs struct {
+	// WorkerConcurrency is how many scans run at once in one process.
+	WorkerConcurrency int `env:"CRYPTOMAP_WORKER_CONCURRENCY" min:"1"`
+	// ScanTimeout ends a scan job that runs longer; the job is then retried.
+	ScanTimeout     Duration `env:"CRYPTOMAP_SCAN_JOB_TIMEOUT" min:"1"`
+	ScanMaxAttempts int      `env:"CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS" min:"1"`
+	// RescueAfter is how long a job may look stuck (its worker was killed)
+	// before another worker takes it. Must be longer than ScanTimeout.
+	RescueAfter       Duration `env:"CRYPTOMAP_JOB_RESCUE_AFTER" min:"1"`
+	RetentionInterval Duration `env:"CRYPTOMAP_RETENTION_INTERVAL" min:"1"`
+	// MaxStoredErrors is how many collector error messages a scan run keeps.
+	MaxStoredErrors int `env:"CRYPTOMAP_SCAN_MAX_STORED_ERRORS" min:"0"`
 }
 
 // AWS configures the AWS connector.

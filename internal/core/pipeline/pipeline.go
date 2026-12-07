@@ -152,5 +152,8 @@ func Persist(ctx context.Context, st Store, run Run, observations []model.Observ
 	return nil
 }
 
+// RulesVersion is the version of rules.yaml.
+func (e *Engine) RulesVersion() int { return e.rules.Version() }
+
 // RuleIDs returns the id of every finding rule.
 func (e *Engine) RuleIDs() []string { return e.rules.RuleIDs() }
