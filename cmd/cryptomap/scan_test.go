@@ -1,11 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/miekg/dns"
 
 	"github.com/Parag08/cryptomap/internal/collector"
 	"github.com/Parag08/cryptomap/internal/core/inventory"
@@ -205,5 +212,90 @@ func TestReplaceFile(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); string(got) != "new" { //nolint:gosec // as above
 		t.Errorf("the previous report changed to %q", got)
+	}
+}
+
+// discoveryServers starts a CT log that answers with the given crt.sh JSON and
+// a DNS server for the given names, all resolving to 127.0.0.1, and points
+// the configuration at them.
+func discoveryServers(t *testing.T, crtsh string, names ...string) {
+	t.Helper()
+	ct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(crtsh)) }))
+	t.Cleanup(ct.Close)
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	srv := &dns.Server{PacketConn: pc, NotifyStartedFunc: func() { close(started) }, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(q)
+		switch name := strings.TrimSuffix(q.Question[0].Name, "."); {
+		case !slices.Contains(names, name):
+			m.Rcode = dns.RcodeNameError
+		case q.Question[0].Qtype == dns.TypeA:
+			m.Answer = append(m.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IPv4(127, 0, 0, 1),
+			})
+		}
+		_ = w.WriteMsg(m)
+	})}
+	go func() { _ = srv.ActivateAndServe() }()
+	<-started
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	t.Setenv("CRYPTOMAP_CTLOG_URL", ct.URL)
+	t.Setenv("CRYPTOMAP_CTLOG_RETRIES", "0")
+	t.Setenv("CRYPTOMAP_DNS_RESOLVERS", pc.LocalAddr().String())
+}
+
+// Without --hosts the hosts come from discovery. Nothing listens on port 1,
+// so the scan itself is empty; the report still says what was found.
+func TestScanDomainDiscovers(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	discoveryServers(t, `[{"common_name":"scan.test","name_value":"*.scan.test\na.scan.test\ngone.scan.test\nother.test"}]`,
+		"scan.test", "a.scan.test")
+	out, err := run(t, "scan", "domain", "scan.test", "--i-own-this", "--ports", "1", "--format", "json")
+	if err == nil || !strings.Contains(err.Error(), "no endpoint could be scanned") {
+		t.Fatalf("got %v, want the scan to fail as empty", err)
+	}
+	var rep export.Report
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	if !slices.Equal(rep.Scan.HostsDiscovered, []string{"scan.test", "a.scan.test"}) {
+		t.Errorf("discovered %v", rep.Scan.HostsDiscovered)
+	}
+	probed := map[string]bool{}
+	for _, e := range rep.Errors {
+		probed[e.Host] = true
+	}
+	if !probed["scan.test"] || !probed["a.scan.test"] || probed["gone.scan.test"] || probed["other.test"] || len(probed) != 2 {
+		t.Errorf("probed %v, want the two hosts that resolve", probed)
+	}
+
+	// --discover=false scans the root alone and asks neither server.
+	t.Setenv("CRYPTOMAP_CTLOG_URL", "http://127.0.0.1:1/")
+	out, _ = run(t, "scan", "domain", "scan.test", "--i-own-this", "--ports", "1", "--discover=false")
+	if strings.Contains(out, "Discovered") || strings.Contains(out, "certificate transparency") || !strings.Contains(out, "1 error(s):") {
+		t.Errorf("discovery ran:\n%s", out)
+	}
+	// --hosts replaces discovery; with --discover both are scanned, and a CT
+	// log that is down is an error in the report, not the end of the scan.
+	hosts := hostsFile(t, "127.0.0.1:1\n")
+	out, _ = run(t, "scan", "domain", "scan.test", "--i-own-this", "--ports", "1", "--hosts", hosts)
+	if strings.Contains(out, "Discovered") || !strings.Contains(out, "1 error(s):") {
+		t.Errorf("--hosts did not replace discovery:\n%s", out)
+	}
+	out, _ = run(t, "scan", "domain", "scan.test", "--i-own-this", "--ports", "1", "--hosts", hosts, "--discover")
+	if !strings.Contains(out, "Discovered  1 host(s)") || !strings.Contains(out, "scan.test  certificate transparency lookup") || !strings.Contains(out, "3 error(s):") {
+		t.Errorf("--hosts with --discover:\n%s", out)
+	}
+}
+
+func TestScanDomainBadDiscoveryConfig(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_CTLOG_URL", "crt.sh")
+	if _, err := run(t, "scan", "domain", "example.com", "--i-own-this"); err == nil || !strings.Contains(err.Error(), "CRYPTOMAP_CTLOG_URL") {
+		t.Errorf("got %v, want the scan refused for the bad CT log URL", err)
 	}
 }

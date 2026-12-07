@@ -1,0 +1,167 @@
+package dns_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	mdns "github.com/miekg/dns"
+
+	"github.com/Parag08/cryptomap/internal/collector/external/dns"
+	"github.com/Parag08/cryptomap/internal/config"
+)
+
+// serve starts a DNS server on a free local port, over UDP and TCP, and
+// returns its address.
+func serve(t *testing.T, h mdns.HandlerFunc) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", pc.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*mdns.Server{{PacketConn: pc, Handler: h}, {Listener: ln, Handler: h}} {
+		started := make(chan struct{})
+		s.NotifyStartedFunc = func() { close(started) }
+		go func() { _ = s.ActivateAndServe() }()
+		<-started
+		t.Cleanup(func() { _ = s.Shutdown() })
+	}
+	return pc.LocalAddr().String()
+}
+
+func rr(t *testing.T, s string) mdns.RR {
+	t.Helper()
+	r, err := mdns.NewRR(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// zone answers from fixed records; a name absent from it is NXDOMAIN.
+func zone(t *testing.T, records map[string][]string) mdns.HandlerFunc {
+	return func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetReply(q)
+		lines, ok := records[q.Question[0].Name]
+		if !ok {
+			m.Rcode = mdns.RcodeNameError
+		}
+		for _, line := range lines {
+			r := rr(t, line)
+			if t := r.Header().Rrtype; t == mdns.TypeCNAME || t == q.Question[0].Qtype {
+				m.Answer = append(m.Answer, r)
+			}
+		}
+		_ = w.WriteMsg(m)
+	}
+}
+
+func resolver(t *testing.T, servers ...string) *dns.Resolver {
+	t.Helper()
+	r, err := dns.New(config.Scan{DNSResolvers: servers, Timeout: config.Duration(500 * time.Millisecond)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestResolve(t *testing.T) {
+	addr := serve(t, zone(t, map[string][]string{
+		"www.example.com.": {"www.example.com. 60 IN A 192.0.2.2", "www.example.com. 60 IN A 192.0.2.1", "www.example.com. 60 IN AAAA 2001:db8::1"},
+		"shop.example.com.": {
+			"shop.example.com. 60 IN CNAME Edge.Example.net.", "edge.example.net. 60 IN CNAME lb-1.elb.example.",
+			"lb-1.elb.example. 60 IN A 192.0.2.9", "other.example. 60 IN A 192.0.2.99",
+		},
+		"loop.example.com.":  {"loop.example.com. 60 IN CNAME loop2.example.com.", "loop2.example.com. 60 IN CNAME loop.example.com."},
+		"empty.example.com.": {"empty.example.com. 60 IN TXT \"no address\""},
+	}))
+	r := resolver(t, addr)
+	tests := []struct {
+		name string
+		want dns.Resolution
+	}{
+		{"www.example.com", dns.Resolution{Name: "www.example.com", Addresses: []string{"192.0.2.1", "192.0.2.2", "2001:db8::1"}}},
+		{"shop.example.com", dns.Resolution{
+			Name: "shop.example.com", CNAMEs: []string{"edge.example.net", "lb-1.elb.example"}, Addresses: []string{"192.0.2.9"},
+		}},
+	}
+	for _, tc := range tests {
+		got, err := r.Resolve(context.Background(), tc.name)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %+v, %v\nwant %+v", tc.name, got, err, tc.want)
+		}
+	}
+	for _, name := range []string{"gone.example.com", "empty.example.com", "loop.example.com"} {
+		if _, err := r.Resolve(context.Background(), name); !errors.Is(err, dns.ErrNotFound) {
+			t.Errorf("%s: got %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
+func TestResolveFallsBackToTheNextResolver(t *testing.T) {
+	var failed atomic.Int32
+	broken := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		failed.Add(1)
+		m := new(mdns.Msg)
+		m.SetRcode(q, mdns.RcodeServerFailure)
+		_ = w.WriteMsg(m)
+	})
+	silent := serve(t, func(mdns.ResponseWriter, *mdns.Msg) {})
+	good := serve(t, zone(t, map[string][]string{"a.example.com.": {"a.example.com. 60 IN A 192.0.2.1"}}))
+
+	got, err := resolver(t, broken, silent, good).Resolve(context.Background(), "a.example.com")
+	if err != nil || !reflect.DeepEqual(got.Addresses, []string{"192.0.2.1"}) || failed.Load() == 0 {
+		t.Errorf("got %+v, %v after %d failed answers", got, err, failed.Load())
+	}
+	// When every resolver fails the name is not reported as missing.
+	_, err = resolver(t, broken, silent).Resolve(context.Background(), "a.example.com")
+	if err == nil || errors.Is(err, dns.ErrNotFound) || !strings.Contains(err.Error(), "resolver "+silent) {
+		t.Errorf("got %v, want the last resolver's failure", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := resolver(t, good).Resolve(ctx, "a.example.com"); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want context.Canceled", err)
+	}
+}
+
+// An answer too large for UDP is fetched again over TCP.
+func TestResolveRetriesTruncatedAnswersOverTCP(t *testing.T) {
+	addr := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetReply(q)
+		if _, udp := w.RemoteAddr().(*net.UDPAddr); udp {
+			m.Truncated = true
+		} else if q.Question[0].Qtype == mdns.TypeA {
+			m.Answer = append(m.Answer, rr(t, "big.example.com. 60 IN A 192.0.2.7"))
+		}
+		_ = w.WriteMsg(m)
+	})
+	got, err := resolver(t, addr).Resolve(context.Background(), "big.example.com")
+	if err != nil || !reflect.DeepEqual(got.Addresses, []string{"192.0.2.7"}) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestNewRejectsBadConfig(t *testing.T) {
+	for name, c := range map[string]config.Scan{
+		"no resolver":   {Timeout: config.Duration(time.Second)},
+		"no port":       {DNSResolvers: []string{"1.1.1.1"}, Timeout: config.Duration(time.Second)},
+		"no timeout":    {DNSResolvers: []string{"1.1.1.1:53"}},
+		"empty address": {DNSResolvers: []string{":53"}, Timeout: config.Duration(time.Second)},
+	} {
+		if _, err := dns.New(c); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}

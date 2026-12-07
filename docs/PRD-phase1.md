@@ -102,7 +102,7 @@ In under one hour of setup, give a security lead:
 ### 5.6 CLI
 
 ```
-cryptomap scan domain <root> [--hosts file] [--ports list] [--i-own-this] [--out file] [--format json|cbom|csv|table] [--fail-on severity|rule]
+cryptomap scan domain <root> [--hosts file] [--discover] [--ports list] [--i-own-this] [--out file] [--format json|cbom|csv|table] [--fail-on severity|rule]
 cryptomap scan aws [--profile p | --role-arn arn --external-id id] [--regions ...]
 cryptomap scan repo <path|github-url>
 cryptomap serve

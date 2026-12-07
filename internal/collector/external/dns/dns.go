@@ -1,0 +1,147 @@
+// Package dns resolves host names through the configured resolvers and
+// records the CNAME chain, which later links an endpoint to the load balancer
+// in front of it.
+package dns
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+	"time"
+
+	mdns "github.com/miekg/dns"
+
+	"github.com/Parag08/cryptomap/internal/config"
+)
+
+// Name is the source of DNS observations and scan errors.
+const Name = "external.dns"
+
+// ErrNotFound means the name does not exist or has no address.
+var ErrNotFound = errors.New("no such host")
+
+// Resolution is what a name resolves to.
+type Resolution struct {
+	Name      string
+	CNAMEs    []string // the chain, in order; empty when the name has addresses itself
+	Addresses []string // IPv4 and IPv6, sorted
+}
+
+// Resolver asks the configured resolvers, in order, moving to the next when
+// one does not answer or fails.
+type Resolver struct {
+	servers []string
+	timeout time.Duration
+}
+
+// New builds a resolver from the scan configuration.
+func New(cfg config.Scan) (*Resolver, error) {
+	if len(cfg.DNSResolvers) == 0 || cfg.Timeout <= 0 {
+		return nil, errors.New("CRYPTOMAP_DNS_RESOLVERS must list a resolver and CRYPTOMAP_SCAN_TIMEOUT be positive")
+	}
+	for _, s := range cfg.DNSResolvers {
+		if host, port, err := net.SplitHostPort(s); err != nil || host == "" || port == "" {
+			return nil, fmt.Errorf("CRYPTOMAP_DNS_RESOLVERS: %q is not host:port", s)
+		}
+	}
+	return &Resolver{servers: cfg.DNSResolvers, timeout: time.Duration(cfg.Timeout)}, nil
+}
+
+// Resolve looks up the A and AAAA records of name.
+func (r *Resolver) Resolve(ctx context.Context, name string) (Resolution, error) {
+	res := Resolution{Name: name}
+	found := false
+	for _, qtype := range []uint16{mdns.TypeA, mdns.TypeAAAA} {
+		answer, err := r.query(ctx, name, qtype)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			continue
+		case err != nil:
+			return Resolution{}, fmt.Errorf("resolve %s: %w", name, err)
+		}
+		found = true
+		chain, addrs := follow(name, answer)
+		if len(chain) > len(res.CNAMEs) {
+			res.CNAMEs = chain
+		}
+		res.Addresses = append(res.Addresses, addrs...)
+	}
+	if !found || len(res.Addresses) == 0 {
+		return Resolution{}, fmt.Errorf("resolve %s: %w", name, ErrNotFound)
+	}
+	slices.Sort(res.Addresses)
+	res.Addresses = slices.Compact(res.Addresses)
+	return res, nil
+}
+
+// query returns the answer section, ErrNotFound for NXDOMAIN, or the last
+// resolver's failure.
+func (r *Resolver) query(ctx context.Context, name string, qtype uint16) ([]mdns.RR, error) {
+	m := new(mdns.Msg)
+	m.SetQuestion(mdns.Fqdn(name), qtype)
+	var last error
+	for _, server := range r.servers {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		in, err := r.exchange(ctx, m, server)
+		switch {
+		case err != nil:
+			last = fmt.Errorf("resolver %s: %w", server, err)
+		case in.Rcode == mdns.RcodeNameError:
+			return nil, ErrNotFound
+		case in.Rcode != mdns.RcodeSuccess:
+			last = fmt.Errorf("resolver %s answered %s", server, mdns.RcodeToString[in.Rcode])
+		default:
+			return in.Answer, nil
+		}
+	}
+	return nil, last
+}
+
+// exchange asks over UDP and again over TCP when the answer was truncated.
+func (r *Resolver) exchange(ctx context.Context, m *mdns.Msg, server string) (*mdns.Msg, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	in, _, err := (&mdns.Client{Net: "udp", Timeout: r.timeout}).ExchangeContext(ctx, m, server)
+	if err == nil && in.Truncated {
+		in, _, err = (&mdns.Client{Net: "tcp", Timeout: r.timeout}).ExchangeContext(ctx, m, server)
+	}
+	return in, err
+}
+
+// follow walks the CNAME records of an answer from name and returns the chain
+// and the addresses of the name it ends at.
+func follow(name string, answer []mdns.RR) (chain, addrs []string) {
+	canonical := func(s string) string { return strings.ToLower(strings.TrimSuffix(s, ".")) }
+	cnames := map[string]string{}
+	for _, rr := range answer {
+		if c, ok := rr.(*mdns.CNAME); ok {
+			cnames[canonical(c.Hdr.Name)] = canonical(c.Target)
+		}
+	}
+	at := canonical(name)
+	for range cnames { // bounded, so a loop in the answer ends
+		next, ok := cnames[at]
+		if !ok {
+			break
+		}
+		chain = append(chain, next)
+		at = next
+	}
+	for _, rr := range answer {
+		if canonical(rr.Header().Name) != at {
+			continue
+		}
+		switch a := rr.(type) {
+		case *mdns.A:
+			addrs = append(addrs, a.A.String())
+		case *mdns.AAAA:
+			addrs = append(addrs, a.AAAA.String())
+		}
+	}
+	return chain, addrs
+}

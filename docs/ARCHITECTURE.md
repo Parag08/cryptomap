@@ -40,7 +40,7 @@ cryptomap/
 │   ├── collector/
 │   │   ├── collector.go      # Collector interface
 │   │   ├── registry.go       # collectors register by name; jobs and CLI look them up here
-│   │   ├── external/         # ctlog/, dns/, tlsprobe/, sshprobe/, smtpprobe/
+│   │   ├── external/         # ctlog/, dns/, discover/, tlsprobe/, sshprobe/, smtpprobe/
 │   │   ├── aws/              # kms.go, acm.go, elbv2.go, cloudfront.go, apigw.go, iam.go
 │   │   └── code/             # semgrep.go, configfiles.go, deps/ (one parser per ecosystem)
 │   ├── core/
@@ -290,6 +290,7 @@ Rules the schema must uphold:
 | `Certificate` | position (leaf/intermediate/root), subject, sans[], issuer, serial, not_before, not_after, pubkey_alg, pubkey_bits/curve, sig_alg, sha256_cert, sha256_spki, is_ca, self_issued, issuer_sha256_cert (the next certificate of the presented chain, when it is the issuer) |
 | `SSHKexInit` | host, port, banner, kex[], hostkey[], ciphers_c2s[], macs_c2s[] |
 | `SMTPStartTLS` | host, port, starttls_offered, then embedded TLSHandshake |
+| `DNSResolution` | name, cnames[] (the chain, in order), addresses[]. Yields no asset: a name uses no cryptography |
 | `KMSKey` | arn, region, key_spec, key_usage, state, aliases[], rotation_enabled, tags |
 | `ACMCert` | arn, region, key_algorithm, domains[], in_use_by[], not_after, type, sha256_cert, sha256_spki (computed from the public certificate body, `acm:GetCertificate`) |
 | `LBPolicy` | arn, region, listener_port, policy_name, protocols[], ciphers[], pq_hybrid bool |
@@ -327,7 +328,14 @@ Connect, read the server banner, send the client banner (`CRYPTOMAP_SSH_CLIENT_B
 
 ### 6.3 Subdomain discovery
 
-`ctlog.Source` interface; Phase 1 implementation queries `https://crt.sh/?q=%25.<domain>&output=json` with backoff (crt.sh is slow and rate limited; make timeouts configurable and cache results per scan run). Deduplicate names, strip wildcards, resolve with `miekg/dns` against `CRYPTOMAP_DNS_RESOLVERS`. Hosts in `CRYPTOMAP_SCAN_PORTS` (e.g. 443, 8443, 22) are probed.
+`internal/collector/external/discover` finds the hosts of a domain before the collectors run. It is not a collector: it sends nothing to the hosts, and its output (the host list) is the collectors' input. `service.Scan` runs it for a domain target that sets the `discover` parameter.
+
+1. **Names.** `ctlog.Source` interface; the Phase 1 implementation queries a crt.sh-compatible endpoint, `<CRYPTOMAP_CTLOG_URL>?q=%25.<domain>&output=json`. crt.sh is slow and often answers 502, so each attempt has a timeout (`CRYPTOMAP_CTLOG_TIMEOUT`), and a network error, 429 or 5xx is retried `CRYPTOMAP_CTLOG_RETRIES` times with a backoff that doubles from `CRYPTOMAP_CTLOG_BACKOFF`. An answer larger than `CRYPTOMAP_CTLOG_MAX_BYTES` is refused.
+2. **Cleaning.** Lower-case, strip `*.` and a trailing dot, drop duplicates, names outside the domain and anything that is not a host name (CT entries also hold email addresses).
+3. **Resolution.** Each name is resolved (A and AAAA) with `miekg/dns` against `CRYPTOMAP_DNS_RESOLVERS`, tried in order. A name that does not exist is dropped without an error, since most CT names are of hosts long gone; a resolver failure is a scan error. Each resolved name is recorded as a `DNSResolution` observation with its CNAME chain, which correlation uses to link an endpoint to its load balancer (§5.4).
+4. **Limits.** The root domain is always a host, resolved or not. At most `CRYPTOMAP_SCAN_MAX_HOSTS` resolved hosts are scanned; the rest are reported as one scan error.
+
+If the CT log cannot be reached, that is a scan error and the scan continues with the root and any listed hosts. In the CLI, `--hosts` replaces discovery unless `--discover` is also given. Hosts are probed on `CRYPTOMAP_SCAN_PORTS` (e.g. 443, 8443, 22).
 
 ## 7. Code scanner details
 
@@ -378,7 +386,8 @@ CRYPTOMAP_PASSWORD_MIN_LENGTH, CRYPTOMAP_ARGON2_{MEMORY_KIB,TIME,THREADS,MAX_CON
 CRYPTOMAP_USER_AGENT, CRYPTOMAP_SSH_CLIENT_BANNER
 CRYPTOMAP_SCAN_CONCURRENCY, CRYPTOMAP_SCAN_RATE_PER_HOST, CRYPTOMAP_SCAN_TIMEOUT
 CRYPTOMAP_SCAN_PORTS, CRYPTOMAP_TLS_PROBE_GROUPS, CRYPTOMAP_DNS_RESOLVERS
-CRYPTOMAP_CTLOG_URL, CRYPTOMAP_CTLOG_TIMEOUT, CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
+CRYPTOMAP_CTLOG_URL, CRYPTOMAP_CTLOG_TIMEOUT, CRYPTOMAP_CTLOG_RETRIES, CRYPTOMAP_CTLOG_BACKOFF,
+CRYPTOMAP_CTLOG_MAX_BYTES, CRYPTOMAP_SCAN_MAX_HOSTS, CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
 CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS
 CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
 CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS

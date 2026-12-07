@@ -14,10 +14,11 @@ type ObsKind string
 // Observation kinds of the external scanner. Cloud and code kinds arrive with
 // their collectors.
 const (
-	ObsTLSHandshake ObsKind = "TLSHandshake"
-	ObsCertificate  ObsKind = "Certificate"
-	ObsSSHKexInit   ObsKind = "SSHKexInit"
-	ObsSMTPStartTLS ObsKind = "SMTPStartTLS"
+	ObsTLSHandshake  ObsKind = "TLSHandshake"
+	ObsCertificate   ObsKind = "Certificate"
+	ObsSSHKexInit    ObsKind = "SSHKexInit"
+	ObsSMTPStartTLS  ObsKind = "SMTPStartTLS"
+	ObsDNSResolution ObsKind = "DNSResolution"
 )
 
 // AssetType is the kind of thing that uses cryptography.

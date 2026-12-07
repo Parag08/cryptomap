@@ -81,6 +81,10 @@ type Scan struct {
 	DNSResolvers       []string `env:"CRYPTOMAP_DNS_RESOLVERS"`
 	CTLogURL           string   `env:"CRYPTOMAP_CTLOG_URL"`
 	CTLogTimeout       Duration `env:"CRYPTOMAP_CTLOG_TIMEOUT" min:"1"`
+	CTLogRetries       int      `env:"CRYPTOMAP_CTLOG_RETRIES" min:"0"`
+	CTLogBackoff       Duration `env:"CRYPTOMAP_CTLOG_BACKOFF" min:"1"`
+	CTLogMaxBytes      int      `env:"CRYPTOMAP_CTLOG_MAX_BYTES" min:"1"`
+	MaxHosts           int      `env:"CRYPTOMAP_SCAN_MAX_HOSTS" min:"1"`
 	CertExpiryWarnDays int      `env:"CRYPTOMAP_CERT_EXPIRY_WARN_DAYS" min:"0"`
 }
 

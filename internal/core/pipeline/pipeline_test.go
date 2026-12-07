@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -538,6 +539,8 @@ func TestBadObservationsAreSkipped(t *testing.T) {
 		"bad port":            {Kind: model.ObsTLSHandshake, PayloadVersion: 1, Subject: model.SubjectRef{Host: "a", Port: 70000}, Payload: good.Payload},
 		"cert without hashes": {Kind: model.ObsCertificate, PayloadVersion: 1, Subject: good.Subject, Payload: []byte(`{"subject":"CN=x"}`)},
 		"cert with bad hash":  {Kind: model.ObsCertificate, PayloadVersion: 1, Subject: good.Subject, Payload: []byte(`{"sha256_cert":"` + strings.Repeat("z", 64) + `","sha256_spki":"` + strings.Repeat("a", 64) + `"}`)},
+		"DNS not JSON":        {Kind: model.ObsDNSResolution, PayloadVersion: 1, Payload: []byte("[")},
+		"DNS without a name":  {Kind: model.ObsDNSResolution, PayloadVersion: 1, Payload: []byte(`{"addresses":["192.0.2.1"]}`)},
 		"cert not JSON":       {Kind: model.ObsCertificate, PayloadVersion: 1, Subject: good.Subject, Payload: []byte("nope")},
 	}
 	for name, o := range bad {
@@ -550,6 +553,20 @@ func TestBadObservationsAreSkipped(t *testing.T) {
 				t.Errorf("the good observation was lost: %d assets, %d findings", len(inv.Assets), len(inv.Findings))
 			}
 		})
+	}
+}
+
+// A resolved name uses no cryptography: it adds no asset and does not dilute
+// readiness, and it is not an error.
+func TestDNSResolutionAddsNothing(t *testing.T) {
+	dns := observation(t, "a.example.com", model.ObsDNSResolution,
+		payload.DNSResolution{Name: "a.example.com", CNAMEs: []string{"lb.example.net"}, Addresses: []string{"192.0.2.1"}})
+	dns.Subject.Port = 0
+	with := build(t, options(), dns, handshake(t, "a.example.com", "X25519"))
+	without := build(t, options(), handshake(t, "a.example.com", "X25519"))
+	if len(with.Assets) != 1 || len(with.Findings) != len(without.Findings) || !reflect.DeepEqual(with.Readiness, without.Readiness) {
+		t.Errorf("with the DNS observation: %d assets, %d findings, readiness %+v; without: %+v",
+			len(with.Assets), len(with.Findings), with.Readiness, without.Readiness)
 	}
 }
 
