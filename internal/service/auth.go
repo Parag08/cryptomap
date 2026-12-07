@@ -145,17 +145,25 @@ func (a *Auth) Login(ctx context.Context, email, password, ip, userAgent string)
 		return auth.Session{}, ErrRateLimited
 	}
 	ok, err := auth.Verify(password, hash)
+	// A failure is counted before the slot is released, so the next queued
+	// attempt sees it when it re-checks the limit.
+	var failed string
+	switch {
+	case err != nil:
+	case !known:
+		failed = "unknown email"
+	case !ok:
+		failed = "wrong password"
+	case user.DisabledAt != nil:
+		failed = "disabled user"
+	}
+	if failed != "" {
+		defer func() { <-a.hashing }()
+		return fail(failed)
+	}
 	<-a.hashing
 	if err != nil {
 		return auth.Session{}, fmt.Errorf("verify password of user %s: %w", user.ID, err)
-	}
-	switch {
-	case !known:
-		return fail("unknown email")
-	case !ok:
-		return fail("wrong password")
-	case user.DisabledAt != nil:
-		return fail("disabled user")
 	}
 
 	token, tokenHash := auth.NewToken()
