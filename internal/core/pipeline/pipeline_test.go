@@ -794,6 +794,14 @@ func TestSSH(t *testing.T) {
 			}
 		}
 	})
+	t.Run("the NIST-curve ML-KEM hybrids", func(t *testing.T) {
+		for _, kex := range []string{"mlkem768nistp256-sha256", "mlkem1024nistp384-sha384"} {
+			inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) { p.Kex = []string{kex, "ecdh-sha2-nistp256"} }))
+			if got := rules(inv, host); len(got) != 0 {
+				t.Errorf("%s: findings %v, want none", kex, got)
+			}
+		}
+	})
 	t.Run("an unknown name", func(t *testing.T) {
 		inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) { p.Kex = append(p.Kex, "quantum-magic@example.com") }))
 		if got, want := rules(inv, host), []string{"pq.unknown"}; !slices.Equal(got, want) {

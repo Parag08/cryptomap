@@ -43,6 +43,8 @@ var registryTable = []struct {
 	{"secp384r1mlkem1024", hybrid, model.PurposeKeyExchange, []string{"SecP384r1MLKEM1024", "0x11ed", "4589"}},
 	{"x25519kyber768draft00", hybrid, model.PurposeKeyExchange, []string{"X25519Kyber768Draft00", "0x6399", "25497"}},
 	{"mlkem768x25519-sha256", hybrid, model.PurposeKeyExchange, []string{"mlkem768x25519-sha256"}},
+	{"mlkem768nistp256-sha256", hybrid, model.PurposeKeyExchange, nil},
+	{"mlkem1024nistp384-sha384", hybrid, model.PurposeKeyExchange, nil},
 	{"sntrup761x25519-sha512", hybrid, model.PurposeKeyExchange, []string{"sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"}},
 	{"mlkem512", safe, model.PurposeKeyExchange, []string{"ML-KEM-512", "0x0200", "512"}},
 	{"mlkem768", safe, model.PurposeKeyExchange, []string{"ML-KEM-768", "0x0201", "513"}},

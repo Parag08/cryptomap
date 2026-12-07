@@ -78,6 +78,7 @@ Rules the loader (`internal/core/classify`) applies:
 | `x25519kyber768draft00` | hybrid (deprecated draft; flag for upgrade) | X25519Kyber768Draft00, 0x6399 |
 | `mlkem768x25519-sha256` | hybrid | mlkem768x25519-sha256 (OpenSSH ≥ 9.9) |
 | `sntrup761x25519-sha512` | hybrid | sntrup761x25519-sha512, sntrup761x25519-sha512@openssh.com |
+| `mlkem768nistp256-sha256`, `mlkem1024nistp384-sha384` | hybrid | the NIST-curve hybrids of draft-ietf-sshm-mlkem-hybrid-kex |
 | `mlkem512`, `mlkem768`, `mlkem1024` | safe | ML-KEM-*, 0x0200, 0x0201, 0x0202 |
 | `ecdhe-x25519` | vulnerable | X25519, curve25519-sha256(@libssh.org), 0x001d |
 | `ecdhe-x448` | vulnerable | X448, 0x001e |

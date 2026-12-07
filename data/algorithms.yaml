@@ -60,6 +60,18 @@ algorithms:
     status: hybrid
     standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
     recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: mlkem768nistp256-sha256
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: mlkem1024nistp384-sha384
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
+    recommendation: "Already quantum-safe for key exchange. Keep."
   - id: sntrup761x25519-sha512
     family: hybrid-kem
     purpose: key-exchange
