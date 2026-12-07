@@ -1,0 +1,38 @@
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+PKG     := github.com/Parag08/cryptomap/internal/version
+LDFLAGS := -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT)
+FIXTURES := test/fixtures/docker-compose.yml
+
+.PHONY: build test test-integration lint fmt generate migrate fixtures-up fixtures-down
+
+build:
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/cryptomap ./cmd/cryptomap
+
+test:
+	go test -race ./...
+
+# Integration tests need Docker. They carry the `integration` build tag.
+test-integration:
+	go test -race -tags=integration ./...
+
+lint:
+	golangci-lint run
+
+fmt:
+	golangci-lint fmt
+
+# Code generation (sqlc, templ) is added with the tasks that introduce it.
+generate:
+	go generate ./...
+
+# Database migrations arrive with W1-03.
+migrate: build
+	./bin/cryptomap migrate up
+
+# Scan fixtures arrive with W1-08.
+fixtures-up:
+	docker compose -f $(FIXTURES) up -d --build --wait
+
+fixtures-down:
+	docker compose -f $(FIXTURES) down -v
