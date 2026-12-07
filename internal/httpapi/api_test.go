@@ -594,6 +594,9 @@ func TestAPIFindings(t *testing.T) {
 	got := a.want(200, "")(a.call("POST", path, map[string]any{"note": " behind the WAF until Q3 ", "expires_at": until}))
 	events := got["events"].([]any)
 	last := events[len(events)-1].(map[string]any)
+	if owner, _ := got["asset"].(map[string]any)["owner"].(map[string]any); owner["name"] != "Payments" {
+		t.Errorf("accepted finding's asset has no owner: %v", got["asset"])
+	}
 	if got["status"] != "accepted" || got["accepted_until"] != until.Format(time.RFC3339) || got["asset"].(map[string]any)["name"] != "shop.example.com" ||
 		last["kind"] != "accepted" || last["note"] != "behind the WAF until Q3" || last["actor_user_id"] != a.user.ID.String() {
 		t.Fatalf("accepted finding: %v", got)

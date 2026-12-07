@@ -538,6 +538,17 @@ func (i *Inventory) AcceptFinding(ctx context.Context, orgID, findingID, actor u
 	if d.Asset, err = i.store.Asset(ctx, orgID, f.AssetID); err != nil {
 		return FindingDetail{}, err
 	}
+	if d.Asset.OwnerID != nil {
+		owners, err := i.store.Owners(ctx, orgID)
+		if err != nil {
+			return FindingDetail{}, fmt.Errorf("list owners: %w", err)
+		}
+		for _, o := range owners {
+			if o.ID == *d.Asset.OwnerID {
+				d.Owner = &o
+			}
+		}
+	}
 	if d.Events, err = i.store.FindingEvents(ctx, orgID, findingID); err != nil {
 		return FindingDetail{}, err
 	}
