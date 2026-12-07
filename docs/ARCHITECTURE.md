@@ -50,7 +50,7 @@ cryptomap/
 │   │   ├── findings/         # rule engine: data/rules.yaml + Go predicates; waves, quick wins
 │   │   ├── risk/             # PQ risk score and severity bands only
 │   │   └── readiness/        # org / source / surface readiness scores and snapshots
-│   ├── store/                # Store interface; postgres/ (sqlc), memory/
+│   ├── store/                # Store interface; postgres/ (queries/*.sql, generated sqlcgen/), memory/
 │   ├── auth/                 # users, password hashing, sessions, API tokens
 │   ├── service/              # use cases shared by the JSON API and the dashboard
 │   ├── jobs/                 # river workers
@@ -65,7 +65,8 @@ cryptomap/
 │   ├── crypto-libraries.yaml # library -> min version with PQ support
 │   └── aws-ssl-policies.yaml # optional cache of ELB policy -> groups
 ├── rules/semgrep/            # go.yaml, java.yaml, python.yaml, js.yaml, config.yaml
-├── migrations/               # goose SQL migrations
+├── migrations/               # goose SQL migrations, embedded in the binary
+├── sqlc.yaml                 # sqlc settings; `make generate`
 ├── api/openapi.yaml
 ├── deploy/
 │   ├── aws/readonly-policy.json
@@ -337,7 +338,7 @@ All configuration goes through `internal/config`. Values are resolved in this or
 1. Environment variables (loaded from `.env` when `CRYPTOMAP_ENV=development`).
 2. `internal/config/defaults.env`, embedded in the binary. It holds a default for every tunable (timeouts, concurrency, ports, probe groups, resolvers, thresholds).
 
-There are still **no defaults in Go code**: a value is either in `defaults.env` or required. Deployment-specific and secret values have no default and must be set: `CRYPTOMAP_DATABASE_URL`, `CRYPTOMAP_SECRET_KEY`, `CRYPTOMAP_HTTP_ADDR`. Startup fails listing every missing or invalid variable. Commands load only the section they need, so `cryptomap scan domain` runs with no configuration at all.
+There are still **no defaults in Go code**: a value is either in `defaults.env` or required. Deployment-specific and secret values have no default and must be set: `CRYPTOMAP_DATABASE_URL`, `CRYPTOMAP_SECRET_KEY`, `CRYPTOMAP_HTTP_ADDR`. `cryptomap migrate` and `cryptomap admin` need only `CRYPTOMAP_DATABASE_URL`. Startup fails listing every missing or invalid variable. Commands load only the section they need, so `cryptomap scan domain` runs with no configuration at all.
 
 `data/*.yaml` and `rules/semgrep/` are embedded the same way; `CRYPTOMAP_DATA_DIR` and `CRYPTOMAP_RULES_DIR` are optional overrides. `.env.example` lists the required variables and, commented out, every overridable default.
 
@@ -346,6 +347,7 @@ There are still **no defaults in Go code**: a value is either in `defaults.env` 
 CRYPTOMAP_DATABASE_URL, CRYPTOMAP_SECRET_KEY, CRYPTOMAP_HTTP_ADDR
 # defaults in defaults.env, overridable
 CRYPTOMAP_ENV, CRYPTOMAP_LOG_LEVEL, CRYPTOMAP_SESSION_TTL, CRYPTOMAP_LOGIN_RATE_PER_MINUTE
+CRYPTOMAP_ORG_NAME
 CRYPTOMAP_USER_AGENT, CRYPTOMAP_SSH_CLIENT_BANNER
 CRYPTOMAP_SCAN_CONCURRENCY, CRYPTOMAP_SCAN_RATE_PER_HOST, CRYPTOMAP_SCAN_TIMEOUT
 CRYPTOMAP_SCAN_PORTS, CRYPTOMAP_TLS_PROBE_GROUPS, CRYPTOMAP_DNS_RESOLVERS

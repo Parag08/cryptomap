@@ -1,0 +1,22 @@
+# Local development database. `docker compose up -d --wait postgres`, then `make migrate`.
+# The application service is added by W2-09 (see docs/deploy.md).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cryptomap
+      POSTGRES_PASSWORD: cryptomap # local development only; matches .env.example
+      POSTGRES_DB: cryptomap
+    ports:
+      # Set POSTGRES_HOST_PORT if 5432 is taken on your machine.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cryptomap -d cryptomap"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

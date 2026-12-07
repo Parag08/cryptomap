@@ -32,6 +32,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make build test
+      - uses: sqlc-dev/setup-sqlc@v4
+        with:
+          sqlc-version: "1.31.1"
+      - name: Generated code is up to date
+        # `git status` rather than `git diff`: it also catches new, untracked files.
+        run: make generate && test -z "$(git status --porcelain)" || (git status --short; exit 1)
       - run: ./bin/cryptomap version
 
   integration:

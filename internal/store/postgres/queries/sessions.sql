@@ -1,0 +1,27 @@
+-- name: CreateSession :one
+INSERT INTO sessions (user_id, token_hash, expires_at, ip, user_agent)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING *;
+
+-- name: GetLiveSession :one
+-- Resolves a cookie to its user and organization. Expired sessions and
+-- disabled users do not match. The token hash is the credential, so there is
+-- no organization to filter by yet; the result carries it.
+SELECT s.id AS session_id, s.expires_at, u.id AS user_id, u.org_id, u.email, u.role
+FROM sessions s
+JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = $1
+  AND s.expires_at > now()
+  AND u.disabled_at IS NULL;
+
+-- name: DeleteSessionByTokenHash :execrows
+DELETE FROM sessions WHERE token_hash = $1;
+
+-- name: DeleteUserSessions :execrows
+DELETE FROM sessions s
+USING users u
+WHERE s.user_id = u.id AND u.org_id = $1 AND u.id = $2;
+
+-- name: DeleteExpiredSessions :execrows
+-- Housekeeping across all organizations.
+DELETE FROM sessions WHERE expires_at <= now();

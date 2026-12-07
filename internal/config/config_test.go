@@ -36,7 +36,8 @@ func serverEnv() map[string]string {
 
 func TestMissingRequiredAreAllReportedAtOnce(t *testing.T) {
 	var s Server
-	err := Load(source(t, nil), &s)
+	var d Database
+	err := Load(source(t, nil), &s, &d)
 	var errs Errors
 	if !errors.As(err, &errs) {
 		t.Fatalf("got %v, want Errors", err)
@@ -144,13 +145,14 @@ func TestSectionScopedLoading(t *testing.T) {
 	}
 	// `serve` requires its three variables.
 	var srv Server
-	if err := Load(source(t, nil), &g, &srv); err == nil {
+	var db Database
+	if err := Load(source(t, nil), &g, &srv, &db); err == nil {
 		t.Fatal("server section loaded without its required variables")
 	}
-	if err := Load(source(t, serverEnv()), &g, &srv); err != nil {
+	if err := Load(source(t, serverEnv()), &g, &srv, &db); err != nil {
 		t.Fatal(err)
 	}
-	if srv.HTTPAddr != ":8080" || len(srv.SecretKey.Bytes()) != 32 || srv.DatabaseURL.Reveal() != "postgres://u:hunter2@db/c" {
+	if srv.HTTPAddr != ":8080" || len(srv.SecretKey.Bytes()) != 32 || db.URL.Reveal() != "postgres://u:hunter2@db/c" {
 		t.Errorf("server section not filled: %+v", srv)
 	}
 }
@@ -162,15 +164,18 @@ func TestLoadRejectsNonPointer(t *testing.T) {
 }
 
 func TestSecretsDoNotPrint(t *testing.T) {
-	var srv Server
-	if err := Load(source(t, serverEnv()), &srv); err != nil {
+	var srv struct {
+		Server
+		Database
+	}
+	if err := Load(source(t, serverEnv()), &srv.Server, &srv.Database); err != nil {
 		t.Fatal(err)
 	}
 	js, err := json.Marshal(srv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, out := range []string{fmt.Sprintf("%v %+v %#v %s", srv, srv, srv, srv.DatabaseURL), string(js)} {
+	for _, out := range []string{fmt.Sprintf("%v %+v %#v %s", srv, srv, srv, srv.URL), string(js)} {
 		if strings.Contains(out, "hunter2") || strings.Contains(out, validKey) || strings.Contains(out, "[0 0 0") {
 			t.Errorf("secret printed: %s", out)
 		}

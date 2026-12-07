@@ -51,3 +51,32 @@ func TestCommandErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrateNeedsDatabaseURL(t *testing.T) {
+	t.Setenv("CRYPTOMAP_DATABASE_URL", "")
+	t.Setenv("CRYPTOMAP_ENV", "production") // do not read a developer's .env
+	for _, sub := range []string{"up", "down", "status"} {
+		_, err := run(t, "migrate", sub)
+		if err == nil || !strings.Contains(err.Error(), "CRYPTOMAP_DATABASE_URL is required") {
+			t.Errorf("migrate %s: got %v, want the missing variable named", sub, err)
+		}
+	}
+}
+
+func TestMigrateDoesNotPrintDatabasePassword(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_DATABASE_URL", "postgres://u:s3cr3t-pw@127.0.0.1:1/x?sslmode=disable&connect_timeout=2")
+	out, err := run(t, "migrate", "status")
+	if err == nil {
+		t.Fatal("want an error for an unreachable database")
+	}
+	if strings.Contains(err.Error()+out, "s3cr3t-pw") {
+		t.Errorf("password leaked: %v %s", err, out)
+	}
+}
+
+func TestMigrateRejectsUnknownSubcommand(t *testing.T) {
+	if _, err := run(t, "migrate", "upp"); err == nil || !strings.Contains(err.Error(), "upp") {
+		t.Errorf("got %v, want an error naming the unknown subcommand", err)
+	}
+}
