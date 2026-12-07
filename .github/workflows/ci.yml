@@ -36,7 +36,8 @@ jobs:
         with:
           sqlc-version: "1.31.1"
       - name: Generated code is up to date
-        run: make generate && git diff --exit-code
+        # `git status` rather than `git diff`: it also catches new, untracked files.
+        run: make generate && test -z "$(git status --porcelain)" || (git status --short; exit 1)
       - run: ./bin/cryptomap version
 
   integration:
