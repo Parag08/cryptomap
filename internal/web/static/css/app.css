@@ -170,6 +170,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
+.exports { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); }
+.exports .card { margin: 0; display: flex; flex-direction: column; }
+.exports .card h2 { margin: 0 0 var(--sp-2); font-size: 1rem; }
+.exports .card p { flex: 1; }
+.exports .card .btn { align-self: flex-start; }
 .card p { margin: 0 0 var(--sp-3); }
 .card > :last-child { margin-bottom: 0; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

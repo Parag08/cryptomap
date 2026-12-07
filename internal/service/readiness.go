@@ -21,6 +21,8 @@ type ReadinessStore interface {
 	Assets(ctx context.Context, orgID uuid.UUID, t model.AssetType) ([]model.Asset, error)
 	AssetSources(ctx context.Context, orgID, assetID uuid.UUID) ([]model.AssetSource, error)
 	CryptoUses(ctx context.Context, orgID, assetID uuid.UUID) ([]model.CryptoUse, error)
+	Evidence(ctx context.Context, orgID, cryptoUseID uuid.UUID) ([]model.Evidence, error)
+	AssetLinks(ctx context.Context, orgID uuid.UUID) ([]model.AssetLink, error)
 	Findings(ctx context.Context, orgID uuid.UUID) ([]model.Finding, error)
 	Owners(ctx context.Context, orgID uuid.UUID) ([]model.Owner, error)
 	AddReadinessSnapshot(ctx context.Context, orgID uuid.UUID, s model.ReadinessSnapshot) (model.ReadinessSnapshot, error)

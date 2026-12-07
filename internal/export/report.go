@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/Parag08/cryptomap/internal/collector"
 	"github.com/Parag08/cryptomap/internal/core/inventory"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/service"
@@ -22,12 +23,12 @@ const SchemaVersion = 1
 
 // Report is the JSON output of a CLI scan (docs/output-schema.md).
 type Report struct {
-	Scan     Scan                `json:"scan"`
-	Assets   []inventory.Asset   `json:"assets"`
-	Uses     []inventory.Use     `json:"crypto_uses"`
-	Links    []inventory.Link    `json:"links"`
-	Findings []inventory.Finding `json:"findings"`
-	Errors   []Error             `json:"errors"`
+	Scan     Scan              `json:"scan"`
+	Assets   []inventory.Asset `json:"assets"`
+	Uses     []inventory.Use   `json:"crypto_uses"`
+	Links    []inventory.Link  `json:"links"`
+	Findings []Finding         `json:"findings"`
+	Errors   []Error           `json:"errors"`
 }
 
 // Scan describes the run and summarises its result.
@@ -49,8 +50,13 @@ type Scan struct {
 	SeverityCounts map[model.Severity]int      `json:"severity_counts"`
 }
 
-// Finding is one finding of the report.
-type Finding = inventory.Finding
+// Finding is one finding of the report. Status is set in an export of the
+// stored inventory, where a finding is open or accepted; every finding of a
+// fresh scan is open and has none.
+type Finding struct {
+	inventory.Finding
+	Status model.FindingStatus `json:"status,omitempty"`
+}
 
 // Readiness is the pair of scores of docs/RISK_MODEL.md §5.
 type Readiness struct {
@@ -96,7 +102,10 @@ func NewReport(r service.ScanResult) Report {
 			StatusCounts: map[model.QuantumStatus]int{}, SeverityCounts: map[model.Severity]int{},
 		},
 		Assets: emptyIfNil(inv.Assets), Uses: usesUTC(inv.Uses), Links: emptyIfNil(inv.Links),
-		Findings: emptyIfNil(inv.Findings), Errors: []Error{},
+		Findings: []Finding{}, Errors: []Error{},
+	}
+	for _, f := range inv.Findings {
+		rep.Findings = append(rep.Findings, Finding{Finding: f})
 	}
 	if inv.Readiness != nil {
 		rep.Scan.Readiness = &Readiness{
@@ -125,6 +134,26 @@ func NewReport(r service.ScanResult) Report {
 		return cmp.Or(cmp.Compare(a.Host, b.Host), cmp.Compare(a.Port, b.Port),
 			cmp.Compare(a.Source, b.Source), cmp.Compare(a.Message, b.Message))
 	})
+	return rep
+}
+
+// TargetOrganization is the target kind of an export of everything an
+// organization has stored, where a scan's is the kind of what was scanned.
+const TargetOrganization = "organization"
+
+// NewEstateReport builds the report of an organization's stored inventory,
+// in the schema of a scan's. The organization is the target, at is both
+// times, and hosts_discovered and errors are empty: those belong to a run.
+func NewEstateReport(e service.Estate, organization string, at time.Time) Report {
+	inv := inventory.Inventory{Assets: e.Assets, Uses: e.Uses, Links: e.Links, Readiness: e.Readiness}
+	rep := NewReport(service.ScanResult{
+		Target:    collector.Target{Kind: TargetOrganization, Ref: organization},
+		StartedAt: at, FinishedAt: at, Collectors: e.Collectors, Inventory: inv,
+	})
+	for _, f := range e.Findings {
+		rep.Findings = append(rep.Findings, Finding{Finding: f.Finding, Status: f.Status})
+		rep.Scan.SeverityCounts[f.Severity]++
+	}
 	return rep
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Parag08/cryptomap/internal/auth"
+	"github.com/Parag08/cryptomap/internal/export"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/service"
 	"github.com/Parag08/cryptomap/internal/store"
@@ -47,6 +49,7 @@ type InventoryService interface {
 // ReadinessService is the readiness scores use case (service.Readiness).
 type ReadinessService interface {
 	Summary(ctx context.Context, orgID uuid.UUID) (service.Summary, error)
+	Estate(ctx context.Context, orgID uuid.UUID) (service.Estate, error)
 }
 
 // API is the JSON API (api/openapi.yaml). Handlers call the use cases and
@@ -55,7 +58,10 @@ type API struct {
 	Sources   SourceService
 	Inventory InventoryService
 	Readiness ReadinessService
-	Logger    *slog.Logger
+	// Algorithms describes algorithms for the CBOM export (classify.Registry).
+	Algorithms export.Algorithms
+	Logger     *slog.Logger
+	Now        func() time.Time
 }
 
 // Routes registers the API. The router it is given already requires a
@@ -63,6 +69,9 @@ type API struct {
 func (a *API) Routes(r chi.Router) {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/summary", a.summary)
+		r.Get(ExportCBOMPath[len("/api/v1"):], a.export(a.cbom, "application/vnd.cyclonedx+json; version=1.6", "cbom", "cdx.json"))
+		r.Get(ExportJSONPath[len("/api/v1"):], a.export(export.WriteJSON, "application/json; charset=utf-8", "findings", "json"))
+		r.Get(ExportCSVPath[len("/api/v1"):], a.export(export.WriteCSV, "text/csv; charset=utf-8; header=present", "findings", "csv"))
 		r.Get("/sources", a.listSources)
 		r.Post("/sources", a.createSource)
 		r.Get("/sources/{id}", a.getSource)
@@ -487,6 +496,41 @@ func (a *API) acceptFinding(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// Paths of the exports, which the Exports page links to.
+const (
+	ExportCBOMPath = "/api/v1/export/cbom"
+	ExportJSONPath = "/api/v1/export/findings.json"
+	ExportCSVPath  = "/api/v1/export/findings.csv"
+)
+
+func (a *API) cbom(w io.Writer, rep export.Report) error {
+	return export.WriteCBOM(w, rep, a.Algorithms)
+}
+
+// export answers with the organization's stored inventory as a download. It
+// is rendered completely before the first byte is sent, so a failure is a
+// JSON error and never half a file.
+func (a *API) export(render func(io.Writer, export.Report) error, contentType, name, ext string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := org(r)
+		estate, err := a.Readiness.Estate(r.Context(), id.OrgID)
+		if err != nil {
+			a.serviceError(w, r, err)
+			return
+		}
+		at := a.Now().UTC()
+		var buf bytes.Buffer
+		if err := render(&buf, export.NewEstateReport(estate, id.OrgName, at)); err != nil {
+			a.serviceError(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="cryptomap-%s-%s.%s"`, name, at.Format("20060102T150405Z"), ext))
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(buf.Bytes()) // the client went away; nothing to do
+	}
 }
 
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {

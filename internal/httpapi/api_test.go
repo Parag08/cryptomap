@@ -22,6 +22,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/Parag08/cryptomap/data"
+	"github.com/Parag08/cryptomap/internal/core/classify"
 	"github.com/Parag08/cryptomap/internal/httpapi"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/service"
@@ -98,7 +100,11 @@ func newAPI(t *testing.T) *api {
 			t.Fatal(err)
 		}
 		a.scores = scores
-		h := &httpapi.API{Sources: sources, Inventory: inv, Readiness: scores, Logger: o.Logger}
+		reg, err := classify.Load(data.FS(""), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &httpapi.API{Sources: sources, Inventory: inv, Readiness: scores, Algorithms: reg, Logger: o.Logger, Now: now}
 		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Readiness: scores, Logger: o.Logger, Now: now}
 		o.Home = d.Overview
 		o.App = func(r chi.Router) {
@@ -121,6 +127,21 @@ func (a *api) call(method, path string, in any) (int, map[string]any) {
 }
 
 func (a *api) callAs(method, path string, in any, session *http.Cookie, csrf bool) (int, map[string]any) {
+	a.t.Helper()
+	res, out := a.exchange(method, path, in, session, csrf)
+	var decoded map[string]any
+	if err := json.Unmarshal(out, &decoded); err != nil {
+		a.t.Fatalf("%s %s -> %d is not a JSON object: %s", method, path, res.StatusCode, out)
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		a.t.Errorf("%s %s content type %q", method, path, ct)
+	}
+	return res.StatusCode, decoded
+}
+
+// exchange sends the request and validates it and the response against the
+// spec, whatever the content type of the answer.
+func (a *api) exchange(method, path string, in any, session *http.Cookie, csrf bool) (*http.Response, []byte) {
 	a.t.Helper()
 	var raw []byte
 	switch v := in.(type) {
@@ -178,14 +199,7 @@ func (a *api) callAs(method, path string, in any, session *http.Cookie, csrf boo
 			a.t.Errorf("%s %s was accepted but the spec refuses it: %v", method, path, err)
 		}
 	}
-	var decoded map[string]any
-	if err := json.Unmarshal(out, &decoded); err != nil {
-		a.t.Fatalf("%s %s -> %d is not a JSON object: %s", method, path, res.StatusCode, out)
-	}
-	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		a.t.Errorf("%s %s content type %q", method, path, ct)
-	}
-	return res.StatusCode, decoded
+	return res, out
 }
 
 func (a *api) want(status int, code string) func(int, map[string]any) map[string]any {
@@ -790,6 +804,10 @@ func TestAPIEveryOperationIsContractTested(t *testing.T) {
 	a.call("PATCH", "/api/v1/assets/"+s.shop.ID.String(), `{"secrecy_years":5}`)
 	a.call("GET", "/api/v1/findings", nil)
 	a.call("POST", "/api/v1/findings/"+s.shopFinding.ID.String()+"/accept", map[string]any{"note": "x", "expires_at": until})
+
+	for _, path := range []string{httpapi.ExportCBOMPath, httpapi.ExportJSONPath, httpapi.ExportCSVPath} {
+		a.exchange("GET", path, nil, a.session, false)
+	}
 
 	for path, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {

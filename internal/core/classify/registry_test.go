@@ -389,6 +389,9 @@ func TestParseRejects(t *testing.T) {
 		"bad purpose":            {ok + "  - id: a\n    purpose: [hash, magic]\n    status: safe\n", `a: unknown purpose "magic"`},
 		"purpose is a map":       {ok + "  - id: a\n    purpose: {x: y}\n    status: safe\n", "purpose must be a name or a list"},
 		"bad hygiene":            {ok + entry("a", "    hygiene: terrible\n"), `a: hygiene "terrible"`},
+		"bad primitive":          {ok + entry("a", "    primitive: cipher\n"), `a: primitive "cipher" is not one of`},
+		"NIST level 0":           {ok + entry("a", "    nist_level: 0\n"), "a: nist_level 0 is not 1 to 5"},
+		"NIST level 6":           {ok + entry("a", "    nist_level: 6\n"), "a: nist_level 6 is not 1 to 5"},
 		"bad parameterized":      {ok + entry("a", "    parameterized: colour\n"), `a: parameterized "colour"`},
 		"params without kind":    {ok + entry("a", "    alias_params: {a-1: 1}\n"), "a: alias_params needs parameterized"},
 		"bits not a number":      {ok + entry("a", "    parameterized: bits\n    alias_params: {a-big: big}\n"), `"big" is not a key size`},
@@ -486,5 +489,53 @@ func TestMarkers(t *testing.T) {
 	bad := "version: 1\nmarkers: [a, A]\nalgorithms:\n  - {id: x, family: x, purpose: hash, status: safe}\n"
 	if _, err := classify.Parse([]byte(bad), nil); err == nil || !strings.Contains(err.Error(), "listed twice") {
 		t.Errorf("duplicate marker: got %v", err)
+	}
+}
+
+// Describe resolves the name stored on a crypto use back to its entry.
+func TestDescribe(t *testing.T) {
+	var logs bytes.Buffer
+	reg, err := classify.Load(data.FS(""), slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	level := func(n int) *int { return &n }
+	tests := []struct {
+		name, id, primitive string
+		bits                int
+		curve               string
+		level               *int
+		status              model.QuantumStatus
+	}{
+		{"x25519mlkem768", "x25519mlkem768", "kem", 0, "", level(3), model.StatusHybrid},
+		{"ML-KEM-1024", "mlkem1024", "kem", 0, "", level(5), model.StatusSafe},
+		{"rsa-2048", "rsa", "", 2048, "", nil, model.StatusVulnerable},
+		{"ecdsa-p384", "ecdsa", "", 0, "P-384", nil, model.StatusVulnerable},
+		{"aes-256-gcm", "aes-256-gcm", "ae", 0, "", level(5), model.StatusSafe},
+	}
+	for _, tt := range tests {
+		a, ok := reg.Describe(tt.name)
+		if !ok {
+			t.Errorf("%s: not described", tt.name)
+			continue
+		}
+		if a.ID != tt.id || a.Primitive != tt.primitive || a.Bits != tt.bits || a.Curve != tt.curve || a.Status != tt.status ||
+			(a.NISTLevel == nil) != (tt.level == nil) || (a.NISTLevel != nil && *a.NISTLevel != *tt.level) {
+			t.Errorf("%s: %+v", tt.name, a)
+		}
+	}
+	// The level is a copy: changing it does not change the registry.
+	a, _ := reg.Describe("mlkem768")
+	*a.NISTLevel = 1
+	if b, _ := reg.Describe("mlkem768"); *b.NISTLevel != 3 {
+		t.Errorf("the registry's level changed to %d", *b.NISTLevel)
+	}
+	for _, name := range []string{"", "made-up", "made-up-2048", "rsa-many", "rsa-0", "sha256-2048", "x25519mlkem768-1"} {
+		if a, ok := reg.Describe(name); ok {
+			t.Errorf("%q described as %+v", name, a)
+		}
+	}
+	if logs.Len() != 0 {
+		t.Errorf("Describe logged: %s", logs.String())
 	}
 }

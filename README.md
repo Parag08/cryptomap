@@ -97,6 +97,7 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 make build
 ./bin/cryptomap scan domain example.com --i-own-this            # no configuration needed; finds subdomains, prints a summary and findings
 ./bin/cryptomap scan domain example.com --i-own-this --hosts hosts.txt --format json --out report.json
+./bin/cryptomap scan domain example.com --i-own-this --format cbom --out cbom.cdx.json   # CycloneDX 1.6 CBOM; --format csv for the findings
 ./bin/cryptomap scan domain example.com --i-own-this --fail-on high   # exit code 2 for CI when a high or critical finding exists
 
 cp .env.example .env          # set the three required values; everything else has a default

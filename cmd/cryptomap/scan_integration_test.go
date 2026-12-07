@@ -5,6 +5,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"net"
@@ -84,6 +85,80 @@ func TestScanDomainFixturesJSON(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "PRIVATE KEY") {
 		t.Error("the report contains key material")
+	}
+}
+
+// --format cbom and csv of the fixture scan. That the CBOM validates against
+// the CycloneDX schema is tested in internal/export, on this same inventory.
+func TestScanDomainFixturesCBOMAndCSV(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_SCAN_RATE_PER_HOST", "1000") // local fixtures; the default would take minutes
+	hosts, pq, classic, _ := fixtureHosts(t)
+	out, err := run(t, "scan", "domain", "fixtures.test", "--i-own-this", "--hosts", hosts, "--format", "cbom")
+	if err != nil {
+		t.Fatalf("scan (start the fixtures with `make fixtures-up`): %v", err)
+	}
+	var bom struct {
+		SpecVersion string `json:"specVersion"`
+		Components  []struct {
+			Ref    string `json:"bom-ref"`
+			Type   string `json:"type"`
+			Crypto struct {
+				AssetType string `json:"assetType"`
+			} `json:"cryptoProperties"`
+		} `json:"components"`
+		Dependencies []struct {
+			Ref       string   `json:"ref"`
+			DependsOn []string `json:"dependsOn"`
+		} `json:"dependencies"`
+	}
+	if err := json.Unmarshal([]byte(out), &bom); err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	types := map[string]int{}
+	for _, c := range bom.Components {
+		if c.Type != "cryptographic-asset" {
+			t.Errorf("%s has type %s", c.Ref, c.Type)
+		}
+		types[c.Crypto.AssetType]++
+	}
+	if bom.SpecVersion != "1.6" || types["protocol"] != 3 || types["certificate"] == 0 || types["related-crypto-material"] == 0 || types["algorithm"] == 0 {
+		t.Errorf("spec %s, components %v", bom.SpecVersion, types)
+	}
+	// endpoint -> certificate -> algorithm
+	deps := map[string][]string{}
+	for _, d := range bom.Dependencies {
+		deps[d.Ref] = d.DependsOn
+	}
+	chain := false
+	for _, on := range deps["asset:endpoint:"+pq] {
+		if strings.HasPrefix(on, "asset:certificate:") {
+			for _, alg := range deps[on] {
+				chain = chain || strings.HasPrefix(alg, "algorithm:")
+			}
+		}
+	}
+	if !chain || !slices.Contains(deps["asset:endpoint:"+pq], "algorithm:x25519mlkem768") {
+		t.Errorf("no endpoint -> certificate -> algorithm chain from %s: %v", pq, deps["asset:endpoint:"+pq])
+	}
+
+	out, err = run(t, "scan", "domain", "fixtures.test", "--i-own-this", "--hosts", hosts, "--format", "csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	if len(rows) < 2 || rows[0][0] != "asset_type" || rows[0][4] != "rule_id" {
+		t.Fatalf("rows: %q", rows)
+	}
+	found := false
+	for _, r := range rows[1:] {
+		found = found || (r[1] == classic && r[4] == "pq.kex.classical-only" && r[9] == "open")
+	}
+	if !found {
+		t.Errorf("no classical key-exchange row for %s in\n%s", classic, out)
 	}
 }
 

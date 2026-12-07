@@ -164,6 +164,15 @@ func (v AssetView) SecrecyInput() string {
 	return secrecyValue(v.Detail.Asset.SecrecyYears)
 }
 
+// ExportsView is the Exports page.
+type ExportsView struct {
+	Shell  ShellView
+	Assets int        // nothing to export while 0
+	AsOf   *time.Time // when the last completed scan stored its scores
+	// Paths of the three downloads.
+	CBOM, JSON, CSV string
+}
+
 // RoadmapView is the Roadmap page.
 type RoadmapView struct {
 	Shell   ShellView

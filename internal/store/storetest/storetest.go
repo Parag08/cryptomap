@@ -362,6 +362,20 @@ func testEvidence(t *testing.T, f fixture) {
 		t.Errorf("evidence IDs: %s, %s", got[0].ID, got[1].ID)
 	}
 
+	// uuid.Nil lists every use's evidence, of this organization only.
+	other := need(f.UpsertCryptoUse(f.ctx, f.org, model.CryptoUse{
+		AssetID: asset.ID, Algorithm: "rsa-2048", Purpose: model.PurposeSignature, Status: model.StatusVulnerable, Context: model.ContextCertKey,
+	}, t1))(t)
+	ok(t, f.SetEvidence(f.ctx, f.org, model.Evidence{
+		CryptoUseID: other.ID, Source: "external.tls", ObservationID: uuid.New(), ObservedAt: t1, Excerpt: json.RawMessage(`{}`),
+	}))
+	if all := need(f.Evidence(f.ctx, f.org, uuid.Nil))(t); len(all) != 3 || all[2].CryptoUseID != other.ID {
+		t.Errorf("evidence of every use: %+v", all)
+	}
+	if none := need(f.Evidence(f.ctx, f.other, uuid.Nil))(t); len(none) != 0 {
+		t.Errorf("another organization sees evidence: %+v", none)
+	}
+
 	e := ev("external.tls", "X25519", t1)
 	e.CryptoUseID = uuid.New()
 	wantErr(t, "evidence for an unknown crypto use", f.SetEvidence(f.ctx, f.org, e), store.ErrNotFound)
