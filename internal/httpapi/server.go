@@ -61,7 +61,7 @@ func New(o Options) http.Handler {
 		requestLogger(o.Logger),
 		recoverer(o.Logger),
 		secureHeaders,
-		limitBody(o.MaxBodyBytes, max(o.MaxPushBytes, o.MaxBodyBytes)),
+		limitBody(o.MaxBodyBytes, o.MaxPushBytes),
 		middleware.Timeout(o.RequestTimeout),
 		middleware.Compress(5),
 	)

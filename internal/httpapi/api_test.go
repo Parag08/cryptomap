@@ -87,7 +87,7 @@ func loadSpec(t *testing.T) (*openapi3.T, routers.Router) {
 	return doc, router
 }
 
-func newAPI(t *testing.T) *api {
+func newAPI(t *testing.T, mods ...func(*httpapi.Options)) *api {
 	t.Helper()
 	st := memory.New()
 	dns := fakeDNS{}
@@ -124,6 +124,9 @@ func newAPI(t *testing.T) *api {
 		pushes := service.NewPushes(runs, service.NewScan(nil, engine, o.Logger, service.ScanConfig{CertExpiryWarnDays: 30, DefaultSecrecyYears: 10}, now))
 		tokens := o.Auth.(*service.Auth)
 		o.MaxPushBytes = 4 * o.MaxBodyBytes
+		for _, mod := range mods {
+			mod(o)
+		}
 		h := &httpapi.API{Sources: sources, Inventory: inv, Readiness: scores, Pushes: pushes, Algorithms: reg, Logger: o.Logger, Now: now}
 		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Readiness: scores, Tokens: tokens, Logger: o.Logger, Now: now}
 		o.Home = d.Overview
@@ -837,7 +840,7 @@ func TestAPIEveryOperationIsContractTested(t *testing.T) {
 	scan := a.want(202, "")(a.call("POST", "/api/v1/sources/"+s.source.String()+"/scans", nil))
 	a.call("GET", "/api/v1/scans/"+scan["id"].(string), nil)
 	a.want(201, "")(a.call("POST", "/api/v1/scans", map[string]any{
-		"kind": "domain", "ref": "pushed.example", "started_at": until, "observations": []any{},
+		"kind": "domain", "ref": "pushed.example", "started_at": until, "probed": 0, "observations": []any{},
 	}))
 	a.call("GET", "/api/v1/assets", nil)
 	a.call("GET", "/api/v1/assets/"+s.shop.ID.String(), nil)

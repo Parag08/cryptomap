@@ -371,6 +371,10 @@ func (a *API) pushScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, err := a.Pushes.Store(r.Context(), org(r).OrgID, in)
+	if errors.Is(err, service.ErrStalePush) {
+		conflict(w, r, "a newer scan of this source is already stored")
+		return
+	}
 	if err != nil {
 		a.serviceError(w, r, err)
 		return

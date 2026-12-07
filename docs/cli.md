@@ -159,6 +159,7 @@ cryptomap scan repo . --push --fail-on high
 - A domain created by a push is not verified: the server shows its results but does not scan it itself until the TXT record is verified.
 - The server must be reached over `https`. Plain `http` is accepted only for `localhost` and loopback addresses. A redirect is not followed.
 - When the push fails the report is still written and the command exits 1. `CRYPTOMAP_PUSH_TIMEOUT` (2m) bounds the request; the server refuses a scan larger than its `CRYPTOMAP_HTTP_MAX_PUSH_BYTES`.
+- The server refuses (409) a scan that started before one it already holds for the same source, so a late upload cannot close findings a newer scan reported. Re-run the scan.
 - With `--push` the scan is not also written to `CRYPTOMAP_DATABASE_URL`.
 
 ## The same scans from the dashboard

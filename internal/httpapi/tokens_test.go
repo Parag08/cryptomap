@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Parag08/cryptomap/internal/auth"
+	"github.com/Parag08/cryptomap/internal/httpapi"
 )
 
 // token creates an API token of the test user.
@@ -143,7 +144,7 @@ func TestAPITokenScopes(t *testing.T) {
 	write, _ := a.token("write", nil, auth.ScopeWrite)
 	push, _ := a.token("push", nil, auth.ScopePush)
 	until := time.Now().Add(time.Hour)
-	scan := map[string]any{"kind": "domain", "ref": "pushed.example", "started_at": until, "observations": []any{}}
+	scan := map[string]any{"kind": "domain", "ref": "pushed.example", "started_at": until, "probed": 0, "observations": []any{}}
 	source := map[string]any{"kind": "domain", "ref": "new.example"}
 	a.dns["new.example"] = nil
 
@@ -247,7 +248,7 @@ func TestAPITokenOfAnotherOrganization(t *testing.T) {
 	// source name that is mine.
 	before, _ := a.store.ScanRuns(ctx, a.org, mine.source)
 	run := a.want(201, "")(a.callWith(theirs, "POST", "/api/v1/scans", map[string]any{
-		"kind": "domain", "ref": "example.com", "started_at": until, "observations": []any{},
+		"kind": "domain", "ref": "example.com", "started_at": until, "probed": 0, "observations": []any{},
 	}))
 	if run["source_id"] == mine.source.String() {
 		t.Error("the push was stored on my source")
@@ -444,7 +445,7 @@ func TestAPIPushBodyLimit(t *testing.T) {
 	push, _ := a.token("push", nil, auth.ScopePush, auth.ScopeWrite)
 	scan := func(size int) map[string]any {
 		return map[string]any{
-			"kind": "domain", "ref": "pushed.example", "started_at": time.Now(), "observations": []any{},
+			"kind": "domain", "ref": "pushed.example", "started_at": time.Now(), "probed": 0, "observations": []any{},
 			"collectors": []string{strings.Repeat("c", size)},
 		}
 	}
@@ -460,5 +461,50 @@ func TestAPIPushBodyLimit(t *testing.T) {
 	srcs, _ := a.store.Sources(context.Background(), a.org)
 	if len(srcs) != 1 {
 		t.Errorf("sources: %+v", srcs)
+	}
+}
+
+// The push limit is the operator's, also when it is below the general one.
+func TestAPIPushBodyLimitMayBeSmaller(t *testing.T) {
+	a := newAPI(t, func(o *httpapi.Options) { o.MaxPushBytes = 512 })
+	push, _ := a.token("push", nil, auth.ScopePush)
+	a.bearer = push
+	defer func() { a.bearer = "" }()
+	in := map[string]any{
+		"kind": "domain", "ref": "pushed.example", "started_at": time.Now(), "probed": 0, "observations": []any{},
+		"collectors": []string{strings.Repeat("c", 2000)}, // within the 4096 of other bodies
+	}
+	if res, _ := a.exchange("POST", "/api/v1/scans", in, nil, false); res.StatusCode == http.StatusCreated {
+		t.Error("a push over its own limit was stored")
+	}
+	if srcs, _ := a.store.Sources(context.Background(), a.org); len(srcs) != 0 {
+		t.Errorf("sources: %+v", srcs)
+	}
+}
+
+// What the API answers to pushes the service refuses.
+func TestAPIPushRefusals(t *testing.T) {
+	a := newAPI(t)
+	push, _ := a.token("push", nil, auth.ScopePush)
+	started := a.now.Add(-time.Minute)
+	scan := map[string]any{"kind": "domain", "ref": "pushed.example", "started_at": started, "probed": 0, "observations": []any{}}
+	a.want(201, "")(a.callWith(push, "POST", "/api/v1/scans", scan))
+
+	// Without "observations" it is not a scan that saw nothing.
+	a.bearer = push
+	res, out := a.exchange("POST", "/api/v1/scans", map[string]any{"kind": "domain", "ref": "pushed.example", "started_at": started, "probed": 0}, nil, false)
+	a.bearer = ""
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), "observations") {
+		t.Errorf("no observations: %d %s", res.StatusCode, out)
+	}
+	// A scan from before the stored one.
+	scan["started_at"] = started.Add(-time.Hour)
+	body := a.want(409, "conflict")(a.callWith(push, "POST", "/api/v1/scans", scan))
+	if !strings.Contains(errMessage(body), "newer scan") {
+		t.Errorf("message %q", errMessage(body))
+	}
+	srcs, _ := a.store.Sources(context.Background(), a.org)
+	if runs, _ := a.store.ScanRuns(context.Background(), a.org, srcs[0].ID); len(runs) != 1 {
+		t.Errorf("runs: %+v", runs)
 	}
 }

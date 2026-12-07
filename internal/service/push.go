@@ -24,8 +24,11 @@ type Push struct {
 	Kind string `json:"kind"`
 	Ref  string `json:"ref"`
 	// Limited marks a scan of part of the source; it is stored as partial.
-	Limited      bool              `json:"limited,omitempty"`
-	StartedAt    time.Time         `json:"started_at"`
+	Limited   bool      `json:"limited,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+	// Probed counts the observations that collectors made, as opposed to
+	// discovery: a scan that only discovered names reached nothing.
+	Probed       int               `json:"probed"`
 	Collectors   []string          `json:"collectors,omitempty"`
 	Observations []PushObservation `json:"observations"`
 	Errors       []PushError       `json:"errors,omitempty"`
@@ -52,7 +55,7 @@ type PushError struct {
 // NewPush is the scan result as it is sent to a server.
 func NewPush(res ScanResult) Push {
 	p := Push{
-		Kind: SourceKind(res.Target.Kind), Ref: res.Target.Ref, Limited: res.Limited, StartedAt: res.StartedAt,
+		Kind: SourceKind(res.Target.Kind), Ref: res.Target.Ref, Limited: res.Limited, StartedAt: res.StartedAt, Probed: res.probed,
 		Collectors: res.Collectors, Observations: make([]PushObservation, len(res.Observations)),
 	}
 	for i, o := range res.Observations {
@@ -68,8 +71,21 @@ func NewPush(res ScanResult) Push {
 
 const maxPushRefLen = 2048
 
-// result checks the push and turns it back into an unscored scan result.
-func (p Push) result() (ScanResult, error) {
+// ErrStalePush means the pushed scan started before a scan of the same source
+// that is already stored. Storing it would close findings the newer scan
+// reported. It wraps store.ErrConflict.
+var ErrStalePush = fmt.Errorf("%w: a newer scan of this source is already stored", store.ErrConflict)
+
+// result checks the push and turns it back into an unscored scan result. No
+// time in it is later than now: the sender's clock does not decide which
+// month an observation is kept under.
+func (p Push) result(now time.Time) (ScanResult, error) {
+	past := func(t time.Time) time.Time {
+		if t.After(now) {
+			return now
+		}
+		return t
+	}
 	invalid := func(format string, a ...any) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("%w: %s", store.ErrInvalid, fmt.Sprintf(format, a...))
 	}
@@ -86,10 +102,15 @@ func (p Push) result() (ScanResult, error) {
 		return invalid("ref must name the source in 1 to %d characters", maxPushRefLen)
 	case p.StartedAt.IsZero():
 		return invalid("started_at is missing")
+	case p.Observations == nil:
+		// An answer cut short must not pass for a scan that saw nothing.
+		return invalid("observations is missing; send [] for a scan that observed nothing")
+	case p.Probed < 0 || p.Probed > len(p.Observations):
+		return invalid("probed must be between 0 and the number of observations")
 	}
 	res := ScanResult{
 		Target:    collector.Target{Kind: kind, Ref: p.Ref, OwnershipProven: true},
-		StartedAt: p.StartedAt, Collectors: p.Collectors, Limited: p.Limited,
+		StartedAt: past(p.StartedAt), Collectors: p.Collectors, Limited: p.Limited,
 		Observations: make([]model.Observation, len(p.Observations)),
 	}
 	for i, o := range p.Observations {
@@ -102,19 +123,16 @@ func (p Push) result() (ScanResult, error) {
 			return invalid("observation %d has no JSON payload", i)
 		}
 		res.Observations[i] = model.Observation{
-			Source: o.Source, ObservedAt: o.ObservedAt, Subject: o.Subject, Kind: o.Kind, PayloadVersion: o.PayloadVersion, Payload: o.Payload,
+			Source: o.Source, ObservedAt: past(o.ObservedAt), Subject: o.Subject, Kind: o.Kind, PayloadVersion: o.PayloadVersion, Payload: o.Payload,
 		}
 	}
 	for i, e := range p.Errors {
 		if e.Message == "" {
 			return invalid("error %d has no message", i)
 		}
-		res.Errors = append(res.Errors, model.ScanError{Source: e.Source, Subject: e.Subject, At: e.At, Message: e.Message})
+		res.Errors = append(res.Errors, model.ScanError{Source: e.Source, Subject: e.Subject, At: past(e.At), Message: e.Message})
 	}
-	// Every observation counts as probed: the sender, not this server, knows
-	// which came from discovery, and a push with none of them and errors is
-	// still a scan that reached nothing.
-	res.probed = len(res.Observations)
+	res.probed = p.Probed
 	return res, nil
 }
 
@@ -136,15 +154,28 @@ func NewPushes(runs *ScanRuns, scan *Scan) *Pushes {
 // server itself will not scan it.
 //
 // A push that reached nothing is stored as a failed run and returned without
-// an error. Invalid input wraps store.ErrInvalid.
+// an error. Invalid input wraps store.ErrInvalid; a scan older than one
+// already stored for the source is ErrStalePush.
 func (p *Pushes) Store(ctx context.Context, orgID uuid.UUID, in Push) (model.ScanRun, error) {
-	res, err := in.result()
+	res, err := in.result(p.runs.now())
 	if err != nil {
 		return model.ScanRun{}, err
 	}
 	src, err := p.runs.EnsureSource(ctx, orgID, in.Kind, in.Ref)
 	if err != nil {
 		return model.ScanRun{}, err
+	}
+	// Runs are ordered by when the server started them, and a run closes the
+	// findings that earlier runs of its source reported and it did not. A
+	// scan that arrives late must not do that to a newer one.
+	earlier, err := p.runs.store.ScanRuns(ctx, orgID, src.ID)
+	if err != nil {
+		return model.ScanRun{}, fmt.Errorf("list the source's scan runs: %w", err)
+	}
+	for _, r := range earlier {
+		if r.StartedAt != nil && r.StartedAt.After(res.StartedAt) {
+			return model.ScanRun{}, ErrStalePush
+		}
 	}
 	run, err := p.runs.Create(ctx, orgID, src.ID)
 	if err != nil {

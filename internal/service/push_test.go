@@ -43,7 +43,7 @@ func TestPushes(t *testing.T) {
 	}
 	scanned := ScanResult{
 		Target:    collector.Target{Kind: collector.TargetDomain, Ref: "example.com"},
-		StartedAt: now.Add(-time.Minute), Collectors: []string{"external.tls"},
+		StartedAt: now, Collectors: []string{"external.tls"}, probed: 1,
 		Observations: []model.Observation{{
 			Source: "external.tls", Kind: model.ObsTLSHandshake, PayloadVersion: 1, ObservedAt: now,
 			Subject: model.SubjectRef{Host: "example.com", Port: 443}, Payload: json.RawMessage(`{"version":"TLS 1.3"}`),
@@ -100,10 +100,67 @@ func TestPushes(t *testing.T) {
 		if run, err := p.Store(ctx, org, in); err != nil || run.Status != model.ScanPartial {
 			t.Errorf("with errors: %+v, %v", run, err)
 		}
-		in.Observations = nil
+		// Discovery found names but no probe answered: nothing was reached.
+		in.Probed = 0
 		run, err := p.Store(ctx, org, in)
 		if err != nil || run.Status != model.ScanFailed || !strings.Contains(run.Error, "connection refused") {
+			t.Errorf("only discovery: %+v, %v", run, err)
+		}
+		in.Observations = []PushObservation{}
+		run, err = p.Store(ctx, org, in)
+		if err != nil || run.Status != model.ScanFailed || !strings.Contains(run.Error, "connection refused") {
 			t.Errorf("nothing reached: %+v, %v", run, err)
+		}
+	})
+
+	t.Run("a scan older than one already stored is refused", func(t *testing.T) {
+		p, st, _ := setup()
+		defer func(at time.Time) { now = at }(now)
+		newer := NewPush(scanned)
+		first, err := p.Store(ctx, org, newer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+		late := NewPush(scanned)
+		late.StartedAt = first.StartedAt.Add(-time.Second) // it ran before the first one was stored
+		if _, err := p.Store(ctx, org, late); !errors.Is(err, ErrStalePush) || !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("late push: %v", err)
+		}
+		if runs, _ := st.ScanRuns(ctx, org, first.SourceID); len(runs) != 1 {
+			t.Errorf("the late push left a run: %+v", runs)
+		}
+		// Another source, and another organization, are not held back by it.
+		late.Ref = "other.example"
+		if _, err := p.Store(ctx, org, late); err != nil {
+			t.Errorf("an old scan of another source: %v", err)
+		}
+		late.Ref = "example.com"
+		if _, err := p.Store(ctx, other, late); err != nil {
+			t.Errorf("an old scan in another organization: %v", err)
+		}
+		next := NewPush(scanned)
+		next.StartedAt = now.Add(-time.Minute)
+		if _, err := p.Store(ctx, org, next); err != nil {
+			t.Errorf("a newer scan: %v", err)
+		}
+	})
+
+	t.Run("times ahead of the server are stored as now", func(t *testing.T) {
+		p, _, b := setup()
+		in := NewPush(scanned)
+		far := now.AddDate(30, 0, 0)
+		in.StartedAt, in.Observations[0].ObservedAt = far, far
+		in.Errors = []PushError{{Source: "external.tls", At: far, Message: "x"}}
+		if _, err := p.Store(ctx, org, in); err != nil {
+			t.Fatal(err)
+		}
+		if len(b.got) != 1 || !b.got[0].ObservedAt.Equal(now) {
+			t.Errorf("observed at %v, want %v", b.got[0].ObservedAt, now)
+		}
+		res, err := in.result(now)
+		if err != nil || !res.StartedAt.Equal(now) || !res.Errors[0].At.Equal(now) {
+			t.Errorf("result: %+v, %v", res, err)
 		}
 	})
 
@@ -118,6 +175,9 @@ func TestPushes(t *testing.T) {
 			"long ref":              func(p *Push) { p.Ref = strings.Repeat("a", 2049) },
 			"ref with a line break": func(p *Push) { p.Ref = "a\nb" },
 			"no start":              func(p *Push) { p.StartedAt = time.Time{} },
+			"no observations field": func(p *Push) { p.Observations = nil },
+			"negative probed":       func(p *Push) { p.Probed = -1 },
+			"more probed than seen": func(p *Push) { p.Probed = 2 },
 			"observation, no source": func(p *Push) {
 				p.Observations = []PushObservation{{Kind: "tls", ObservedAt: now, Payload: json.RawMessage(`{}`)}}
 			},

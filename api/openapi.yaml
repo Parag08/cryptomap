@@ -301,8 +301,11 @@ paths:
         An API token needs the `push` scope. The body may be as large as
         the server's `CRYPTOMAP_HTTP_MAX_PUSH_BYTES`.
 
-        A scan that reached nothing (errors and no observations) is stored
-        with status `failed` and still answers 201.
+        A scan that reached nothing (errors and nothing probed) is stored
+        with status `failed` and still answers 201. A scan that started
+        before one already stored for the source answers 409: storing it
+        would close findings the newer scan reported. Times later than the
+        server's clock are stored as the time of the push.
       requestBody:
         required: true
         content:
@@ -319,6 +322,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /scans/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -629,7 +633,7 @@ components:
         line: { type: integer }
     Push:
       type: object
-      required: [kind, ref, started_at, observations]
+      required: [kind, ref, started_at, probed, observations]
       additionalProperties: false
       properties:
         kind: { type: string, enum: [domain, aws, repo] }
@@ -638,10 +642,17 @@ components:
           type: boolean
           description: The scan covered only part of the source; it is stored as partial.
         started_at: { type: string, format: date-time }
+        probed:
+          type: integer
+          minimum: 0
+          description: |
+            How many of the observations collectors made, as opposed to
+            discovery. With 0 and errors the scan reached nothing and is
+            stored as failed.
         collectors: { type: array, nullable: true, items: { type: string } }
         observations:
           type: array
-          nullable: true
+          description: Send `[]` for a scan that observed nothing.
           items:
             type: object
             required: [source, observed_at, subject, kind, payload_version, payload]
