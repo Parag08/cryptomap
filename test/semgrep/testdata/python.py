@@ -28,6 +28,13 @@ sig2 = key.sign(b"m", padding.PKCS1v15(), hashes.SHA256())
 sealed = key.public_key().encrypt(b"m", padding.PKCS1v15())
 # ruleid: cryptomap.python.cryptography-rsa-oaep
 opened = key.decrypt(sealed, padding.PKCS1v15())
+# A signature made inside an encrypt call is still a signature.
+# ruleid: cryptomap.python.cryptography-rsa-sign-padding, cryptomap.python.cryptography-rsa-oaep
+nested = key.public_key().encrypt(key.sign(b"m", padding.PKCS1v15(), hashes.SHA256()), oaep)
+# ruleid: cryptomap.python.cryptography-rsa-sign-padding, cryptomap.python.cryptography-rsa-oaep
+nested2 = key.public_key().encrypt(key.sign(b"m", padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256()), padding.PKCS1v15())
+# ruleid: cryptomap.python.cryptography-rsa-sign-padding
+unused = padding.PKCS1v15()
 # ruleid: cryptomap.python.cryptography-x25519
 x = x25519.X25519PrivateKey.generate()
 # ruleid: cryptomap.python.cryptography-ed25519
