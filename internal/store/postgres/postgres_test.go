@@ -16,6 +16,8 @@ func TestInvalidURLDoesNotLeakPassword(t *testing.T) {
 		"host=localhost password = s3cr3t-pw port=abc",
 		"host=localhost password=s3cr3t-pw sslmode=bogus",
 		"postgres://u:s3cr3t-pw@localhost:abc/x",
+		"postgres://u:s3cr3t-pw@localhost/x?pool_health_check_period=0s",
+		"postgres://u:s3cr3t-pw@localhost/x?pool_health_check_period=-1s",
 	} {
 		_, mErr := postgres.NewMigrator(url)
 		_, oErr := postgres.Open(context.Background(), url)

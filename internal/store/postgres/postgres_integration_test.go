@@ -237,6 +237,12 @@ func TestConcurrentBootstrapCreatesOneOrg(t *testing.T) {
 	}
 	defer pool.Close()
 
+	// The lock must hold even when the database defaults to snapshot isolation.
+	if _, err := pool.Exec(ctx, `ALTER DATABASE cryptomap SET default_transaction_isolation = 'repeatable read'`); err != nil {
+		t.Fatal(err)
+	}
+	pool.Reset() // new connections pick up the default
+
 	const n = 8
 	var wg sync.WaitGroup
 	var created atomic.Int32
