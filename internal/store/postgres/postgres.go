@@ -159,3 +159,27 @@ func EnsureDefaultOrg(ctx context.Context, db Beginner, name string) (sqlcgen.Or
 	}
 	return org, created, nil
 }
+
+// Health answers the server's readiness check.
+type Health struct {
+	Pool     *pgxpool.Pool
+	Migrator *Migrator
+}
+
+// ErrMigrationsPending means the schema is older than this binary expects.
+var ErrMigrationsPending = errors.New("database migrations are pending; run `cryptomap migrate up`")
+
+// Ready reports whether the database is reachable and fully migrated.
+func (h Health) Ready(ctx context.Context) error {
+	if err := h.Pool.Ping(ctx); err != nil {
+		return fmt.Errorf("reach database: %w", err)
+	}
+	pending, err := h.Migrator.Pending(ctx)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return ErrMigrationsPending
+	}
+	return nil
+}
