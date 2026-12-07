@@ -212,13 +212,16 @@ func (b cbom) asset(a inventory.Asset) (cdx.Component, []string) {
 			}
 			for _, ev := range u.Evidence {
 				var excerpt struct {
-					Cipher string `json:"cipher"`
+					Cipher  string   `json:"cipher"`
+					Ciphers []string `json:"ciphers"` // when several handshakes shared the key exchange
 				}
-				if json.Unmarshal(ev.Excerpt, &excerpt) != nil || excerpt.Cipher == "" {
+				if json.Unmarshal(ev.Excerpt, &excerpt) != nil {
 					continue
 				}
-				if ref := cdx.BOMReference(algorithmRef(u.Algorithm)); !slices.Contains(bySuite[excerpt.Cipher], ref) {
-					bySuite[excerpt.Cipher] = append(bySuite[excerpt.Cipher], ref)
+				for _, name := range append(excerpt.Ciphers, excerpt.Cipher) {
+					if ref := cdx.BOMReference(algorithmRef(u.Algorithm)); name != "" && !slices.Contains(bySuite[name], ref) {
+						bySuite[name] = append(bySuite[name], ref)
+					}
 				}
 			}
 		}
@@ -228,7 +231,9 @@ func (b cbom) asset(a inventory.Asset) (cdx.Component, []string) {
 			slices.Sort(refs)
 			suites = append(suites, cdx.CipherSuite{Name: name, Algorithms: &refs})
 		}
-		if len(suites) > 0 {
+		// A mail server that stopped offering STARTTLS keeps the uses of its
+		// earlier scans; they are not suites it negotiates now.
+		if len(suites) > 0 && p.Type != cdx.CryptoProtocolTypeOther {
 			p.CipherSuites = &suites
 		}
 		c.CryptoProperties = &cdx.CryptoProperties{AssetType: cdx.CryptoAssetTypeProtocol, ProtocolProperties: p}

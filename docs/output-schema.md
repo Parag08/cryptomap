@@ -149,7 +149,7 @@ Host names and certificate fields are chosen by whoever runs the scanned server,
 
 | Inventory | CycloneDX component |
 |---|---|
-| Endpoint | `cryptographic-asset`, `assetType: protocol`. `protocolProperties.type` is `tls` (also for mail with STARTTLS) or `ssh`, `other` for a mail server without STARTTLS, `unknown` when the scan could not tell; `version` is the highest TLS version the endpoint accepts; `cipherSuites` lists each cipher suite the endpoint negotiated, by its name, with the key exchange of that handshake. Algorithms that were only offered are in `dependencies` |
+| Endpoint | `cryptographic-asset`, `assetType: protocol`. `protocolProperties.type` is `tls` (also for mail with STARTTLS) or `ssh`, `other` for a mail server without STARTTLS, `unknown` when the scan could not tell; `version` is the highest TLS version the endpoint accepts; `cipherSuites` lists each cipher suite the endpoint negotiated, by its name, with the key exchange of that handshake (none for a mail server without STARTTLS). Algorithms that were only offered are in `dependencies` |
 | Certificate | `cryptographic-asset`, `assetType: certificate`, with `subjectName`, `issuerName`, `notValidBefore`, `notValidAfter`, `signatureAlgorithmRef` and `subjectPublicKeyRef` |
 | Key | `cryptographic-asset`, `assetType: related-crypto-material`, `type: public-key`, with `size` and `algorithmRef` (the public-key algorithm of the certificate that holds it). Only public keys are ever recorded |
 | Algorithm (one per distinct algorithm, e.g. `rsa-2048`) | `cryptographic-asset`, `assetType: algorithm`, with `primitive`, `parameterSetIdentifier` (key size), `curve` and `nistQuantumSecurityLevel` from `data/algorithms.yaml`. `evidence.occurrences` lists every asset that uses it |

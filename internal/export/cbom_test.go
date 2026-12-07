@@ -196,9 +196,12 @@ func estate() export.Report {
 		return inventory.Use{UseKey: inventory.UseKey{Asset: a, Algorithm: alg, Purpose: p, Context: ctx}, Status: st, Confidence: 1}
 	}
 	kex := use(ep, "ecdhe-x25519", model.PurposeKeyExchange, model.ContextSupported, model.StatusVulnerable)
+	// A mail server that no longer offers STARTTLS still has the use of an earlier scan.
+	stale := use(inventory.Ref{Type: model.AssetEndpoint, Natural: "plain.example.com:25"}, "ecdhe-p521", model.PurposeKeyExchange, model.ContextNegotiated, model.StatusVulnerable)
+	stale.Evidence = []inventory.Evidence{{Source: "external.smtp", Excerpt: json.RawMessage(`{"cipher":"TLS_AES_128_GCM_SHA256"}`)}}
 	negotiated := use(ep, "x25519mlkem768", model.PurposeKeyExchange, model.ContextNegotiated, model.StatusHybrid)
 	negotiated.Evidence = []inventory.Evidence{
-		{Source: "external.tls", Excerpt: json.RawMessage(`{"version":"TLS 1.3","cipher":"TLS_AES_256_GCM_SHA384","group":"X25519MLKEM768"}`)},
+		{Source: "external.tls", Excerpt: json.RawMessage(`{"version":"TLS 1.3","cipher":"TLS_AES_256_GCM_SHA384","ciphers":["TLS_AES_256_GCM_SHA384","TLS_CHACHA20_POLY1305_SHA256"],"group":"X25519MLKEM768"}`)},
 		{Source: "external.other", Excerpt: json.RawMessage(`not JSON`)},
 	}
 	return export.NewReport(service.ScanResult{
@@ -225,6 +228,7 @@ func estate() export.Report {
 				}},
 			},
 			Uses: []inventory.Use{
+				stale,
 				kex,
 				negotiated,
 				use(ep, "x25519mlkem768", model.PurposeKeyExchange, model.ContextSupported, model.StatusHybrid),
@@ -269,7 +273,7 @@ func TestCBOM(t *testing.T) {
 	}
 
 	ep := b.Components[b.component(t, "asset:endpoint:shop.example.com:443")].Crypto
-	if ep.AssetType != "protocol" || ep.Protocol.Type != "tls" || ep.Protocol.Version != "TLS 1.3" || len(ep.Protocol.Suites) != 1 ||
+	if ep.AssetType != "protocol" || ep.Protocol.Type != "tls" || ep.Protocol.Version != "TLS 1.3" || len(ep.Protocol.Suites) != 2 || ep.Protocol.Suites[1].Name != "TLS_CHACHA20_POLY1305_SHA256" ||
 		// The suite the server negotiated, by name; what it only offers is not a suite.
 		ep.Protocol.Suites[0].Name != "TLS_AES_256_GCM_SHA384" || !slices.Equal(ep.Protocol.Suites[0].Algorithms, []string{"algorithm:x25519mlkem768"}) {
 		t.Errorf("endpoint: %+v", ep)
@@ -286,6 +290,9 @@ func TestCBOM(t *testing.T) {
 	for ref, want := range map[string]string{"asset:endpoint:plain.example.com:25": "other", "asset:endpoint:mx.example.com:25": "tls"} {
 		if got := b.Components[b.component(t, ref)].Crypto.Protocol.Type; got != want {
 			t.Errorf("%s: protocol type %s, want %s", ref, got, want)
+		}
+		if got := b.Components[b.component(t, ref)].Crypto.Protocol.Suites; len(got) != 0 {
+			t.Errorf("%s: cipher suites %v, want none", ref, got)
 		}
 	}
 	if got := b.dependsOn("asset:key:spki-1"); !slices.Equal(got, []string{"algorithm:rsa-2048"}) {
