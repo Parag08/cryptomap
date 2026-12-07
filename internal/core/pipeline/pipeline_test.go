@@ -169,8 +169,9 @@ func TestClassicalKeyExchange(t *testing.T) {
 			t.Errorf("%+v", f)
 		}
 		for _, a := range inv.Assets {
-			if set := a.SecrecyYears != nil; set != (a.Type == model.AssetEndpoint) {
-				t.Errorf("%s %s secrecy %v", a.Type, a.Natural, a.SecrecyYears)
+			// The user's value scores the finding but is not written back.
+			if a.SecrecyYears != nil {
+				t.Errorf("%s %s carries secrecy %d", a.Type, a.Natural, *a.SecrecyYears)
 			}
 		}
 	})

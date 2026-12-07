@@ -191,7 +191,13 @@ func (e *Engine) Evaluate(assets []inventory.Asset, uses []inventory.Use, o Opti
 // score sets a PQ finding's risk to the highest among its triggering uses. It
 // reports false when that is zero.
 func (e *Engine) score(f *inventory.Finding, v view, r Rule, triggers []*inventory.Use) bool {
-	secrecy := risk.SecrecyYears(v.opts.DefaultSecrecyYears, v.asset.SecrecyYears)
+	// The user's value is only read here, never copied onto the asset: a
+	// scan that stored it again would undo an edit made while it ran.
+	var set *int
+	if v.opts.Secrecy != nil {
+		set = v.opts.Secrecy(v.asset.Type, v.asset.Natural)
+	}
+	secrecy := risk.SecrecyYears(v.opts.DefaultSecrecyYears, set, v.asset.SecrecyYears)
 	for _, u := range triggers {
 		score, factors, severity := e.risk.Score(risk.Input{
 			Purpose: u.Purpose, Status: u.Status, LongLived: v.longLivedRoot(e.risk.LongLivedYears()),
