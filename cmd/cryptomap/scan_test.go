@@ -39,6 +39,9 @@ func TestScanDomainRefusals(t *testing.T) {
 		{"not a domain", []string{"https://example.com/", "--i-own-this"}, nil, "is not a domain name"},
 		{"unknown format", []string{"example.com", "--i-own-this", "--format", "xml"}, nil, "--format must be table or json"},
 		{"unknown fail-on", []string{"example.com", "--i-own-this", "--fail-on", "severe"}, nil, `--fail-on "severe" is neither`},
+		// An unset CI variable must not switch the gate off.
+		{"empty fail-on", []string{"example.com", "--i-own-this", "--fail-on", ""}, nil, "--fail-on is empty"},
+		{"empty fail-on entry", []string{"example.com", "--i-own-this", "--fail-on", "high,"}, nil, `--fail-on "" is neither`},
 		{"hosts file missing", []string{"example.com", "--i-own-this", "--hosts", missing}, nil, "--hosts: open"},
 		{"hosts file empty", []string{"example.com", "--i-own-this", "--hosts", hostsFile(t, "# none\n\n")}, nil, "lists no host"},
 		{"two hosts on a line", []string{"example.com", "--i-own-this", "--hosts", hostsFile(t, "192.0.2.1\n192.0.2.2 192.0.2.3\n")}, nil, "line 2"},

@@ -120,6 +120,10 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	if f.format != formatTable && f.format != formatJSON {
 		return fmt.Errorf("--format must be %s or %s, got %q", formatTable, formatJSON, f.format)
 	}
+	// pflag turns --fail-on "" into an empty list, which would gate nothing.
+	if cmd.Flags().Changed("fail-on") && len(f.failOn) == 0 {
+		return errors.New("--fail-on is empty: give a severity or a rule id")
+	}
 	target := collector.Target{Kind: collector.TargetDomain, Ref: strings.ToLower(strings.TrimSuffix(root, ".")), OwnershipProven: true}
 	if target.Ref == "" || strings.ContainsAny(target.Ref, " /:,") {
 		return fmt.Errorf("%q is not a domain name", root)
