@@ -1,0 +1,101 @@
+package web
+
+import "strings"
+
+// Settings is the Settings page: create, list and revoke API tokens.
+templ Settings(v SettingsView) {
+	@Shell(v.Shell) {
+		@banner("", v.Notice)
+		if v.Form.Created != "" {
+			<section class="card" id="new-token" aria-labelledby="new-token-title">
+				<h2 id="new-token-title">Token "{ v.Form.CreatedName }" created</h2>
+				<p role="status">Copy it now. Cryptomap stores only a hash of it, so it cannot be shown again.</p>
+				<p><code class="mono" id="token-value">{ v.Form.Created }</code></p>
+			</section>
+		}
+		<section class="card" aria-labelledby="create-token">
+			<h2 id="create-token">Create an API token</h2>
+			<p class="muted">
+				A token lets the command line or a CI job call the API as you, limited to the scopes you choose.
+				Send it as <code class="mono">Authorization: Bearer</code>.
+			</p>
+			@banner(v.Form.Error, "")
+			<form class="stack-form" method="post" action="/settings/tokens">
+				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+				<label for="token-name">
+					<span>Name</span>
+					<input id="token-name" name="name" type="text" maxlength="100" required value={ v.Form.Name }/>
+				</label>
+				<fieldset>
+					<legend>Scopes</legend>
+					for _, s := range v.Scopes {
+						<label for={ "scope-" + s.Scope }>
+							<input id={ "scope-" + s.Scope } name="scope" type="checkbox" value={ s.Scope } checked?={ s.Checked }/>
+							<span><span class="mono">{ s.Scope }</span>: { s.Label() }</span>
+						</label>
+					}
+				</fieldset>
+				<label for="token-expires">
+					<span>Expires (optional)</span>
+					<input id="token-expires" name="expires" type="date" min={ v.MinDate } value={ v.Form.Expires }/>
+				</label>
+				<button class="btn btn-primary" type="submit">Create token</button>
+			</form>
+		</section>
+		if len(v.Tokens) == 0 {
+			<section class="empty">
+				<p>No API tokens yet.</p>
+			</section>
+		} else {
+			<div class="table-wrap">
+				<table class="data" id="tokens">
+					<caption class="sr-only">API tokens</caption>
+					<thead>
+						<tr>
+							<th scope="col">Name</th>
+							<th scope="col">Scopes</th>
+							<th scope="col">Created</th>
+							<th scope="col">Expires</th>
+							<th scope="col">Last used</th>
+							<th scope="col">State</th>
+							<th scope="col"><span class="sr-only">Revoke</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, t := range v.Tokens {
+							<tr>
+								<th scope="row">{ t.Name }</th>
+								<td class="mono">{ strings.Join(t.Scopes, ", ") }</td>
+								<td>
+									@when(t.CreatedAt)
+									<span class="muted">by { t.CreatedByEmail }</span>
+								</td>
+								if t.ExpiresAt != nil {
+									<td><time datetime={ iso(*t.ExpiresAt) }>{ day(*t.ExpiresAt) }</time></td>
+								} else {
+									<td class="muted">Never</td>
+								}
+								if t.LastUsedAt != nil {
+									<td>
+										@when(*t.LastUsedAt)
+									</td>
+								} else {
+									<td class="muted">Never</td>
+								}
+								<td>{ tokenState(t, v.Now) }</td>
+								<td>
+									if t.RevokedAt == nil {
+										<form method="post" action={ templ.SafeURL("/settings/tokens/" + t.ID.String() + "/revoke") }>
+											<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
+											<button class="btn" type="submit" aria-label={ "Revoke " + t.Name }>Revoke</button>
+										</form>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}

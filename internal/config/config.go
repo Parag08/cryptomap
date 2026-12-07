@@ -55,6 +55,7 @@ type Server struct {
 	RequestTimeout           Duration  `env:"CRYPTOMAP_HTTP_REQUEST_TIMEOUT" min:"1"`
 	ShutdownTimeout          Duration  `env:"CRYPTOMAP_HTTP_SHUTDOWN_TIMEOUT" min:"1"`
 	MaxBodyBytes             int       `env:"CRYPTOMAP_HTTP_MAX_BODY_BYTES" min:"1"`
+	MaxPushBytes             int       `env:"CRYPTOMAP_HTTP_MAX_PUSH_BYTES" min:"1"`
 	SecretKey                SecretKey `env:"CRYPTOMAP_SECRET_KEY" required:"true"`
 	TrustedProxies           []string  `env:"CRYPTOMAP_HTTP_TRUSTED_PROXIES" optional:"true"`
 	SessionTTL               Duration  `env:"CRYPTOMAP_SESSION_TTL" min:"1"`
@@ -62,6 +63,14 @@ type Server struct {
 	ObservationRetentionDays int       `env:"CRYPTOMAP_OBSERVATION_RETENTION_DAYS" min:"1"`
 	APIPageSize              int       `env:"CRYPTOMAP_API_PAGE_SIZE" min:"1"`
 	APIMaxPageSize           int       `env:"CRYPTOMAP_API_MAX_PAGE_SIZE" min:"1"`
+}
+
+// Push is where `cryptomap scan --push` sends a scan, and as whom. It is the
+// one section outside Config: a server never needs it.
+type Push struct {
+	ServerURL string   `env:"CRYPTOMAP_SERVER_URL" required:"true"`
+	APIToken  Secret   `env:"CRYPTOMAP_API_TOKEN" required:"true"`
+	Timeout   Duration `env:"CRYPTOMAP_PUSH_TIMEOUT" min:"1"`
 }
 
 // Overview sizes the readiness summary, needed by `serve` and by a scan

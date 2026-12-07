@@ -75,6 +75,7 @@ type scanFlags struct {
 	failOn    []string
 	discover  bool
 	db        bool
+	push      bool
 }
 
 func newScanDomainCmd() *cobra.Command {
@@ -144,7 +145,8 @@ and CRYPTOMAP_SCAN_MAX_HOSTS (see .env.example).`,
 // for a command whose result is not one source's scan run.
 func addReportFlags(cmd *cobra.Command, f *scanFlags, db bool) {
 	if db {
-		cmd.Flags().BoolVar(&f.db, "db", false, "also store the scan in the database at CRYPTOMAP_DATABASE_URL (default: on when that variable is set)")
+		cmd.Flags().BoolVar(&f.db, "db", false, "also store the scan in the database at CRYPTOMAP_DATABASE_URL (default: on when that variable is set, off with --push)")
+		cmd.Flags().BoolVar(&f.push, "push", false, "also send the scan to the server at CRYPTOMAP_SERVER_URL, with the API token in CRYPTOMAP_API_TOKEN")
 	}
 	cmd.Flags().StringVar(&f.out, "out", "", "write the report to this file instead of standard output")
 	cmd.Flags().StringVar(&f.format, "format", formatTable, "table, json, cbom or csv")
@@ -162,12 +164,15 @@ type scanEnv struct {
 	db     config.Database
 	jobs   config.Jobs
 	ov     config.Overview
+	push   config.Push
 	log    *slog.Logger
 	reg    *classify.Registry
 	engine *pipeline.Engine
 	fail   failOn
 	// store is whether the scan is also written to the database.
 	store bool
+	// send is whether the scan is also pushed to a server.
+	send bool
 }
 
 // newScanEnv checks the report flags and loads the configuration and data
@@ -195,8 +200,22 @@ func newScanEnv(cmd *cobra.Command, f scanFlags) (*scanEnv, error) {
 	if db := cmd.Flags().Lookup("db"); db != nil {
 		e.store = f.db
 		if !db.Changed {
-			e.store = src.Has("CRYPTOMAP_DATABASE_URL")
+			e.store = src.Has("CRYPTOMAP_DATABASE_URL") && !f.push
 		}
+	}
+	if f.push {
+		// A scan goes to the server or straight into its database, not both:
+		// stored twice it would be two runs of one scan.
+		if e.store {
+			return nil, errors.New("--push and --db cannot be used together: the server stores a pushed scan")
+		}
+		if err := config.Load(src, &e.push); err != nil {
+			return nil, fmt.Errorf("--push: %w", err)
+		}
+		if _, err := pushEndpoint(e.push.ServerURL); err != nil {
+			return nil, fmt.Errorf("--push: %w", err)
+		}
+		e.send = true
 	}
 	if e.store {
 		// Loaded before the scan, so a missing URL fails before the first connection.
@@ -257,7 +276,17 @@ func (e *scanEnv) run(cmd *cobra.Command, f scanFlags, svc *service.Scan, target
 	if err != nil {
 		return err
 	}
-	return e.report(cmd, f, res)
+	if !e.send {
+		return e.report(cmd, f, res)
+	}
+	res.Limited = limited
+	run, pushErr := pushScan(ctx, e.push, res)
+	if pushErr == nil {
+		e.log.InfoContext(ctx, "scan pushed", "server", e.push.ServerURL, "scan_run", run.ID, "status", run.Status)
+	}
+	// The report is still written when the push fails; the push failure is
+	// what the command then exits with.
+	return cmp.Or(pushErr, e.report(cmd, f, res))
 }
 
 // report writes the report and turns the result into the exit code.

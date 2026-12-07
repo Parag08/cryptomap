@@ -21,6 +21,9 @@ import (
 type Authenticator interface {
 	Login(ctx context.Context, email, password, ip, userAgent string) (auth.Session, error)
 	Authenticate(ctx context.Context, token string) (auth.Identity, error)
+	// AuthenticateToken resolves an API token; service.ErrNoSession when it
+	// is unknown, revoked or expired.
+	AuthenticateToken(ctx context.Context, token string) (auth.Identity, error)
 	Logout(ctx context.Context, token string) error
 }
 
@@ -76,11 +79,38 @@ func sessionToken(r *http.Request) string {
 	return ""
 }
 
+// bearerToken is the token of an `Authorization: Bearer` header. ok is false
+// when the request has no such header.
+func bearerToken(r *http.Request) (token string, ok bool) {
+	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	return strings.TrimSpace(token), true
+}
+
 // requireSession lets a request through only with a live session, and puts
 // the signed-in user, with the organization that scopes every query, into
-// the request context.
+// the request context. Under the API an `Authorization: Bearer` API token
+// does instead of a session; a request that sends one is judged by it alone,
+// whatever cookies it carries.
 func (a *authHandlers) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if bearer, ok := bearerToken(r); ok && strings.HasPrefix(r.URL.Path, apiPrefix) {
+			id, err := a.auth.AuthenticateToken(r.Context(), bearer)
+			if errors.Is(err, service.ErrNoSession) {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				fail(w, r, http.StatusUnauthorized, codeUnauthenticated, "the API token is unknown, revoked or expired")
+				return
+			}
+			if err != nil {
+				a.serverError(w, r, "authenticate api token", err)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(auth.WithIdentity(r.Context(), id)))
+			return
+		}
 		token := sessionToken(r)
 		id, err := a.auth.Authenticate(r.Context(), token)
 		if errors.Is(err, service.ErrNoSession) {

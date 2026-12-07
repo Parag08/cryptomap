@@ -397,6 +397,7 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 | GET | `/api/v1/sources/{id}/scans` | Scans of a source, newest first |
 | POST | `/api/v1/sources/{id}/scans` | Start a scan; 403 until a domain is verified. AWS and GitHub sources need no DNS record: reading them with the stored credentials is the proof |
 | GET | `/api/v1/scans/{id}` | Scan status and counts |
+| POST | `/api/v1/scans` | Store a scan that ran elsewhere (`cryptomap scan --push`): the body holds observations, which the server classifies, scores and stores as a finished run. Body limit `CRYPTOMAP_HTTP_MAX_PUSH_BYTES` |
 | GET | `/api/v1/assets` | Filterable asset list |
 | GET | `/api/v1/assets/{id}` | Asset with crypto uses, evidence, findings |
 | PATCH | `/api/v1/assets/{id}` | Set owner and secrecy lifetime |
@@ -429,6 +430,7 @@ Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) s
 | `/findings`, `/findings/{id}` | Filtered, risk-sorted table; one finding with its score factors, history, and the accept form |
 | `/assets`, `/assets/{id}` | Asset table; one asset with crypto uses, evidence, findings, and the owner and secrecy-lifetime form |
 | `/roadmap` | Open findings grouped by rule under Now, Next and Blocked |
+| `/settings` | API tokens: create (name, scopes, optional expiry; the token is shown once), list with last use and state, revoke |
 
 - **Forms are plain posts** answered with a redirect; a refused form is shown again with what was typed and the reason. Every page works without JavaScript.
 - **htmx only reloads the table** when a filter changes (`HX-Request` gets the `#results` fragment). The address bar keeps the filter, so a filtered view can be linked.
@@ -436,7 +438,14 @@ Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) s
 - **Readiness** (`service.Readiness`) is computed from the stored inventory with `core/readiness`, the same function a scan uses. The Overview and `/summary` compute it on request, so an accepted finding or a rule change shows at once. Every run that completes (succeeded or partial) stores the scores right after it is finished (finishing resolves the findings the run no longer saw); if that write fails, the retried job stores them: one `readiness_snapshots` row for the organization, one per source and one per surface. A scope with no asset that uses cryptography has no score and gets no row, so an empty inventory shows an empty state, not 100. The trend is the organization's last `CRYPTOMAP_OVERVIEW_TREND_RUNS` rows; the priority and quick-win lists hold `CRYPTOMAP_OVERVIEW_TOP_FINDINGS` rows each.
 - **Surfaces in Phase 1**: `tls`, `ssh` and `smtp` (an endpoint, by the protocol it speaks), `certificates` (certificates and their keys) and `other`. A source's score covers the assets that source reported.
 
-Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients (W3-08). Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
+Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients. Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
+
+API tokens (`service.Auth`, table `api_tokens`):
+
+- Created, listed and revoked on the Settings page (`/settings`), by a signed-in user only: a token cannot create or revoke tokens. The token (`cmt_` and 32 random bytes) is shown once; only its SHA-256 is stored.
+- A token acts for the user who created it, in that user's organization, and stops working when it is revoked, when it expires or when that user is disabled. Each use sets `last_used_at`.
+- Tokens are accepted under `/api/v1` only. A request that sends one is judged by it alone (no fallback to a session cookie) and needs no CSRF token, since a browser does not send the header on its own.
+- Scopes: `read` for every GET, `push` for `POST /api/v1/scans`, `write` for every other request. A missing scope answers 403; an unknown, revoked or expired token answers 401. A session has no scopes and may do all three.
 
 ## 9. Configuration
 

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -136,10 +137,53 @@ func TestIdentityContext(t *testing.T) {
 	}
 	want := Identity{UserID: uuid.New(), OrgID: uuid.New(), Email: "a@example.com", Role: RoleMember}
 	got, ok := FromContext(WithIdentity(context.Background(), want))
-	if !ok || got != want {
+	if !ok || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v", got, ok)
 	}
 	if !ValidRole(RoleAdmin) || !ValidRole(RoleMember) || ValidRole("owner") || ValidRole("") {
 		t.Error("ValidRole is wrong")
+	}
+}
+
+func TestAPIToken(t *testing.T) {
+	token, hash := NewAPIToken()
+	other, _ := NewAPIToken()
+	if !IsAPIToken(token) || token == other || len(token) != len(APITokenPrefix)+43 || string(hash) != string(HashToken(token)) {
+		t.Errorf("token %q (other %q)", token, other)
+	}
+	if IsAPIToken("") || IsAPIToken("abc") {
+		t.Error("anything passes for an API token")
+	}
+	for _, s := range Scopes() {
+		if !ValidScope(s) {
+			t.Errorf("%s is not valid", s)
+		}
+	}
+	if ValidScope("") || ValidScope("admin") {
+		t.Error("an unknown scope is valid")
+	}
+
+	now := time.Now()
+	past, future := now.Add(-time.Second), now.Add(time.Second)
+	for _, c := range []struct {
+		what string
+		t    APIToken
+		live bool
+	}{
+		{"no expiry", APIToken{}, true},
+		{"not yet expired", APIToken{ExpiresAt: &future}, true},
+		{"expired", APIToken{ExpiresAt: &past}, false},
+		{"expires now", APIToken{ExpiresAt: &now}, false},
+		{"revoked", APIToken{RevokedAt: &past}, false},
+	} {
+		if c.t.Live(now) != c.live {
+			t.Errorf("%s: live %v", c.what, !c.live)
+		}
+	}
+
+	id := uuid.New()
+	session, bearer := Identity{}, Identity{TokenID: &id, Scopes: []string{ScopeRead}}
+	if !session.Can(ScopeWrite) || !bearer.Can(ScopeRead) || bearer.Can(ScopeWrite) {
+		t.Error("Can")
 	}
 }

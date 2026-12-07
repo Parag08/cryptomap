@@ -27,6 +27,7 @@ func Pages() []Page {
 		{NavItem{"/roadmap", "Roadmap"}, "Nothing to plan yet. Findings are grouped here into Now, Next and Blocked.", sources, "Add a domain to start"},
 		{NavItem{sources, "Sources"}, "No sources yet. Domains, AWS accounts and GitHub organizations you connect are listed here.", "", ""},
 		{NavItem{"/exports", "Exports"}, "Nothing to export yet. CBOM, JSON and CSV downloads appear here after the first scan.", sources, "Add a domain to start"},
+		{NavItem{"/settings", "Settings"}, "No settings yet. API tokens for the command line and CI are managed here.", "", ""},
 	}
 }
 

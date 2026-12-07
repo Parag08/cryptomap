@@ -44,6 +44,10 @@ func (signedIn) Authenticate(_ context.Context, token string) (auth.Identity, er
 	return auth.Identity{OrgName: "Acme Corp", Email: "alice@example.com", Role: auth.RoleAdmin}, nil
 }
 
+func (signedIn) AuthenticateToken(context.Context, string) (auth.Identity, error) {
+	return auth.Identity{}, service.ErrNoSession
+}
+
 func (signedIn) Logout(context.Context, string) error { return nil }
 
 type harness struct {

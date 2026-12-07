@@ -80,7 +80,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 		t.Fatalf("up: applied %d, err %v", n, err)
 	}
 	for _, name := range []string{
-		"orgs", "users", "sessions", "sources", "scan_runs", "observations", "owners", "assets", "asset_sources",
+		"orgs", "users", "sessions", "api_tokens", "sources", "scan_runs", "observations", "owners", "assets", "asset_sources",
 		"asset_links", "crypto_uses", "evidence", "findings", "finding_crypto_uses", "finding_events", "readiness_snapshots",
 		"river_job", "river_leader", "river_queue",
 	} {

@@ -7,10 +7,18 @@ info:
     organization of the signed-in user: a resource of another organization
     answers 404, exactly like one that does not exist.
 
-    Authentication is the dashboard's session cookie. Requests that change
-    something (POST, PATCH) must also send the CSRF token of the session in
-    the `X-CSRF-Token` header. API tokens (`Authorization: Bearer`) arrive
-    with task W3-08.
+    Authentication is one of two things.
+
+    - The dashboard's session cookie. Requests that change something (POST,
+      PATCH) must also send the CSRF token of the session in the
+      `X-CSRF-Token` header.
+    - An API token, sent as `Authorization: Bearer <token>`. Tokens are
+      created and revoked on the dashboard's Settings page. A token acts for
+      the user who created it, in that user's organization, and only within
+      its scopes: `read` for every GET, `push` for `POST /scans`, `write` for
+      every other request. A request without the scope it needs answers 403;
+      an unknown, revoked or expired token answers 401. No CSRF token is
+      needed, and a request that sends a token is judged by it alone.
 
     Lists are paged with a cursor: pass `next_cursor` of one page as `cursor`
     of the next, with the same filters and sort. `next_cursor` is absent on
@@ -19,6 +27,7 @@ servers:
   - url: /api/v1
 security:
   - session: []
+  - token: []
 tags:
   - name: summary
   - name: sources
@@ -277,6 +286,40 @@ paths:
         default: { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /scans:
+    post:
+      tags: [scans]
+      operationId: pushScan
+      summary: Store a scan that ran somewhere else
+      description: |
+        What `cryptomap scan ... --push` sends. The body holds what the
+        collectors observed; the server classifies and scores it with its
+        own rules and stores it as a finished scan of the source
+        (`kind`, `ref`), which is created when it is new. A domain created
+        this way is not verified, so the server itself does not scan it.
+
+        An API token needs the `push` scope. The body may be as large as
+        the server's `CRYPTOMAP_HTTP_MAX_PUSH_BYTES`.
+
+        A scan that reached nothing (errors and no observations) is stored
+        with status `failed` and still answers 201.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Push" }
+      responses:
+        "201":
+          description: The stored scan.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scan" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /scans/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get:
@@ -469,6 +512,10 @@ components:
       type: apiKey
       in: cookie
       name: __Host-cryptomap_session
+    token:
+      type: http
+      scheme: bearer
+      description: An API token from the Settings page.
   parameters:
     id:
       name: id
@@ -569,6 +616,55 @@ components:
             type: { type: string, enum: [TXT] }
             name: { type: string, description: Where to publish it. }
             value: { type: string, example: cryptomap-verify=0123456789abcdef0123456789abcdef }
+    Subject:
+      type: object
+      description: What an observation or error is about; only the fields that apply.
+      additionalProperties: false
+      properties:
+        host: { type: string }
+        port: { type: integer }
+        arn: { type: string }
+        repo: { type: string }
+        path: { type: string }
+        line: { type: integer }
+    Push:
+      type: object
+      required: [kind, ref, started_at, observations]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [domain, aws, repo] }
+        ref: { type: string, minLength: 1, maxLength: 2048 }
+        limited:
+          type: boolean
+          description: The scan covered only part of the source; it is stored as partial.
+        started_at: { type: string, format: date-time }
+        collectors: { type: array, nullable: true, items: { type: string } }
+        observations:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required: [source, observed_at, subject, kind, payload_version, payload]
+            additionalProperties: false
+            properties:
+              source: { type: string, description: "The collector, such as external.tls." }
+              observed_at: { type: string, format: date-time }
+              subject: { $ref: "#/components/schemas/Subject" }
+              kind: { type: string }
+              payload_version: { type: integer }
+              payload: { type: object, description: The collector's payload for `kind`. }
+        errors:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required: [source, subject, at, message]
+            additionalProperties: false
+            properties:
+              source: { type: string }
+              subject: { $ref: "#/components/schemas/Subject" }
+              at: { type: string, format: date-time }
+              message: { type: string }
     Scan:
       type: object
       required: [id, source_id, status, created_at, counts, registry_version, rules_version]

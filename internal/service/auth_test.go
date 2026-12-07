@@ -57,6 +57,16 @@ func (f fixture) user(t *testing.T, email string) auth.User {
 	return u
 }
 
+// identity is the signed-in user of a fresh session.
+func (f fixture) identity(t *testing.T, email string) auth.Identity {
+	t.Helper()
+	id, err := f.svc.Authenticate(context.Background(), f.login(t, email).Token)
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	return id
+}
+
 func (f fixture) login(t *testing.T, email string) auth.Session {
 	t.Helper()
 	s, err := f.svc.Login(context.Background(), email, goodPassword, "198.51.100.1", "test-agent")
@@ -210,6 +220,174 @@ func runAuthSuite(t *testing.T, newStore func(t *testing.T) authStore) {
 		s := f.login(t, "alice@example.com")
 		if _, err := f.svc.Authenticate(ctx, s.Token); !errors.Is(err, service.ErrNoSession) {
 			t.Errorf("got %v, want no session", err)
+		}
+	})
+
+	t.Run("api token acts for its user within its scopes", func(t *testing.T) {
+		f := newFixture(newStore(t))
+		u := f.user(t, "alice@example.com")
+		by := f.identity(t, "alice@example.com")
+		expires := f.now.Add(24 * time.Hour)
+		token, stored, err := f.svc.CreateToken(ctx, by, "  ci  ", []string{auth.ScopePush, auth.ScopeRead, auth.ScopeRead}, &expires)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(token, auth.APITokenPrefix) || len(token) < 40 {
+			t.Errorf("token %q", token)
+		}
+		if stored.Name != "ci" || !slices.Equal(stored.Scopes, []string{auth.ScopeRead, auth.ScopePush}) || stored.CreatedByEmail != u.Email ||
+			stored.ExpiresAt == nil || !stored.ExpiresAt.Truncate(time.Microsecond).Equal(expires.Truncate(time.Microsecond)) || stored.LastUsedAt != nil || stored.RevokedAt != nil {
+			t.Errorf("stored token: %+v", stored)
+		}
+		if strings.Contains(f.logs.String(), token) || strings.Contains(f.logs.String(), strings.TrimPrefix(token, auth.APITokenPrefix)) {
+			t.Errorf("the token was logged:\n%s", f.logs)
+		}
+
+		id, err := f.svc.AuthenticateToken(ctx, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id.UserID != u.ID || id.OrgID != u.OrgID || id.OrgName != orgName || id.Email != u.Email ||
+			id.TokenID == nil || *id.TokenID != stored.ID || !slices.Equal(id.Scopes, stored.Scopes) {
+			t.Errorf("identity: %+v", id)
+		}
+		if !id.Can(auth.ScopeRead) || !id.Can(auth.ScopePush) || id.Can(auth.ScopeWrite) {
+			t.Errorf("scopes of the identity: %v", id.Scopes)
+		}
+		if !by.Can(auth.ScopeWrite) {
+			t.Error("a session is limited by scopes")
+		}
+		// The use is stamped, and the list never holds the token.
+		list, err := f.svc.Tokens(ctx, u.OrgID)
+		if err != nil || len(list) != 1 || list[0].ID != stored.ID || list[0].LastUsedAt == nil || list[0].CreatedByEmail != u.Email {
+			t.Errorf("tokens: %+v, %v", list, err)
+		}
+		// A token is not a session, and a session is not a token.
+		if _, err := f.svc.Authenticate(ctx, token); !errors.Is(err, service.ErrNoSession) {
+			t.Errorf("token as a session: %v", err)
+		}
+		if _, err := f.svc.AuthenticateToken(ctx, f.login(t, "alice@example.com").Token); !errors.Is(err, service.ErrNoSession) {
+			t.Errorf("session as a token: %v", err)
+		}
+		// A token cannot make or revoke tokens.
+		if _, _, err := f.svc.CreateToken(ctx, id, "child", []string{auth.ScopeRead}, nil); !errors.As(err, &service.InputError{}) {
+			t.Errorf("token created by a token: %v", err)
+		}
+		if err := f.svc.RevokeToken(ctx, id, stored.ID); !errors.As(err, &service.InputError{}) {
+			t.Errorf("token revoked by a token: %v", err)
+		}
+	})
+
+	t.Run("revoked, expired and unknown api tokens", func(t *testing.T) {
+		f := newFixture(newStore(t))
+		f.user(t, "alice@example.com")
+		by := f.identity(t, "alice@example.com")
+		none := func(token, what string) {
+			t.Helper()
+			if _, err := f.svc.AuthenticateToken(ctx, token); !errors.Is(err, service.ErrNoSession) {
+				t.Errorf("%s: got %v, want no session", what, err)
+			}
+		}
+
+		token, stored, err := f.svc.CreateToken(ctx, by, "to revoke", []string{auth.ScopeRead}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.AuthenticateToken(ctx, token); err != nil {
+			t.Fatalf("before revoking: %v", err)
+		}
+		if err := f.svc.RevokeToken(ctx, by, stored.ID); err != nil {
+			t.Fatal(err)
+		}
+		none(token, "revoked")
+		list, _ := f.svc.Tokens(ctx, by.OrgID)
+		if len(list) != 1 || list[0].RevokedAt == nil {
+			t.Fatalf("after revoking: %+v", list)
+		}
+		first := *list[0].RevokedAt
+		if err := f.svc.RevokeToken(ctx, by, stored.ID); err != nil {
+			t.Errorf("revoking again: %v", err)
+		}
+		if list, _ = f.svc.Tokens(ctx, by.OrgID); !list[0].RevokedAt.Equal(first) {
+			t.Errorf("revoking again moved the time: %v, was %v", list[0].RevokedAt, first)
+		}
+
+		// Created two days ago with one day to live.
+		*f.now = f.now.Add(-48 * time.Hour)
+		expires := f.now.Add(24 * time.Hour)
+		expired, _, err := f.svc.CreateToken(ctx, by, "short", []string{auth.ScopeRead}, &expires)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*f.now = f.now.Add(48 * time.Hour)
+		none(expired, "expired")
+
+		for _, token := range []string{"", "nope", auth.APITokenPrefix, auth.APITokenPrefix + strings.Repeat("A", 43), strings.TrimPrefix(token, auth.APITokenPrefix)} {
+			none(token, "unknown "+token)
+		}
+
+		// Another organization can neither see nor revoke a token.
+		live, kept, err := f.svc.CreateToken(ctx, by, "kept", []string{auth.ScopeRead}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := by
+		other.OrgID = uuid.New()
+		if err := f.svc.RevokeToken(ctx, other, kept.ID); !errors.Is(err, service.ErrUnknownToken) {
+			t.Errorf("revoked from another organization: %v", err)
+		}
+		if err := f.svc.RevokeToken(ctx, by, uuid.New()); !errors.Is(err, service.ErrUnknownToken) {
+			t.Errorf("revoking a token that does not exist: %v", err)
+		}
+		if list, err := f.svc.Tokens(ctx, other.OrgID); err != nil || len(list) != 0 {
+			t.Errorf("tokens of another organization: %+v, %v", list, err)
+		}
+		if _, _, err := f.svc.CreateToken(ctx, other, "stray", []string{auth.ScopeRead}, nil); err == nil {
+			t.Error("a token was created for an organization its user is not in")
+		}
+		if _, err := f.svc.AuthenticateToken(ctx, live); err != nil {
+			t.Errorf("the token was touched: %v", err)
+		}
+
+		// A disabled user's tokens stop working, and work again when re-enabled.
+		if err := f.store.SetDisabled(ctx, by.OrgID, by.UserID, true); err != nil {
+			t.Fatal(err)
+		}
+		none(live, "disabled user")
+		if err := f.store.SetDisabled(ctx, by.OrgID, by.UserID, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.AuthenticateToken(ctx, live); err != nil {
+			t.Errorf("re-enabled user: %v", err)
+		}
+	})
+
+	t.Run("api token input is checked", func(t *testing.T) {
+		f := newFixture(newStore(t))
+		f.user(t, "alice@example.com")
+		by := f.identity(t, "alice@example.com")
+		past := f.now.Add(-time.Second)
+		cases := []struct {
+			what    string
+			name    string
+			scopes  []string
+			expires *time.Time
+		}{
+			{"no name", "  ", []string{auth.ScopeRead}, nil},
+			{"long name", strings.Repeat("n", 101), []string{auth.ScopeRead}, nil},
+			{"name with a line break", "a\nb", []string{auth.ScopeRead}, nil},
+			{"no scope", "ci", nil, nil},
+			{"unknown scope", "ci", []string{auth.ScopeRead, "admin"}, nil},
+			{"expiry in the past", "ci", []string{auth.ScopeRead}, &past},
+			{"expiry now", "ci", []string{auth.ScopeRead}, f.now},
+		}
+		for _, c := range cases {
+			if _, _, err := f.svc.CreateToken(ctx, by, c.name, c.scopes, c.expires); !errors.As(err, &service.InputError{}) {
+				t.Errorf("%s: got %v, want an input error", c.what, err)
+			}
+		}
+		if list, _ := f.svc.Tokens(ctx, by.OrgID); len(list) != 0 {
+			t.Errorf("refused tokens were stored: %+v", list)
 		}
 	})
 
