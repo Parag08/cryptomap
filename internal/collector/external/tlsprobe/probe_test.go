@@ -15,6 +15,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -764,5 +765,33 @@ func TestServerRequiringALPN(t *testing.T) {
 	h := collect(t, prober(t), serveTLS(t, base).target("localhost")).handshake(t)
 	if !slices.Equal(h.GroupsSupported, defaultGroups) || !slices.Equal(h.VersionsSupported, []string{"TLS1.2", "TLS1.3"}) {
 		t.Errorf("groups %v, versions %v", h.GroupsSupported, h.VersionsSupported)
+	}
+}
+
+func TestSubjectAlternativeNames(t *testing.T) {
+	uri, err := url.Parse("spiffe://example.org/service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := certificate(&x509.Certificate{
+		SerialNumber: big.NewInt(1), DNSNames: []string{"a.example.org"}, IPAddresses: []net.IP{net.ParseIP("2001:db8::1")},
+		EmailAddresses: []string{"ops@example.org"}, URIs: []*url.URL{uri},
+	}, 0).SANs
+	if want := []string{"a.example.org", "2001:db8::1", "ops@example.org", "spiffe://example.org/service"}; !slices.Equal(got, want) {
+		t.Errorf("SANs %v, want %v", got, want)
+	}
+}
+
+// Later handshakes dial the address the first one reached, not the name.
+func TestHandshakeDialsPinnedAddress(t *testing.T) {
+	ca := newPKI(t)
+	srv := serveTLS(t, &tls.Config{Certificates: []tls.Certificate{ca.leaf(ecKey(t), time.Now().Add(time.Hour))}})
+	e := endpoint{host: "does-not-resolve.invalid", port: srv.port}
+	a := prober(t).handshake(context.Background(), e, "127.0.0.1", &tls.Config{})
+	if a.outcome != accepted || a.ip != "127.0.0.1" {
+		t.Errorf("outcome %v, ip %q, err %v", a.outcome, a.ip, a.err)
+	}
+	if a := prober(t).handshake(context.Background(), e, "", &tls.Config{}); a.outcome != inconclusive {
+		t.Errorf("an unresolvable name: outcome %v", a.outcome)
 	}
 }

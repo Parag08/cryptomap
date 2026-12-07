@@ -517,6 +517,10 @@ func certificate(c *x509.Certificate, index int) payload.Certificate {
 	for _, ip := range c.IPAddresses {
 		out.SANs = append(out.SANs, ip.String())
 	}
+	out.SANs = append(out.SANs, c.EmailAddresses...)
+	for _, u := range c.URIs {
+		out.SANs = append(out.SANs, u.String())
+	}
 	switch key := c.PublicKey.(type) {
 	case *rsa.PublicKey:
 		out.PubkeyBits = key.N.BitLen()
