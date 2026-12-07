@@ -27,13 +27,25 @@ func parseGoMod(content []byte) ([]Package, error) {
 	}
 	for _, r := range f.Require {
 		mod := r.Mod
+		// As go does: a replacement of this version wins over one of the
+		// whole path.
+		var repl *modfile.Replace
 		for _, rep := range f.Replace {
-			if rep.Old.Path != mod.Path || rep.Old.Version != "" && rep.Old.Version != mod.Version {
+			if rep.Old.Path != r.Mod.Path {
 				continue
 			}
+			if rep.Old.Version == r.Mod.Version {
+				repl = rep
+				break
+			}
+			if rep.Old.Version == "" && repl == nil {
+				repl = rep
+			}
+		}
+		if repl != nil {
+			mod = repl.New
 			// A replacement by a directory has no version.
-			mod = rep.New
-			if rep.New.Version == "" {
+			if repl.New.Version == "" {
 				mod.Path = r.Mod.Path
 			}
 		}

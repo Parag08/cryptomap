@@ -24,8 +24,9 @@ func TestParsers(t *testing.T) {
 		want []Package
 	}{
 		{"gomod/go.mod", []Package{
-			{Go, "example.com/fork", "v1.4.2"}, // replaced by another module
-			{Go, "example.com/local", ""},      // replaced by a directory
+			{Go, "example.com/fork", "v1.4.2"},        // replaced by another module
+			{Go, "example.com/local", ""},             // replaced by a directory
+			{Go, "example.com/pinned-fork", "v1.0.1"}, // the replacement of this version, not of the path
 			{Go, "github.com/cloudflare/circl", "v1.3.7"},
 			{Go, "github.com/open-quantum-safe/liboqs-go", "v0.0.0-20240101000000-abcdef123456"},
 			{Go, "go", "1.23.4"}, // the toolchain directive wins over go

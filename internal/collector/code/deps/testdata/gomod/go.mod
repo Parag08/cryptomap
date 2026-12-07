@@ -13,8 +13,13 @@ require (
 	github.com/cloudflare/circl v1.3.7 // indirect
 	example.com/forked v1.0.0
 	example.com/local v1.2.0
+	example.com/pinned v1.0.0
 )
 
 replace example.com/forked => example.com/fork v1.4.2
 
 replace example.com/local v1.2.0 => ../local
+
+replace example.com/pinned => example.com/pinned v1.9.0
+
+replace example.com/pinned v1.0.0 => example.com/pinned-fork v1.0.1
