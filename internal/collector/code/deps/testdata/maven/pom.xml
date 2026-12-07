@@ -69,5 +69,34 @@
         </dependency>
       </dependencies>
     </profile>
+    <profile>
+      <id>next</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.bouncycastle</groupId>
+          <artifactId>bcprov-ext-jdk18on</artifactId>
+          <version>${bc.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>org.bouncycastle</groupId>
+          <artifactId>bcutil-jdk18on</artifactId>
+          <version>${bc.util.version}</version>
+        </dependency>
+      </dependencies>
+      <properties>
+        <bc.version>1.80</bc.version>
+        <bc.util.version>1.81</bc.util.version>
+      </properties>
+    </profile>
+    <profile>
+      <id>other</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.bouncycastle</groupId>
+          <artifactId>bcmail-jdk18on</artifactId>
+          <version>${bc.util.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
   </profiles>
 </project>

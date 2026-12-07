@@ -93,10 +93,13 @@ func TestParsers(t *testing.T) {
 		}},
 		{"maven/pom.xml", []Package{
 			{Maven, "com.example:billing-api", "2.3.0"},
-			{Maven, "com.nimbusds:nimbus-jose-jwt", ""}, // property not in this file
+			{Maven, "com.nimbusds:nimbus-jose-jwt", ""},    // property not in this file
+			{Maven, "org.bouncycastle:bcmail-jdk18on", ""}, // a property of another profile
 			{Maven, "org.bouncycastle:bcpkix-jdk18on", "1.78.1"},
+			{Maven, "org.bouncycastle:bcprov-ext-jdk18on", "1.80"}, // its profile's property, not the project's
 			{Maven, "org.bouncycastle:bcprov-jdk15on", "1.70"},
 			{Maven, "org.bouncycastle:bcprov-jdk18on", "1.78.1"}, // once: the managed version
+			{Maven, "org.bouncycastle:bcutil-jdk18on", "1.81"},
 			{Maven, "org.springframework.boot:spring-boot-starter", ""},
 		}},
 		{"gradle/build.gradle", []Package{

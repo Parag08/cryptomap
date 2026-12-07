@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"strings"
 )
@@ -13,12 +14,17 @@ import (
 // parsePOM reads pom.xml: every <dependency> of the file, wherever it is
 // (dependencies, dependencyManagement, profiles, plugins). A version given as
 // ${property} is resolved from the file's own <properties>; one that comes
-// from a parent POM or a BOM is unknown.
+// from a parent POM or a BOM is unknown. Inside a <profile>, the profile's
+// own <properties> come before the project's.
 func parsePOM(content []byte) ([]Package, error) {
 	dec := xml.NewDecoder(bytes.NewReader(content))
 	props := map[string]string{}
-	type dep struct{ group, artifact, version string }
+	type dep struct {
+		group, artifact, version string
+		profile                  map[string]string // the properties of its profile, if it is in one
+	}
 	var deps []dep
+	var profile map[string]string
 	var cur *dep
 	var stack []string
 	var text strings.Builder
@@ -34,8 +40,11 @@ func parsePOM(content []byte) ([]Package, error) {
 		case xml.StartElement:
 			stack = append(stack, t.Name.Local)
 			text.Reset()
-			if t.Name.Local == "dependency" {
-				cur = &dep{}
+			switch {
+			case t.Name.Local == "dependency":
+				cur = &dep{profile: profile}
+			case len(stack) == 3 && stack[0] == "project" && stack[1] == "profiles" && t.Name.Local == "profile":
+				profile = map[string]string{}
 			}
 		case xml.CharData:
 			text.Write(t)
@@ -60,6 +69,10 @@ func parsePOM(content []byte) ([]Package, error) {
 				}
 			case depth == 3 && stack[0] == "project" && stack[1] == "properties":
 				props[t.Name.Local] = value
+			case depth == 5 && profile != nil && stack[3] == "properties":
+				profile[t.Name.Local] = value
+			case depth == 3 && profile != nil && t.Name.Local == "profile":
+				profile = nil
 			case depth == 2 && stack[0] == "project" && (t.Name.Local == "version" || t.Name.Local == "groupId"):
 				props["project."+t.Name.Local] = value
 			}
@@ -67,11 +80,18 @@ func parsePOM(content []byte) ([]Package, error) {
 	}
 	var out []Package
 	for _, d := range deps {
-		group, artifact := resolveProps(d.group, props), resolveProps(d.artifact, props)
+		// A profile's properties may be declared after its dependencies, so
+		// they are applied only now.
+		scope := props
+		if len(d.profile) > 0 {
+			scope = maps.Clone(props)
+			maps.Copy(scope, d.profile)
+		}
+		group, artifact := resolveProps(d.group, scope), resolveProps(d.artifact, scope)
 		if group == "" || artifact == "" {
 			continue
 		}
-		out = append(out, Package{Maven, group + ":" + artifact, exactVersion(resolveProps(d.version, props))})
+		out = append(out, Package{Maven, group + ":" + artifact, exactVersion(resolveProps(d.version, scope))})
 	}
 	return out, nil
 }
