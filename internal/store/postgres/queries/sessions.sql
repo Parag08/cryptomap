@@ -7,9 +7,10 @@ RETURNING *;
 -- Resolves a cookie to its user and organization. Expired sessions and
 -- disabled users do not match. The token hash is the credential, so there is
 -- no organization to filter by yet; the result carries it.
-SELECT s.id AS session_id, s.expires_at, u.id AS user_id, u.org_id, u.email, u.role
+SELECT s.id AS session_id, s.expires_at, u.id AS user_id, u.org_id, o.name AS org_name, u.email, u.role
 FROM sessions s
 JOIN users u ON u.id = s.user_id
+JOIN orgs o ON o.id = u.org_id
 WHERE s.token_hash = $1
   AND s.expires_at > now()
   AND u.disabled_at IS NULL;

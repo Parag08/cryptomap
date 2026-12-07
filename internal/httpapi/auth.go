@@ -1,0 +1,223 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+
+	"github.com/a-h/templ"
+
+	"github.com/Parag08/cryptomap/internal/auth"
+	"github.com/Parag08/cryptomap/internal/service"
+	"github.com/Parag08/cryptomap/internal/web"
+)
+
+// Authenticator is the part of the auth service the HTTP layer uses.
+type Authenticator interface {
+	Login(ctx context.Context, email, password, ip, userAgent string) (auth.Session, error)
+	Authenticate(ctx context.Context, token string) (auth.Identity, error)
+	Logout(ctx context.Context, token string) error
+}
+
+// sessionCookie holds the session token. __Host- requires Secure, Path=/ and
+// no Domain, so a sibling subdomain cannot set or read it.
+const sessionCookie = "__Host-cryptomap_session"
+
+const (
+	loginPath = "/login"
+	homePath  = "/"
+)
+
+type authHandlers struct {
+	auth    Authenticator
+	log     *slog.Logger
+	proxies []netip.Prefix
+}
+
+// render writes an HTML page. Pages carry per-user content and CSRF tokens,
+// so they are never cached.
+func render(w http.ResponseWriter, r *http.Request, log *slog.Logger, status int, page templ.Component) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := page.Render(r.Context(), w); err != nil {
+		log.ErrorContext(r.Context(), "render page", "error", err.Error(), "request_id", RequestID(r.Context()))
+	}
+}
+
+func (a *authHandlers) serverError(w http.ResponseWriter, r *http.Request, what string, err error) {
+	a.log.ErrorContext(r.Context(), what, "error", err.Error(), "request_id", RequestID(r.Context()))
+	http.Error(w, "internal server error", http.StatusInternalServerError)
+}
+
+func setSessionCookie(w http.ResponseWriter, s auth.Session) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: s.Token, Path: "/", Expires: s.ExpiresAt,
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func sessionToken(r *http.Request) string {
+	if ck, err := r.Cookie(sessionCookie); err == nil {
+		return ck.Value
+	}
+	return ""
+}
+
+// requireSession lets a request through only with a live session, and puts
+// the signed-in user, with the organization that scopes every query, into
+// the request context.
+func (a *authHandlers) requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := sessionToken(r)
+		id, err := a.auth.Authenticate(r.Context(), token)
+		if errors.Is(err, service.ErrNoSession) {
+			if token != "" {
+				clearSessionCookie(w) // expired or revoked
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			// A browser asking for a page goes to the login form; anything else
+			// (htmx, API clients, scrapers) gets a plain 401.
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") {
+				http.Redirect(w, r, loginPath, http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "sign in required", http.StatusUnauthorized)
+			return
+		}
+		if err != nil {
+			a.serverError(w, r, "authenticate", err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.WithIdentity(r.Context(), id)))
+	})
+}
+
+func (a *authHandlers) loginForm(w http.ResponseWriter, r *http.Request) {
+	// Already signed in: nothing to do here.
+	if _, err := a.auth.Authenticate(r.Context(), sessionToken(r)); err == nil {
+		http.Redirect(w, r, homePath, http.StatusSeeOther)
+		return
+	}
+	render(w, r, a.log, http.StatusOK, web.Login(web.LoginView{CSRFField: CSRFField, CSRFToken: CSRFToken(r.Context())}))
+}
+
+func (a *authHandlers) login(w http.ResponseWriter, r *http.Request) {
+	email := r.PostFormValue("email")
+	sess, err := a.auth.Login(r.Context(), email, r.PostFormValue("password"), clientIP(r, a.proxies), r.UserAgent())
+
+	status := http.StatusUnauthorized
+	switch {
+	case err == nil:
+		setSessionCookie(w, sess)
+		w.Header().Set("Cache-Control", "no-store")
+		// Always the home page: a redirect target taken from the request
+		// would be an open redirect.
+		http.Redirect(w, r, homePath, http.StatusSeeOther)
+		return
+	case errors.Is(err, service.ErrRateLimited):
+		status = http.StatusTooManyRequests
+		w.Header().Set("Retry-After", "60")
+	case errors.Is(err, service.ErrInvalidCredentials):
+	default:
+		a.serverError(w, r, "login", err)
+		return
+	}
+	if len(email) > 254 {
+		email = ""
+	}
+	msg := []rune(err.Error())
+	render(w, r, a.log, status, web.Login(web.LoginView{
+		CSRFField: CSRFField, CSRFToken: CSRFToken(r.Context()), Email: email,
+		Error: strings.ToUpper(string(msg[:1])) + string(msg[1:]) + ".",
+	}))
+}
+
+func (a *authHandlers) logout(w http.ResponseWriter, r *http.Request) {
+	if err := a.auth.Logout(r.Context(), sessionToken(r)); err != nil {
+		a.serverError(w, r, "logout", err)
+		return
+	}
+	clearSessionCookie(w)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, loginPath, http.StatusSeeOther)
+}
+
+// page serves one dashboard page inside the app shell.
+func (a *authHandlers) page(p web.Page) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _ := auth.FromContext(r.Context()) // set by requireSession
+		render(w, r, a.log, http.StatusOK, web.EmptyPage(web.ShellView{
+			CSRFField: CSRFField, CSRFToken: CSRFToken(r.Context()),
+			OrgName: id.OrgName, UserEmail: id.Email, Pages: web.Pages(), Current: p,
+		}))
+	}
+}
+
+// clientIP is the address the login rate limit counts against. Behind a
+// reverse proxy every connection comes from the proxy, so when the peer is a
+// trusted proxy the client is the last X-Forwarded-For entry that is not one.
+// The header is ignored from any other peer: a client could forge it to dodge
+// the limit.
+func clientIP(r *http.Request, trusted []netip.Prefix) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	if !isTrusted(peer, trusted) {
+		return peer.String()
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break // garbage: trust nothing further left
+		}
+		if hop = hop.Unmap(); !isTrusted(hop, trusted) {
+			return hop.String()
+		}
+	}
+	return peer.String()
+}
+
+func isTrusted(addr netip.Addr, trusted []netip.Prefix) bool {
+	for _, p := range trusted {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseTrustedProxies turns the configured list of IPs and CIDRs into prefixes.
+func ParseTrustedProxies(items []string) ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(items))
+	for _, item := range items {
+		if p, err := netip.ParsePrefix(item); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, errors.New("CRYPTOMAP_HTTP_TRUSTED_PROXIES: " + item + " is not an IP address or CIDR")
+		}
+		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return out, nil
+}

@@ -17,16 +17,39 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Parag08/cryptomap/internal/auth"
 	"github.com/Parag08/cryptomap/internal/httpapi"
+	"github.com/Parag08/cryptomap/internal/service"
 )
 
 type ready struct{ err error }
 
 func (r ready) Ready(context.Context) error { return r.err }
 
+// signedIn is a fake auth service that accepts one fixed session token, so the
+// server tests can reach routes behind the session check. The real service is
+// exercised in auth_test.go.
+type signedIn struct{}
+
+const fakeSession = "fake-session-token"
+
+func (signedIn) Login(context.Context, string, string, string, string) (auth.Session, error) {
+	return auth.Session{}, service.ErrInvalidCredentials
+}
+
+func (signedIn) Authenticate(_ context.Context, token string) (auth.Identity, error) {
+	if token != fakeSession {
+		return auth.Identity{}, service.ErrNoSession
+	}
+	return auth.Identity{OrgName: "Acme Corp", Email: "alice@example.com", Role: auth.RoleAdmin}, nil
+}
+
+func (signedIn) Logout(context.Context, string) error { return nil }
+
 type harness struct {
 	handler http.Handler
 	logs    *bytes.Buffer
+	anon    bool // send no session cookie
 }
 
 func newHarness(t *testing.T, mod func(*httpapi.Options)) harness {
@@ -35,6 +58,7 @@ func newHarness(t *testing.T, mod func(*httpapi.Options)) harness {
 	o := httpapi.Options{
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 		Ready:  ready{},
+		Auth:   signedIn{},
 		Static: fstest.MapFS{
 			"css/app.css": {Data: []byte(strings.Repeat("body{margin:0}\n", 200))},
 		},
@@ -59,6 +83,9 @@ func newHarness(t *testing.T, mod func(*httpapi.Options)) harness {
 }
 
 func (h harness) do(req *http.Request) *http.Response {
+	if !h.anon {
+		req.AddCookie(requestCookie("__Host-cryptomap_session", fakeSession))
+	}
 	rec := httptest.NewRecorder()
 	h.handler.ServeHTTP(rec, req)
 	return rec.Result()

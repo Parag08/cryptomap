@@ -1,0 +1,62 @@
+/* Design tokens from docs/DESIGN.md. Templates and app.css use these
+   variables only, so the theme changes here and nowhere else. */
+:root {
+  --bg: #F7F7F5;
+  --surface: #FFFFFF;
+  --surface-2: #EFEFEC;
+  --border: #DEDED9;
+  --text: #16181D;
+  --text-muted: #5E636E;
+  --accent: #3B5BDB;
+  --on-accent: #FFFFFF;
+
+  --st-vulnerable: #C92A2A;
+  --st-weakened: #B35C00;
+  --st-unknown: #6B6F78;
+  --st-hybrid: #1971C2;
+  --st-safe: #2B8A3E;
+
+  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-28: 28px;
+  --fs-44: 44px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+
+  --sidebar-width: 220px;
+  --content-max: 1280px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0F1115;
+    --surface: #171A21;
+    --surface-2: #1F232C;
+    --border: #2A2F3A;
+    --text: #E6E8EC;
+    --text-muted: #9097A3;
+    --accent: #7C93F0;
+    --on-accent: #0F1115;
+
+    --st-vulnerable: #FF6B6B;
+    --st-weakened: #FFA94D;
+    --st-unknown: #A0A6B1;
+    --st-hybrid: #74C0FC;
+    --st-safe: #69DB7C;
+  }
+}

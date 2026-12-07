@@ -349,6 +349,7 @@ CRYPTOMAP_DATABASE_URL, CRYPTOMAP_SECRET_KEY, CRYPTOMAP_HTTP_ADDR
 CRYPTOMAP_ENV, CRYPTOMAP_LOG_LEVEL, CRYPTOMAP_SESSION_TTL, CRYPTOMAP_LOGIN_RATE_PER_MINUTE
 CRYPTOMAP_HTTP_{READ_HEADER,READ,WRITE,IDLE,REQUEST,SHUTDOWN}_TIMEOUT, CRYPTOMAP_HTTP_MAX_BODY_BYTES
 CRYPTOMAP_ORG_NAME
+CRYPTOMAP_PASSWORD_MIN_LENGTH, CRYPTOMAP_ARGON2_{MEMORY_KIB,TIME,THREADS}
 CRYPTOMAP_USER_AGENT, CRYPTOMAP_SSH_CLIENT_BANNER
 CRYPTOMAP_SCAN_CONCURRENCY, CRYPTOMAP_SCAN_RATE_PER_HOST, CRYPTOMAP_SCAN_TIMEOUT
 CRYPTOMAP_SCAN_PORTS, CRYPTOMAP_TLS_PROBE_GROUPS, CRYPTOMAP_DNS_RESOLVERS
@@ -357,7 +358,7 @@ CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS
 CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
 CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
 # optional, no default
-CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR
+CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES
 ```
 
 ## 10. Security of Cryptomap itself
@@ -373,4 +374,9 @@ Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a 
 - CSRF protection on dashboard forms; secure, HTTP-only, SameSite cookies; strict CSP.
   - CSRF is a signed double-submit token: a `__Host-` cookie whose value must come back in the `csrf_token` form field or the `X-CSRF-Token` header on every request that is not GET/HEAD/OPTIONS. The token is HMAC-signed with a key derived from `CRYPTOMAP_SECRET_KEY`, so a cookie planted from another subdomain is rejected.
   - The CSP is same-origin only (`default-src 'self'`, no inline scripts or styles, `frame-ancestors 'none'`, `form-action 'self'`), set on every response together with `nosniff`, `X-Frame-Options: DENY`, HSTS and a same-origin referrer policy.
+  - Login: the session token is 256 random bits in a `__Host-` cookie (Secure, HTTP-only, SameSite=Lax); the database keeps only its SHA-256, so a database leak opens no session. Sessions last `CRYPTOMAP_SESSION_TTL`; a password reset or disabling the user ends them all.
+  - Every login failure (wrong password, unknown email, disabled user) gives the same response and costs one argon2id hash, so neither the page nor its timing reveals which emails exist. Failed attempts are limited to `CRYPTOMAP_LOGIN_RATE_PER_MINUTE` per email and per client IP; the counters are in memory, per process.
+  - The client IP is the TCP peer. `X-Forwarded-For` is believed only when the peer is listed in `CRYPTOMAP_HTTP_TRUSTED_PROXIES`; set it to the reverse proxy's address when one sits in front, or every user shares the proxy's limit.
+  - Every route requires a session except `/login`, `/healthz`, `/readyz` and `/static`. That includes `/metrics`. A test walks the router and fails if a new route is reachable without one.
+  - Passwords are set only through `cryptomap admin`, read from a prompt or stdin and never from a flag. The argon2id costs are configuration and are recorded in each hash, so changing them does not invalidate stored passwords.
   - Request logs carry method, path, matched route, status, size, duration and a server-generated request ID. Query strings, headers and cookies are never logged.
