@@ -85,6 +85,7 @@ UI calls `internal/service`, the same layer as the API (no duplicated queries). 
 
 - Multi-stage `deploy/docker/Dockerfile`: build static binary; runtime image with ca-certificates (Semgrep is added in Week 3); runs as non-root.
 - Root `docker-compose.yml`: `cryptomap` + `postgres:16` with healthchecks; `.env` driven.
+- The `cryptomap` service must have both `build:` (context `.`, file `deploy/docker/Dockerfile`) and `image: ${CRYPTOMAP_IMAGE}`, plus `env_file: .env`; add `CRYPTOMAP_IMAGE=cryptomap:dev` to `.env.example`. Merging this task to `main` switches on continuous deploy to the VM (`.github/workflows/deploy.yml`, `docs/deploy.md`), which sets `CRYPTOMAP_IMAGE` to the GHCR image and runs `docker compose up -d --no-build`. Must fit in 1 GB RAM (tune Postgres).
 
 **Done when:** `docker compose up` from a clean clone with the three required variables set reaches the login page.
 

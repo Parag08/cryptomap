@@ -4,7 +4,7 @@
 # Repo secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
 # Repo variable: DEPLOY_DIR (app directory on the VM)
 #
-# Until deploy/docker/Dockerfile and docker-compose.yml exist (task W3-07),
+# Until deploy/docker/Dockerfile and docker-compose.yml exist (task W2-09),
 # the build is skipped and the deploy job only checks it can reach the VM.
 name: deploy
 
@@ -36,7 +36,7 @@ jobs:
             owner="${GITHUB_REPOSITORY_OWNER,,}"
             echo "image=ghcr.io/${owner}/cryptomap:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::No deploy/docker/Dockerfile + docker-compose.yml yet (W3-07); skipping build."
+            echo "::notice::No deploy/docker/Dockerfile + docker-compose.yml yet (W2-09); skipping build."
           fi
 
       - if: steps.meta.outputs.image != ''
@@ -101,7 +101,7 @@ jobs:
           ssh vm "set -e; cd '${DEPLOY_DIR}'
             sed -i '/^CRYPTOMAP_IMAGE=/d' .env && echo 'CRYPTOMAP_IMAGE=${IMAGE}' >> .env
             docker compose pull
-            docker compose up -d --remove-orphans
+            docker compose up -d --no-build --remove-orphans
             docker image prune -f >/dev/null
             docker logout ghcr.io >/dev/null
             docker compose ps"
@@ -111,5 +111,5 @@ jobs:
           if [[ -n "$IMAGE" ]]; then
             echo "Deployed \`$IMAGE\` to the VM." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "VM reachable; nothing to deploy until W3-07 adds the Dockerfile and docker-compose.yml." >> "$GITHUB_STEP_SUMMARY"
+            echo "VM reachable; nothing to deploy until W2-09 adds the Dockerfile and docker-compose.yml." >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -14,12 +14,12 @@
 1. **build**: if `deploy/docker/Dockerfile` and `docker-compose.yml` exist, builds a `linux/amd64` image and pushes it to GHCR as `ghcr.io/parag08/cryptomap:<commit sha>` and `:main`.
 2. **deploy**: SSHes to the VM with a dedicated deploy key, copies `docker-compose.yml` (and `deploy/caddy/` if present) to `/opt/cryptomap`, writes `CRYPTOMAP_IMAGE=<image>` into `/opt/cryptomap/.env`, then `docker compose pull && docker compose up -d`.
 
-Until W3-07 adds the Dockerfile and compose file, the build is skipped and the deploy job only verifies it can reach the VM.
+Until W2-09 adds the Dockerfile and compose file, the build is skipped and the deploy job only verifies it can reach the VM.
 
-### Contract the app must follow (W3-07)
+### Contract the app must follow (W2-09)
 
 - Dockerfile at `deploy/docker/Dockerfile`, build context = repo root.
-- Root `docker-compose.yml`; the app service uses `image: ${CRYPTOMAP_IMAGE}` (no `build:` in the deployed compose file).
+- Root `docker-compose.yml`; the app service has `image: ${CRYPTOMAP_IMAGE}` and `build:` (for local dev, where `.env` sets `CRYPTOMAP_IMAGE=cryptomap:dev`). The VM never builds: it runs `docker compose up -d --no-build`.
 - All runtime config comes from `/opt/cryptomap/.env` on the VM (Compose reads it automatically; pass it to the app with `env_file: .env`). The workflow manages only `CRYPTOMAP_IMAGE`; every other value is set by hand on the VM and never committed.
 - Keep memory low: the VM has 1 GB RAM. Tune Postgres (`shared_buffers=128MB`, etc.) and keep Semgrep scans bounded.
 
