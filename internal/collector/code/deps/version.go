@@ -29,7 +29,7 @@ var (
 		goToolchain: regexp.MustCompile(`^(?:rc|beta)\d`),
 		// PEP 440: 1.0a1, 1.0b1, 1.0rc1, 1.0.dev1 and their spellings.
 		// 1.0.post1 and 1.0-1 come after the release.
-		PyPI: regexp.MustCompile(`^[-._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)[-._]?\d*(?:$|[-._])`),
+		PyPI: regexp.MustCompile(`^[-._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)`),
 		// Maven qualifiers that come before the release; any other
 		// (1.0-jre, 1.0.Final) is taken for the release.
 		Maven: regexp.MustCompile(`^[-._]?(?:alpha|beta|milestone|rc|cr|snapshot|[abm]\d)`),

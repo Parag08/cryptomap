@@ -238,7 +238,9 @@ func TestVersions(t *testing.T) {
 		{PyPI, "48.0.0.dev1", "48.0.0", false},
 		{PyPI, "48.0.0b2", "48.0.0", false},
 		{PyPI, "48.0.0-alpha.1", "48.0.0", false},
+		{PyPI, "48.0.0rc1dev1", "48.0.0", false},
 		{PyPI, "48.0.0.post1", "48.0.0", true},
+		{PyPI, "48.0.0.post1.dev1", "48.0.0", true},
 		{PyPI, "48.0.0-1", "48.0.0", true}, // a post-release
 		{PyPI, "48.0.0+local", "48.0.0", true},
 	} {
