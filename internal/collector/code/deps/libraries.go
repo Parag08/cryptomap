@@ -93,7 +93,7 @@ func LoadLibraries(fsys fs.FS) (*Libraries, error) {
 		}
 		switch l.Support {
 		case SupportVersion:
-			v, ok := parseVersion(l.MinVersion)
+			v, ok := parseVersion(l.ordering(), l.MinVersion)
 			if !ok || v.pre {
 				return nil, fail("min_version %q is not a release version", l.MinVersion)
 			}
@@ -107,6 +107,14 @@ func LoadLibraries(fsys fs.FS) (*Libraries, error) {
 		}
 	}
 	return &Libraries{libs: file.Libraries}, nil
+}
+
+// ordering is the ecosystem whose rules order the library's versions.
+func (lib Library) ordering() string {
+	if lib.Ecosystem == Go && lib.Name == GoToolchain {
+		return goToolchain
+	}
+	return lib.Ecosystem
 }
 
 // Find returns the entry for a package; the first that matches wins.
@@ -129,7 +137,7 @@ func (lib Library) Meets(v string) (meets, known bool) {
 	case SupportNone:
 		return false, true
 	case SupportVersion:
-		if parsed, ok := parseVersion(v); ok {
+		if parsed, ok := parseVersion(lib.ordering(), v); ok {
 			return parsed.atLeast(lib.minimum), true
 		}
 	}

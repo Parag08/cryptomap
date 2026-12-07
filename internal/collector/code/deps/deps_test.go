@@ -201,45 +201,60 @@ func TestIsManifest(t *testing.T) {
 
 func TestVersions(t *testing.T) {
 	for _, tc := range []struct {
-		v, minimum string
-		want       bool
+		ecosystem, v, minimum string
+		want                  bool
 	}{
-		{"1.79", "1.79", true},
-		{"1.78.1", "1.79", false},
-		{"1.80", "1.79", true},
-		{"1.9", "1.79", false}, // numbers, not text
-		{"1.79.0", "1.79", true},
-		{"1.24", "1.24.0", true},
-		{"2", "1.79", true},
-		{"v6.1.0", "6.1.0", true},
-		{"v0.0.0-20240101000000-abcdef123456", "0.1.0", false},
-		{"6.1.0-rc.1", "6.1.0", false},
-		{"6.1.1-rc.1", "6.1.0", true},
-		{"6.1.0+build.5", "6.1.0", true},
-		{"48.0.0rc1", "48.0.0", false},
-		{"48.0.0.dev1", "48.0.0", false},
-		{"48.0.0b2", "48.0.0", false},
-		{"48.0.0.post1", "48.0.0", true},
-		{"1.79-SNAPSHOT", "1.79", false},
-		{"1.79-M1", "1.79", false},
-		{"33.0.0-jre", "33.0.0", true},
-		{"5.3.0.Final", "5.3.0", true},
-		{"1.24rc1", "1.24", false},
-		{"1.24.1-custom", "1.24", true},
+		{Maven, "1.79", "1.79", true},
+		{Maven, "1.78.1", "1.79", false},
+		{Maven, "1.80", "1.79", true},
+		{Maven, "1.9", "1.79", false}, // numbers, not text
+		{Maven, "1.79.0", "1.79", true},
+		{Maven, "2", "1.79", true},
+		{Maven, "1.79-SNAPSHOT", "1.79", false},
+		{Maven, "1.79-M1", "1.79", false},
+		{Maven, "1.79-RC2", "1.79", false},
+		{Maven, "1.79.Beta1", "1.79", false},
+		{Maven, "33.0.0-jre", "33.0.0", true},
+		{Maven, "5.3.0.Final", "5.3.0", true},
+		{NPM, "6.1.0", "6.1.0", true},
+		{NPM, "6.1.0-rc.1", "6.1.0", false},
+		{NPM, "6.1.0-next.1", "6.1.0", false},
+		{NPM, "6.1.0-0", "6.1.0", false},
+		{NPM, "6.1.1-rc.1", "6.1.0", true},
+		{NPM, "6.1.0+build.5", "6.1.0", true},
+		{Go, "v6.1.0", "6.1.0", true},
+		{Go, "v0.0.0-20240101000000-abcdef123456", "0.1.0", false},
+		{Go, "v1.2.0-0.20240101000000-abcdef123456", "1.2.0", false},
+		{Go, "v2.0.0+incompatible", "2.0.0", true},
+		{goToolchain, "1.24", "1.24.0", true},
+		{goToolchain, "1.24rc1", "1.24", false},
+		{goToolchain, "1.24beta1", "1.24", false},
+		{goToolchain, "1.24.1-custom", "1.24", true},
+		{goToolchain, "1.24-custom", "1.24", true},
+		{PyPI, "48.0.0rc1", "48.0.0", false},
+		{PyPI, "48.0.0.dev1", "48.0.0", false},
+		{PyPI, "48.0.0b2", "48.0.0", false},
+		{PyPI, "48.0.0-alpha.1", "48.0.0", false},
+		{PyPI, "48.0.0.post1", "48.0.0", true},
+		{PyPI, "48.0.0-1", "48.0.0", true}, // a post-release
+		{PyPI, "48.0.0+local", "48.0.0", true},
 	} {
-		v, ok := parseVersion(tc.v)
-		m, ok2 := parseVersion(tc.minimum)
+		v, ok := parseVersion(tc.ecosystem, tc.v)
+		m, ok2 := parseVersion(tc.ecosystem, tc.minimum)
 		if !ok || !ok2 {
 			t.Errorf("%q or %q does not parse", tc.v, tc.minimum)
 			continue
 		}
 		if got := v.atLeast(m); got != tc.want {
-			t.Errorf("%s at least %s = %v, want %v", tc.v, tc.minimum, got, tc.want)
+			t.Errorf("%s: %s at least %s = %v, want %v", tc.ecosystem, tc.v, tc.minimum, got, tc.want)
 		}
 	}
 	for _, bad := range []string{"", "latest", "^1.2.3", ">=1.0", "1!2.0", "${bc.version}", "$bcVersion", "x.y.z", "99999999999999999999.1"} {
-		if _, ok := parseVersion(bad); ok {
+		if _, ok := parseVersion(PyPI, bad); ok {
 			t.Errorf("%q parsed as a version", bad)
 		}
+	}
+	if _, ok := parseVersion("cargo", "1.0.0"); ok {
+		t.Error("a version of an unknown ecosystem parsed")
 	}
 }
