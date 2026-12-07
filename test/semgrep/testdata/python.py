@@ -21,6 +21,13 @@ oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256()
 pss = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32)
 # ruleid: cryptomap.python.cryptography-rsa-sign-padding
 pkcs = padding.PKCS1v15()
+# PKCS1v15 is a signature padding unless it is passed to encrypt or decrypt.
+# ruleid: cryptomap.python.cryptography-rsa-sign-padding
+sig2 = key.sign(b"m", padding.PKCS1v15(), hashes.SHA256())
+# ruleid: cryptomap.python.cryptography-rsa-oaep
+sealed = key.public_key().encrypt(b"m", padding.PKCS1v15())
+# ruleid: cryptomap.python.cryptography-rsa-oaep
+opened = key.decrypt(sealed, padding.PKCS1v15())
 # ruleid: cryptomap.python.cryptography-x25519
 x = x25519.X25519PrivateKey.generate()
 # ruleid: cryptomap.python.cryptography-ed25519
@@ -34,6 +41,14 @@ params = dh.generate_parameters(generator=2, key_size=2048)
 RSA.generate(2048)
 # ruleid: cryptomap.python.pycryptodome-ecc
 ECC.generate(curve="P-256")
+# ruleid: cryptomap.python.pycryptodome-ed25519
+ECC.generate(curve="Ed25519")
+# ruleid: cryptomap.python.pycryptodome-ed448
+ECC.generate(curve="ed448")
+# ruleid: cryptomap.python.pycryptodome-x25519
+ECC.generate(curve="Curve25519")
+# ruleid: cryptomap.python.pycryptodome-x448
+ECC.generate(curve="Curve448")
 # ruleid: cryptomap.python.pycryptodome-dsa
 DSA.generate(2048)
 

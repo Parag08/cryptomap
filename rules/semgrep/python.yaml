@@ -47,12 +47,18 @@ rules:
   - id: cryptomap.python.cryptography-rsa-oaep
     languages: [python]
     severity: WARNING
-    message: "RSA-OAEP encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    message: "RSA encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
     metadata:
       algorithm: "rsa"
       purpose: encryption
       cryptomap_rule: pq.code.asym-call
-    pattern: "cryptography.hazmat.primitives.asymmetric.padding.OAEP(...)"
+    pattern-either:
+      - pattern: "cryptography.hazmat.primitives.asymmetric.padding.OAEP(...)"
+      - patterns:
+          - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
+          - pattern-either:
+              - pattern-inside: "$K.encrypt(...)"
+              - pattern-inside: "$K.decrypt(...)"
   - id: cryptomap.python.cryptography-rsa-sign-padding
     languages: [python]
     severity: WARNING
@@ -61,9 +67,12 @@ rules:
       algorithm: "rsa"
       purpose: signature
       cryptomap_rule: pq.code.asym-call
-    pattern-either:
-      - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PSS(...)"
-      - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
+    patterns:
+      - pattern-either:
+          - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PSS(...)"
+          - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
+      - pattern-not-inside: "$K.encrypt(...)"
+      - pattern-not-inside: "$K.decrypt(...)"
   - id: cryptomap.python.cryptography-x25519
     languages: [python]
     severity: WARNING
@@ -119,9 +128,73 @@ rules:
       algorithm: "ecdsa"
       purpose: unknown
       cryptomap_rule: pq.code.asym-call
-    pattern-either:
-      - pattern: "Crypto.PublicKey.ECC.generate(...)"
-      - pattern: "Cryptodome.PublicKey.ECC.generate(...)"
+    patterns:
+      - pattern-either:
+          - pattern: "Crypto.PublicKey.ECC.generate(...)"
+          - pattern: "Cryptodome.PublicKey.ECC.generate(...)"
+      # The Edwards and Montgomery curves have their own rules below.
+      - pattern-not: "Crypto.PublicKey.ECC.generate(..., curve=\"=~/(?i)^(ed25519|ed448|curve25519|curve448)$/\", ...)"
+      - pattern-not: "Cryptodome.PublicKey.ECC.generate(..., curve=\"=~/(?i)^(ed25519|ed448|curve25519|curve448)$/\", ...)"
+  - id: cryptomap.python.pycryptodome-ed25519
+    languages: [python]
+    severity: WARNING
+    message: "Ed25519 key generation. Ed25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Crypto.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+          - pattern: "Cryptodome.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "(?i)^ed25519$"
+  - id: cryptomap.python.pycryptodome-ed448
+    languages: [python]
+    severity: WARNING
+    message: "Ed448 key generation. Ed448 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ed448"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Crypto.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+          - pattern: "Cryptodome.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "(?i)^ed448$"
+  - id: cryptomap.python.pycryptodome-x25519
+    languages: [python]
+    severity: WARNING
+    message: "X25519 key generation. X25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Crypto.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+          - pattern: "Cryptodome.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "(?i)^curve25519$"
+  - id: cryptomap.python.pycryptodome-x448
+    languages: [python]
+    severity: WARNING
+    message: "X448 key generation. X448 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-x448"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "Crypto.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+          - pattern: "Cryptodome.PublicKey.ECC.generate(..., curve=\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "(?i)^curve448$"
   - id: cryptomap.python.pycryptodome-dsa
     languages: [python]
     severity: WARNING
