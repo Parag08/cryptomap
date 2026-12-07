@@ -75,22 +75,29 @@ In under one hour of setup, give a security lead:
 |---|---|
 | CORE-1 | All findings normalized into the data model in [ARCHITECTURE.md](ARCHITECTURE.md#data-model). |
 | CORE-2 | Classification per [CLASSIFICATION.md](CLASSIFICATION.md), driven by `data/algorithms.yaml` (no hard-coded algorithm lists in Go). |
-| CORE-3 | Correlation: certificates and keys deduplicated by SPKI fingerprint across sources; an asset keeps all evidence. |
+| CORE-3 | Correlation: certificates deduplicated by certificate fingerprint and keys by SPKI fingerprint across sources; a certificate links to its key; an asset keeps all evidence. |
 | CORE-4 | Risk score and quick-win rules per [RISK_MODEL.md](RISK_MODEL.md). |
-| CORE-5 | Every scan is a `scan_run` with status, timings, counts and errors; findings carry `first_seen` / `last_seen`. |
+| CORE-5 | Every scan is a `scan_run` with status, timings, counts and errors; findings carry `first_seen` / `last_seen`. Re-scanning never duplicates assets, crypto uses or findings. |
+| CORE-7 | Every asset records which sources reported it. A finding is resolved only by a fully successful run that no longer observes it. |
+| CORE-8 | Finding status changes (resolved, reopened, accepted) are recorded with who, when and why. Accepting a finding requires a note and an expiry date. |
+| CORE-9 | A user can set an asset's owner and secrecy lifetime; the risk score uses them. |
+| CORE-10 | All data is scoped to an organization. Phase 1 runs one organization, but the schema and every query carry `org_id`. |
 | CORE-6 | Exports: CycloneDX 1.6 CBOM (JSON), findings JSON, findings CSV. |
 
 ### 5.5 Server, API and dashboard
 
 | ID | Requirement |
 |---|---|
-| UI-1 | Overview: readiness score (0–100), counts by quantum status, breakdown by source, top 10 priorities, quick wins. |
+| UI-1 | Overview: achievable readiness score and total readiness score (0–100, see [RISK_MODEL.md](RISK_MODEL.md#5-readiness-score)), counts by quantum status, breakdown by source, top 10 priorities, quick wins. |
 | UI-2 | Asset explorer: table with filters (source, status, purpose, exposure, owner, text search), sort by risk; detail page with evidence and recommended fix. |
 | UI-3 | Roadmap: findings grouped into waves: *Now (config change)*, *Next (library/code change)*, *Blocked (vendor/platform dependency)*. |
 | UI-4 | Sources page: add domain (with verification flow), AWS account, GitHub org; trigger scans; see scan history. |
 | UI-5 | Exports page: download CBOM / JSON / CSV. |
 | API-1 | JSON REST API under `/api/v1` covering everything the UI does (UI uses the same handlers). OpenAPI spec in `api/openapi.yaml`. |
-| AUTH-1 | Phase 1: single-tenant, admin login with password hash from config + session cookie; API tokens for CLI/CI. |
+| AUTH-1 | Login with email and password against a `users` table (argon2id hashes), server-side sessions in a secure cookie, logout, login rate limiting, CSRF protection on every form. |
+| AUTH-2 | No self sign-up in Phase 1. Users are created and passwords reset from the CLI (`cryptomap admin create-user`, `cryptomap admin reset-password`). Each user belongs to one organization and has a role (`admin`, `member`). |
+| AUTH-3 | API tokens for CLI/CI: created, listed and revoked in the UI, with scopes and an optional expiry; stored hashed. |
+| AUTH-4 | Every page and API route except `/login`, `/healthz`, `/readyz` and static files requires a session or token. |
 
 ### 5.6 CLI
 
@@ -100,6 +107,7 @@ cryptomap scan aws [--profile p | --role-arn arn --external-id id] [--regions ..
 cryptomap scan repo <path|github-url>
 cryptomap serve
 cryptomap migrate
+cryptomap admin create-user | reset-password
 cryptomap version
 ```
 
@@ -108,7 +116,7 @@ cryptomap version
 ## 6. Non-functional requirements
 
 - **Security:** never read or store private keys or secret values; secrets in code findings are redacted. Credentials for connectors encrypted at rest (AES-256-GCM, key from env). Read-only cloud permissions only.
-- **Config:** every parameter comes from environment / `.env` via one settings package. No in-code defaults; startup fails with a clear message listing missing variables. `.env.example` documents every variable.
+- **Config:** every parameter goes through one settings package. Tunable defaults live in an embedded `defaults.env`, overridable from the environment; there are no defaults in Go code. Secrets and deployment values (database URL, secret key, listen address) have no default, and startup fails with a clear message listing every missing variable. `cryptomap scan domain` needs no configuration. `.env.example` documents every variable.
 - **Performance:** external scan of 500 hosts in < 10 minutes at default concurrency; AWS scan of an account with 10 regions in < 5 minutes; repo scan of 1M LOC in < 5 minutes.
 - **Reliability:** a failing host/region/repo is recorded as a scan error, never aborts the whole scan.
 - **Observability:** structured JSON logs (`log/slog`), Prometheus metrics endpoint.
@@ -116,10 +124,12 @@ cryptomap version
 
 ## 7. Out of scope for Phase 1
 
-Identity providers, host agent, internal CAs, Azure/GCP, passive network capture, vendor module, multi-tenancy, SSO, remediation PRs, graph visualization.
+Identity providers, host agent, internal CAs, Azure/GCP, passive network capture, vendor module, hosting more than one organization, self sign-up, email-based password reset, SSO, remediation PRs, graph visualization, the public no-login scanner (see [decisions/README.md](decisions/README.md#open-questions)).
 
 ## 8. Success criteria
 
+- A user created from the CLI can log in, is rate-limited after repeated failures, and cannot reach any page or API route without a session or token.
+- Scanning the same fixtures twice yields identical asset, crypto-use and finding counts.
 - Scanning a test org (fixture domain + LocalStack/mocked AWS + sample repos) produces correct classifications for 100% of fixture cases.
 - Against real public sites: correctly reports PQ hybrid support for at least 3 known-supporting sites (e.g. Cloudflare-fronted, Google) and 3 non-supporting.
 - A new user goes from `docker compose up` to a populated dashboard in under 15 minutes following the README.

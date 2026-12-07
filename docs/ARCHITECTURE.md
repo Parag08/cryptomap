@@ -16,7 +16,7 @@ One Go binary (`cryptomap`) runs as a CLI or as a server. In server mode it host
                  │  ├─ scan.aws    ─▶ collector/aws      ─┼─▶ []Observation        │
                  │  └─ scan.repo   ─▶ collector/code     ─┘          │             │
                  │                                                   ▼             │
-                 │  core/normalize ─▶ core/classify ─▶ core/correlate ─▶ core/risk │
+                 │  core: normalize ─▶ classify ─▶ correlate ─▶ findings ─▶ risk   │
                  │                                                   │             │
                  └───────────────────────────────────────────────────┼─────────────┘
                                                                      ▼
@@ -25,32 +25,43 @@ One Go binary (`cryptomap`) runs as a CLI or as a server. In server mode it host
 
 The CLI runs the same pipeline in-process, without Postgres, and writes the result to a file (an in-memory store implements the same `store.Store` interface).
 
+Pipeline stages: `normalize` turns observations into assets and crypto uses, `classify` assigns quantum status, `correlate` merges the same thing seen by several sources, `findings` evaluates the rules in `data/rules.yaml`, `risk` scores each finding, and `readiness` aggregates the scores per organization.
+
 ## 2. Repository layout
 
 ```
 cryptomap/
 ├── cmd/cryptomap/            # main.go, cobra commands
 ├── internal/
-│   ├── config/               # settings: loads + validates env, no defaults
+│   ├── config/               # settings: embedded defaults + env overrides, validated at startup
+│   │   └── defaults.env      # every tunable default, embedded with go:embed (no defaults in Go code)
 │   ├── model/                # domain types (Observation, Asset, CryptoUse, Finding, ...)
+│   │   └── payload/          # one typed, versioned struct per observation kind (§5.3)
 │   ├── collector/
 │   │   ├── collector.go      # Collector interface
+│   │   ├── registry.go       # collectors register by name; jobs and CLI look them up here
 │   │   ├── external/         # ctlog/, dns/, tlsprobe/, sshprobe/, smtpprobe/
 │   │   ├── aws/              # kms.go, acm.go, elbv2.go, cloudfront.go, apigw.go, iam.go
 │   │   └── code/             # semgrep.go, configfiles.go, deps/ (one parser per ecosystem)
 │   ├── core/
-│   │   ├── normalize/        # Observation -> CryptoUse
+│   │   ├── normalize/        # one file per observation kind: Observation -> assets + CryptoUse
 │   │   ├── classify/         # algorithm registry from data/algorithms.yaml
-│   │   ├── correlate/        # dedupe by fingerprint, attach evidence
-│   │   └── risk/             # scoring, quick wins, waves, readiness score
+│   │   ├── correlate/        # merge across sources, attach evidence, link assets
+│   │   ├── findings/         # rule engine: data/rules.yaml + Go predicates; waves, quick wins
+│   │   ├── risk/             # PQ risk score and severity bands only
+│   │   └── readiness/        # org / source / surface readiness scores and snapshots
 │   ├── store/                # Store interface; postgres/ (sqlc), memory/
+│   ├── auth/                 # users, password hashing, sessions, API tokens
+│   ├── service/              # use cases shared by the JSON API and the dashboard
 │   ├── jobs/                 # river workers
 │   ├── export/               # cyclonedx/, csv/, json/
-│   ├── httpapi/              # handlers, auth, middleware
+│   ├── httpapi/              # handlers, middleware (call service/, never the store directly)
 │   ├── web/                  # templ components, static css/js
 │   └── secrets/              # AES-256-GCM encryption for stored connector credentials
-├── data/
+├── data/                     # embedded in the binary; CRYPTOMAP_DATA_DIR overrides
 │   ├── algorithms.yaml       # algorithm taxonomy (see CLASSIFICATION.md)
+│   ├── rules.yaml            # finding rules: id, wave, difficulty, severity, texts (see RISK_MODEL.md)
+│   ├── risk.yaml             # scoring weights and thresholds
 │   ├── crypto-libraries.yaml # library -> min version with PQ support
 │   └── aws-ssl-policies.yaml # optional cache of ELB policy -> groups
 ├── rules/semgrep/            # go.yaml, java.yaml, python.yaml, js.yaml, config.yaml
@@ -59,6 +70,9 @@ cryptomap/
 ├── deploy/
 │   ├── aws/readonly-policy.json
 │   └── docker/Dockerfile
+├── docs/
+│   ├── decisions/            # one short record per design decision, plus open questions
+│   └── GLOSSARY.md           # the project's terms in one place
 ├── test/
 │   ├── fixtures/             # docker-compose targets: nginx (PQ + classical), openssh, postfix
 │   ├── repos/                # sample repos with known crypto usage
@@ -68,6 +82,8 @@ cryptomap/
 ├── .env.example
 └── AGENTS.md
 ```
+
+Dependency direction: `httpapi` and `web` → `service` → `core`, `store`, `auth`, `jobs`. `collector` imports only `model` and `config`. `core` never imports `collector`, `store/postgres` or `httpapi`.
 
 ## 3. Key libraries
 
@@ -108,6 +124,19 @@ type Collector interface {
 
 Collectors only emit **Observations** (raw facts). They never classify or score. Errors for a single host/region/file are emitted as `model.ScanError` and do not abort the collector.
 
+Each collector registers itself in `collector/registry.go` under its name and the target kinds it handles. Jobs and CLI commands resolve collectors through the registry, so they do not change when a collector is added.
+
+### 4.1 Adding a collector (checklist)
+
+1. A package under `internal/collector/<group>/` that implements `Collector` and registers itself.
+2. One payload struct per new observation kind in `internal/model/payload/`, with a `Version` constant.
+3. One normalizer file per new kind in `internal/core/normalize/`, registered by `ObsKind`.
+4. New algorithm spellings as aliases in `data/algorithms.yaml`.
+5. New finding rules in `data/rules.yaml`; a Go predicate in `core/findings` only if no existing predicate fits.
+6. Fixtures or fakes, plus golden output under `test/golden/`.
+
+Nothing else should need editing. If it does, fix the seam instead of adding a special case.
+
 ## 5. Data model
 
 ### 5.1 Domain types
@@ -123,11 +152,13 @@ type Observation struct {     // raw fact from one collector
 
 type Asset struct {           // a thing that uses crypto
     ID         uuid.UUID
+    OrgID      uuid.UUID
     Type       AssetType       // Endpoint, Certificate, Key, CloudResource, Repo, CodeLocation, Dependency
-    Natural    string          // natural key: "host:port", SPKI sha256, ARN, "repo@path:line", "repo:pkg"
+    Natural    string          // natural key, see the table below
     Name       string
     Exposure   Exposure        // Internet, Internal, Unknown
-    Owner      string
+    OwnerID    *uuid.UUID
+    SecrecyYears *int          // how long the protected data must stay secret; nil = inherit (RISK_MODEL §1a)
     Labels     map[string]string
     FirstSeen, LastSeen time.Time
 }
@@ -140,6 +171,7 @@ type CryptoUse struct {       // one use of one algorithm by one asset
     Status      QuantumStatus  // Vulnerable, Weakened, Safe, Hybrid, Unknown
     Context     string         // "negotiated", "supported", "configured", "code-call", "cert-key", "cert-sig"
     Confidence  float64        // 0..1, see RISK_MODEL.md
+    RegistryVersion int        // version of algorithms.yaml that produced Status
     EvidenceIDs []uuid.UUID
 }
 
@@ -149,6 +181,7 @@ type Finding struct {         // actionable item shown to users
     RuleID      string         // "pq.kex.classical-only", "hygiene.cert.expiring", ...
     Severity    Severity       // Critical, High, Medium, Low, Info
     RiskScore   float64        // 0..100
+    RiskFactors RiskFactors    // U, E, D, C and the inputs behind them, so the score can be explained
     Wave        Wave           // Now, Next, Blocked
     Title, Recommendation string
     CryptoUseIDs []uuid.UUID
@@ -157,22 +190,73 @@ type Finding struct {         // actionable item shown to users
 }
 ```
 
+Natural keys, unique per organization and asset type:
+
+| Asset type | Natural key |
+|---|---|
+| Endpoint | `host:port` |
+| Certificate | SHA-256 of the DER certificate |
+| Key | SHA-256 of the SPKI when the public key is known, otherwise the provider ARN (e.g. a KMS key) |
+| CloudResource | ARN |
+| Repo | `host/org/repo` |
+| CodeLocation | `repo@path:line` |
+| Dependency | `repo:ecosystem:package` |
+
+A certificate and its key are two assets joined by a `uses-key` link. A renewed certificate that keeps its key is a new Certificate asset pointing at the same Key asset, so expiry findings stay per certificate.
+
 ### 5.2 Postgres schema (sketch; migrations are the source of truth)
 
 ```
-sources        (id, kind, ref, display_name, config_encrypted bytea, verified_at, created_at)
-scan_runs      (id, source_id, status, started_at, finished_at, counts jsonb, error text)
-observations   (id, scan_run_id, source, kind, subject jsonb, payload jsonb, observed_at)
-assets         (id, type, natural_key UNIQUE(type,natural_key), name, exposure, owner, labels jsonb, first_seen, last_seen)
-asset_links    (from_asset, to_asset, relation)  -- endpoint->certificate, cert->issuer, repo->dependency
-crypto_uses    (id, asset_id, algorithm, purpose, status, context, confidence, first_seen, last_seen)
-evidence       (crypto_use_id, observation_id)
-findings       (id, asset_id, rule_id, severity, risk_score, wave, title, recommendation, status, first_seen, last_seen)
-domain_verifications (domain, token, verified_at)
-api_tokens     (id, name, hash, created_at, last_used_at)
+-- tenancy and access
+orgs            (id, name, created_at)
+users           (id, org_id, email UNIQUE, password_hash, role, created_at, last_login_at, disabled_at)
+sessions        (id, user_id, token_hash UNIQUE, created_at, expires_at, ip, user_agent)
+api_tokens      (id, org_id, created_by, name, token_hash UNIQUE, scopes text[], expires_at,
+                 created_at, last_used_at, revoked_at)
+
+-- sources and scans
+sources         (id, org_id, kind, ref, display_name, config_encrypted bytea, default_secrecy_years,
+                 verify_token, verified_at, created_at, UNIQUE(org_id, kind, ref))
+scan_runs       (id, org_id, source_id, status, started_at, finished_at, counts jsonb, error text,
+                 registry_version, rules_version)
+observations    (id, org_id, scan_run_id, source, kind, payload_version, subject jsonb, payload jsonb,
+                 observed_at)                      -- partitioned by month on observed_at
+
+-- inventory
+owners          (id, org_id, name, email, UNIQUE(org_id, name))
+assets          (id, org_id, type, natural_key, name, exposure, owner_id, secrecy_years, labels jsonb,
+                 first_seen, last_seen, UNIQUE(org_id, type, natural_key))
+asset_sources   (asset_id, source_id, first_scan_run_id, last_scan_run_id, PRIMARY KEY(asset_id, source_id))
+asset_links     (org_id, from_asset, to_asset, relation, first_seen, last_seen,
+                 PRIMARY KEY(from_asset, to_asset, relation))
+                 -- endpoint->certificate, certificate->key, cert->issuer, repo->dependency
+crypto_uses     (id, org_id, asset_id, algorithm, purpose, status, context, confidence, registry_version,
+                 first_seen, last_seen, last_scan_run_id,
+                 UNIQUE(asset_id, algorithm, purpose, context))
+evidence        (id, crypto_use_id, source, observation_id, observed_at, excerpt jsonb,
+                 UNIQUE(crypto_use_id, source))
+
+-- findings and scores
+findings        (id, org_id, asset_id, rule_id, severity, risk_score, risk_factors jsonb, wave, title,
+                 recommendation, status, first_seen, last_seen, last_scan_run_id, resolved_at,
+                 UNIQUE(asset_id, rule_id))
+finding_crypto_uses (finding_id, crypto_use_id, PRIMARY KEY(finding_id, crypto_use_id))
+finding_events  (id, finding_id, actor_user_id, kind, note, expires_at, created_at)
+readiness_snapshots (id, org_id, scan_run_id, scope, scope_ref, readiness, readiness_achievable,
+                 counts jsonb, created_at)
 ```
 
-Observations are append-only; a retention job prunes them after `CRYPTOMAP_OBSERVATION_RETENTION_DAYS`.
+Rules the schema must uphold:
+
+- **Tenancy.** Every table carries `org_id` directly or through its parent, and every query filters on it. Phase 1 runs with one organization, created at bootstrap, but nothing assumes there is only one. Unique keys always include `org_id`.
+- **Idempotent scans.** Re-scanning upserts on the unique keys above: `first_seen` is kept, `last_seen` and `last_scan_run_id` are updated. A second scan of an unchanged target adds observations only.
+- **Provenance.** `asset_sources` records which sources reported an asset and in which run. Deleting a source removes its rows there, and deletes assets no other source reports.
+- **Resolution.** A crypto use or finding is marked no longer observed only when a run of a source that previously reported its asset finishes `succeeded` and did not see it. A `partial` or `failed` run resolves nothing.
+- **Evidence outlives observations.** Observations are append-only and pruned after `CRYPTOMAP_OBSERVATION_RETENTION_DAYS` by dropping monthly partitions. `evidence` keeps the latest excerpt per crypto use and source (the handshake result, API field or redacted snippet shown in the UI), so pruning never removes what a finding is based on. `observation_id` is a soft reference and may point at a pruned row.
+- **Explainable, recomputable results.** `crypto_uses.registry_version`, `scan_runs.registry_version` / `rules_version` and `findings.risk_factors` record what produced a status or score. When `data/*.yaml` changes, a re-classify job recomputes from stored crypto uses without re-scanning.
+- **Finding history.** Every status change (opened, resolved, reopened, accepted, acceptance expired) is a `finding_events` row with who, when and why. Accepting a finding requires a note and an expiry date.
+- **Domain verification** lives on the source (`verify_token`, `verified_at`); there is no separate table.
+- **Score history.** `readiness_snapshots` holds one row per scope (`org`, `source`, `surface`) after each completed run; the Overview trend reads from it.
 
 ### 5.3 Observation payloads (Phase 1)
 
@@ -183,17 +267,19 @@ Observations are append-only; a retention job prunes them after `CRYPTOMAP_OBSER
 | `SSHKexInit` | host, port, banner, kex[], hostkey[], ciphers_c2s[], macs_c2s[] |
 | `SMTPStartTLS` | host, port, starttls_offered, then embedded TLSHandshake |
 | `KMSKey` | arn, region, key_spec, key_usage, state, aliases[], rotation_enabled, tags |
-| `ACMCert` | arn, region, key_algorithm, domains[], in_use_by[], not_after, type |
+| `ACMCert` | arn, region, key_algorithm, domains[], in_use_by[], not_after, type, sha256_cert, sha256_spki (computed from the public certificate body, `acm:GetCertificate`) |
 | `LBPolicy` | arn, region, listener_port, policy_name, protocols[], ciphers[], pq_hybrid bool |
 | `CloudFrontDist` | id, aliases[], min_protocol, cert_source, acm_arn |
 | `APIGWDomain` | name, region, security_policy, acm_arn |
-| `IAMServerCert` | arn, name, not_after, key_algorithm (parsed from the cert body) |
+| `IAMServerCert` | arn, name, not_after, key_algorithm, sha256_cert, sha256_spki (all parsed from the public cert body) |
 | `CodeMatch` | repo, commit, path, line, rule_id, algorithm_hint, purpose_hint, snippet, language, file_mtime |
 | `Dependency` | repo, ecosystem, name, version, manifest_path, meets_pq_min bool |
 
+Each payload struct carries a version, stored in `observations.payload_version`. A normalizer must accept every version still inside the retention window.
+
 ### 5.4 Correlation rules
 
-1. `Certificate` observations from the TLS probe, ACM and IAM are keyed by `sha256_spki`. One Certificate asset, many evidence rows. Link the endpoint asset to it (`presents`).
+1. `Certificate` observations from the TLS probe, ACM and IAM are keyed by `sha256_cert`: one Certificate asset, many evidence rows. Link the endpoint asset to it (`presents`). Its public key is a Key asset keyed by `sha256_spki`, linked `uses-key`, so key reuse across certificates is visible.
 2. ACM `in_use_by` and CloudFront/APIGW `acm_arn` link cloud resources to the certificate asset (`terminates-with`).
 3. A cloud load balancer DNS name that matches a discovered subdomain's CNAME is linked to the endpoint (`fronted-by`), and the endpoint inherits the LB's owner tag.
 4. A resource is `Exposure=Internet` if it was reached by the external scanner, or it is an internet-facing LB / CloudFront / public APIGW. Otherwise `Internal` for cloud resources and `Unknown` for code.
@@ -228,35 +314,47 @@ Connect, read the server banner, send the client banner (`CRYPTOMAP_SSH_CLIENT_B
 
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/login`, `/logout` | Dashboard session (form post, CSRF-protected) |
 | POST | `/api/v1/sources` | Add a domain / AWS account / GitHub org |
 | POST | `/api/v1/sources/{id}/verify` | Check DNS TXT ownership |
 | POST | `/api/v1/sources/{id}/scans` | Start a scan |
 | GET | `/api/v1/scans/{id}` | Scan status and counts |
 | GET | `/api/v1/assets` | Filterable asset list |
 | GET | `/api/v1/assets/{id}` | Asset with crypto uses, evidence, findings |
+| PATCH | `/api/v1/assets/{id}` | Set owner and secrecy lifetime |
+| POST | `/api/v1/findings/{id}/accept` | Accept a finding with a note and expiry |
 | GET | `/api/v1/findings` | Filterable, sortable by risk |
 | GET | `/api/v1/summary` | Readiness score and dashboard numbers |
 | GET | `/api/v1/export/cbom` | CycloneDX 1.6 JSON |
 | GET | `/api/v1/export/findings.csv` | CSV |
 
-Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients.
+Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients. Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
 
 ## 9. Configuration
 
-All configuration comes from environment variables (loaded from `.env` in development). `internal/config` defines one struct, loads every field, and **fails startup listing every missing or invalid variable**. There are no defaults in code. `.env.example` lists every variable with a comment and a sensible example value. Variables used in Phase 1 (non-exhaustive, extend as needed):
+All configuration goes through `internal/config`. Values are resolved in this order:
+
+1. Environment variables (loaded from `.env` when `CRYPTOMAP_ENV=development`).
+2. `internal/config/defaults.env`, embedded in the binary. It holds a default for every tunable (timeouts, concurrency, ports, probe groups, resolvers, thresholds).
+
+There are still **no defaults in Go code**: a value is either in `defaults.env` or required. Deployment-specific and secret values have no default and must be set: `CRYPTOMAP_DATABASE_URL`, `CRYPTOMAP_SECRET_KEY`, `CRYPTOMAP_HTTP_ADDR`. Startup fails listing every missing or invalid variable. Commands load only the section they need, so `cryptomap scan domain` runs with no configuration at all.
+
+`data/*.yaml` and `rules/semgrep/` are embedded the same way; `CRYPTOMAP_DATA_DIR` and `CRYPTOMAP_RULES_DIR` are optional overrides. `.env.example` lists the required variables and, commented out, every overridable default.
 
 ```
-CRYPTOMAP_ENV, CRYPTOMAP_HTTP_ADDR, CRYPTOMAP_DATABASE_URL, CRYPTOMAP_LOG_LEVEL
-CRYPTOMAP_SECRET_KEY                 # 32-byte base64, encrypts stored connector creds
-CRYPTOMAP_ADMIN_EMAIL, CRYPTOMAP_ADMIN_PASSWORD_HASH, CRYPTOMAP_SESSION_TTL
+# required for `serve`
+CRYPTOMAP_DATABASE_URL, CRYPTOMAP_SECRET_KEY, CRYPTOMAP_HTTP_ADDR
+# defaults in defaults.env, overridable
+CRYPTOMAP_ENV, CRYPTOMAP_LOG_LEVEL, CRYPTOMAP_SESSION_TTL, CRYPTOMAP_LOGIN_RATE_PER_MINUTE
 CRYPTOMAP_USER_AGENT, CRYPTOMAP_SSH_CLIENT_BANNER
 CRYPTOMAP_SCAN_CONCURRENCY, CRYPTOMAP_SCAN_RATE_PER_HOST, CRYPTOMAP_SCAN_TIMEOUT
 CRYPTOMAP_SCAN_PORTS, CRYPTOMAP_TLS_PROBE_GROUPS, CRYPTOMAP_DNS_RESOLVERS
-CRYPTOMAP_CTLOG_URL, CRYPTOMAP_CTLOG_TIMEOUT
+CRYPTOMAP_CTLOG_URL, CRYPTOMAP_CTLOG_TIMEOUT, CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
 CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS
-CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
-CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_OBSERVATION_RETENTION_DAYS
-CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
+CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+# optional, no default
+CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR
 ```
 
 ## 10. Security of Cryptomap itself
@@ -267,5 +365,6 @@ Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a 
 - Connector credentials encrypted at rest with `CRYPTOMAP_SECRET_KEY`; never logged; never returned by the API.
 - AWS access via assumed role with external ID and the published read-only policy.
 - GitHub access: read-only contents scope; clones deleted after each scan.
-- Passwords hashed with argon2id; API tokens stored as SHA-256 hashes.
+- Passwords hashed with argon2id; session and API tokens stored as SHA-256 hashes, never in clear. API tokens have scopes and an optional expiry.
+- Every query is scoped to the caller's organization.
 - CSRF protection on dashboard forms; secure, HTTP-only, SameSite cookies; strict CSP.

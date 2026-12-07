@@ -1,99 +1,99 @@
-# Week 2: Postgres, AWS Connector, Code Scanner
+# Week 2: Domain Scan End to End
 
-**Goal:** persistent storage, plus two more collectors. `cryptomap scan aws` and `cryptomap scan repo` work from the CLI, results from all three sources correlate into one asset set, and every scan is stored in Postgres when running against a database.
+**Goal:** the external scanner is a complete product slice. A logged-in user adds a domain, verifies it, scans it, and explores stored results in the dashboard; scans can be repeated without duplicating anything; a CBOM can be exported.
 
-**End-of-week demo:** scan the fixtures + a mocked AWS account + the sample repos into Postgres; show one certificate asset that was seen by the TLS probe and by ACM (correlated); show code findings with file/line evidence.
+**End-of-week demo:** `docker compose up` → log in → add the fixture domain → verify → scan → Overview with both readiness scores, findings, roadmap, asset detail with evidence → scan again and show `first_seen` unchanged and the trend updated → download a CBOM that validates against the CycloneDX 1.6 schema.
 
 ---
 
-## W2-01 Postgres store
+## W2-01 Subdomain discovery
 
-- Goose migrations in `migrations/` implementing ARCHITECTURE §5.2 (embedded with `embed.FS`; `cryptomap migrate up|down|status`).
-- `sqlc` queries in `internal/store/postgres/queries/`; generated code committed; `make generate` regenerates.
-- `internal/store/postgres` passes the shared `storetest` conformance suite using `testcontainers-go`.
-- Upserts keyed by natural keys; `first_seen` kept, `last_seen` updated.
-- Findings no longer observed in a completed scan of the same source → `Resolved`.
+- `collector/external/ctlog`: `Source` interface; crt.sh implementation with configurable URL, timeout, retries with exponential backoff, response size limit.
+- `collector/external/dns`: resolve A/AAAA/CNAME using `miekg/dns` and configured resolvers; record CNAME chain.
+- Deduplicate, strip `*.`, drop names outside the root domain; accept `--hosts file` to add/replace.
 
-**Done when:** conformance suite green on both stores; migration up/down round-trip test.
+**Done when:** unit tests with recorded crt.sh JSON fixtures (in `test/golden/ctlog/`) and a fake DNS server (`miekg/dns` test server).
 
-## W2-02 Scan runs and job queue
+## W2-02 SSH and SMTP probes
+
+- `sshprobe`: raw banner exchange + parse `SSH_MSG_KEXINIT` (RFC 4253 §6, §7.1). No KEX. Fuzz test the packet parser (`go test -fuzz`).
+- `smtpprobe`: for MX hosts, connect to 25 and 587, `EHLO`, `STARTTLS` if offered, then reuse the TLS probe on the upgraded conn.
+
+**Done when:** integration tests against OpenSSH fixture (expects `mlkem768x25519-sha256` in kex list for OpenSSH ≥ 9.9 image) and Postfix fixture; fuzz test runs 30 s in CI without crash.
+
+Also add normalizers for `SSHKexInit` and `SMTPStartTLS` and the rules `pq.ssh.classical-kex` and `hygiene.ssh.*`; extend the golden fixture output.
+
+## W2-03 Postgres store for scan data
+
+- Migrations for the remaining tables in ARCHITECTURE §5.2: sources, scan runs, observations (partitioned by month), owners, assets, asset sources, asset links, crypto uses, evidence, findings, finding links and events, readiness snapshots.
+- `internal/store/postgres` passes the shared `storetest` conformance suite.
+- Upserts on the unique keys; `first_seen` kept, `last_seen` and `last_scan_run_id` updated.
+- Resolution rule: a finding is resolved only by a `succeeded` run of a source that previously reported its asset; every status change writes a `finding_events` row.
+- Evidence keeps the latest excerpt per crypto use and source; the retention job drops old observation partitions.
+
+**Done when:** conformance suite green on both stores, including the RISK_MODEL §6 idempotency and resolution cases; migration up/down round-trip test; a test prunes observations and asserts evidence is still readable.
+
+## W2-04 Scan runs and job queue
 
 - `scan_runs` lifecycle: queued → running → succeeded / failed / partial (some errors).
-- `river` workers: `scan.domain`, `scan.aws`, `scan.repo`; concurrency from config.
+- `river` workers: `scan.domain` this week (`scan.aws`, `scan.repo` in Week 3), resolving collectors through the registry; concurrency from config. Workers start inside `cryptomap serve` (flag to disable for API-only replicas).
+- Each run records `registry_version` and `rules_version`, and updates `asset_sources`.
 - Collector errors stored per scan run (`counts.errors`, first N error messages).
 - CLI `--db` flag (or `CRYPTOMAP_DATABASE_URL` present) persists results instead of memory store.
 
 **Done when:** integration test enqueues a domain scan against fixtures and asserts stored assets/findings; a killed worker leaves the run retryable.
 
-## W2-03 Connector credential encryption
+## W2-05 JSON API + OpenAPI (domain slice)
 
-- `internal/secrets`: AES-256-GCM with key from `CRYPTOMAP_SECRET_KEY` (base64, must decode to 32 bytes; startup error otherwise); random nonce per value; key-id prefix for future rotation.
-- Used for `sources.config_encrypted`.
+- Endpoints from ARCHITECTURE §8, with filtering (`source`, `status`, `purpose`, `severity`, `wave`, `exposure`, `owner`, `q`), sorting, cursor pagination.
+- `api/openapi.yaml` written first; a test validates real responses against the spec (`kin-openapi`).
+- `internal/service` holds the use cases; handlers call it and never the store.
+- Assets: set owner and secrecy lifetime. Findings: accept with a note and expiry.
+- Sources: create domain (AWS and GitHub in Week 3); domain verification endpoint checks TXT `cryptomap-verify=<token>`; active scans refused until verified.
 
-**Done when:** round-trip, tamper-detection and wrong-key tests pass; no secret appears in logs (test with a log capture).
+**Done when:** contract tests pass for every endpoint; unverified-domain active scan returns 403 with a clear message; a request for another organization's resource returns 404.
 
-## W2-04 AWS connector
+## W2-06 Dashboard pages (domain slice)
 
-- Auth: `--profile` (default credential chain) or `--role-arn` + `--external-id` via STS AssumeRole.
-- Region enumeration via `ec2:DescribeRegions` filtered by `CRYPTOMAP_AWS_REGIONS`.
-- Sub-collectors (each its own file, each emits observations per ARCHITECTURE §5.3): `kms`, `acm`, `elbv2` (resolve policies with `DescribeSSLPolicies`, cache per region), `cloudfront` (global), `apigateway` (v1 + v2 custom domains), `iam` server certs (parse PEM body for key algorithm).
-- Pagination everywhere; per-region errors recorded, not fatal; AWS SDK retry config from env.
-- Owner from tags listed in `CRYPTOMAP_AWS_OWNER_TAG_KEYS`.
-- `deploy/aws/readonly-policy.json`: the minimal list of actions actually called (keep in sync; a unit test greps the code for SDK calls and checks the policy contains them).
-- Define an interface per AWS client so tests use fakes; record realistic API responses in `test/golden/aws/`.
+Fill the app shell from W1-05 with the pages from [DESIGN.md](../docs/DESIGN.md), using its tokens:
 
-**Done when:** unit tests with fakes cover every sub-collector, pagination and region failure; classification of every KMS/ACM enum value in CLASSIFICATION.md; optional LocalStack smoke test if the services used are available in LocalStack's free tier (skip otherwise).
+1. Sources (add domain with TXT verification instructions, scan now, history)
+2. Findings (filters via htmx partials, sorted by risk; accept with note and expiry; history from `finding_events`)
+3. Assets list + asset detail (crypto uses, evidence blocks, findings, recommendation cards, the score factors behind each finding, edit owner and secrecy lifetime)
+4. Roadmap (Now / Next / Blocked)
 
-## W2-05 Semgrep rule pack
+UI calls `internal/service`, the same layer as the API (no duplicated queries). Dark mode via `prefers-color-scheme`.
 
-- `rules/semgrep/{go,java,python,js}.yaml`. Each rule has `metadata: {algorithm, purpose, cryptomap_rule}`. Cover at least:
-  - Go: `rsa.GenerateKey`, `rsa.EncryptOAEP/PKCS1v15`, `rsa.Sign*`, `ecdsa.GenerateKey/Sign*`, `ecdh.P256()/X25519()`, `ed25519.GenerateKey/Sign`, `elliptic.P*`, `dsa.*`, `md5.*`, `sha1.*`, `des.*`, `rc4.*`, `tls.Config{CurvePreferences|MinVersion}`, `mlkem.*` (as safe).
-  - Java: `KeyPairGenerator.getInstance("RSA"|"EC"|"DSA"|"DH")`, `Cipher.getInstance("RSA/...")`, `Signature.getInstance("SHA256withRSA"|"SHA256withECDSA"...)`, `KeyAgreement.getInstance("ECDH"|"DH")`, `MessageDigest.getInstance("MD5"|"SHA-1")`, BouncyCastle ML-KEM/ML-DSA (safe).
-  - Python: `cryptography` (`rsa.generate_private_key`, `ec.generate_private_key`, `ec.ECDH`, `padding.OAEP`), PyCryptodome (`RSA.generate`, `ECC.generate`), `hashlib.md5/sha1`, PyJWT `algorithm=`.
-  - JS/TS: `crypto.generateKeyPair(Sync)('rsa'|'ec'|'ed25519'|'x25519')`, `crypto.publicEncrypt`, `createSign`, `createECDH`, `createHash('md5'|'sha1')`, `jsonwebtoken.sign(..., {algorithm})`, `jose` alg strings, WebCrypto `subtle.generateKey({name:'RSA-OAEP'|'ECDSA'|'ECDH'})`.
-  - Config (`config.yaml` or Go parsers): nginx `ssl_ecdh_curve`, `ssl_protocols`; `sshd_config` `KexAlgorithms`, `HostKeyAlgorithms`; Terraform `aws_lb_listener.ssl_policy`, `aws_kms_key.customer_master_key_spec`, `aws_acm_certificate.key_algorithm`.
-- `test/repos/` contains one small sample repo per language with a `expected.yaml` of exact matches.
+**Done when:** every page renders with fixture data; smoke tests via `httptest` + HTML assertions (`goquery`) for key elements; keyboard navigation works.
 
-**Done when:** `semgrep --test` passes for every rule file (Semgrep's rule-test annotations), and the Go collector test asserts `expected.yaml` for each sample repo.
+## W2-07 Readiness scores, trend and Overview
 
-## W2-06 Code collector
+- Write `readiness_snapshots` (org, per source, per surface) after each completed run, with both `readiness` and `readiness_achievable`.
+- Overview page: achievable score first with the total beside it and the count of blocked items, status breakdown, by-source tiles, top 10 priorities, quick wins, sparkline of the last 10 runs.
 
-- Input: local path, or GitHub (`CRYPTOMAP_GITHUB_TOKEN`; org → list repos; shallow clone default branch to a temp dir; always delete).
-- Runs Semgrep subprocess with timeout; parses JSON; emits `CodeMatch` with repo, commit SHA, path, line, rule, snippet (≤ 5 lines), language, file mtime from `git log -1 --format=%ct -- <path>`.
-- Secret redaction on snippets (PEM blocks, long base64/hex, `password=` / `secret=` / `token=` values).
-- Low-confidence globs from config.
+**Done when:** tests written first for score edge cases (no assets → empty state, not 100; only Blocked findings → achievable 100).
 
-**Done when:** sample repos produce expected matches; a snippet containing a fake PEM private key is redacted (test); temp dirs removed even on failure (test).
+## W2-08 Exports
 
-## W2-07 Dependency scanner
+- CycloneDX 1.6 CBOM via `cyclonedx-go`: components of type `cryptographic-asset` with `cryptoProperties` (assetType algorithm/certificate/protocol/related-crypto-material; algorithm primitive, parameterSetIdentifier, curve, nistQuantumSecurityLevel; certificate subject/issuer/validity/signatureAlgorithmRef; protocol type tls/ssh with cipher suites), plus `dependencies` linking endpoints → certs → algorithms. Evidence: occurrence locations for code findings.
+- Findings JSON (same schema as CLI) and CSV.
+- Also available from CLI `--format cbom|csv`.
 
-- Parsers: `go.mod`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` (v1 + berry), `requirements.txt`, `poetry.lock`, `pom.xml`, `build.gradle(.kts)` (best effort, regex for declared versions).
-- `data/crypto-libraries.yaml`: package → ecosystem, min version with ML-KEM/ML-DSA support, notes. Seed with OpenSSL bindings, BouncyCastle (`org.bouncycastle:bcprov-*`), `cryptography`, `pycryptodome`, `liboqs-*`, Go toolchain version from `go.mod` `go`/`toolchain` directive, `node-forge`, `jose`, `jsonwebtoken`. Each entry cites its source (release notes URL) in a comment; verify versions against the projects' release notes during implementation.
-- Emits `Dependency` observations; rule `pq.dep.no-pq-support`.
+**Done when:** exported CBOM validates against the official CycloneDX 1.6 JSON schema in a test (schema file vendored in `test/schemas/`); CSV opens cleanly with header row.
 
-**Done when:** each parser has fixture tests; unknown versions handled gracefully.
+## W2-09 Docker image
 
-## W2-08 Normalize/correlate/risk for AWS + code
+- Multi-stage `deploy/docker/Dockerfile`: build static binary; runtime image with ca-certificates (Semgrep is added in Week 3); runs as non-root.
+- Root `docker-compose.yml`: `cryptomap` + `postgres:16` with healthchecks; `.env` driven.
 
-- Normalizers for all AWS and code observation kinds.
-- Correlation rules 1–4 from ARCHITECTURE §5.4 (ACM ↔ TLS-probe cert by SPKI; LB ↔ endpoint by CNAME; exposure rules).
-- Risk rules: `pq.kms.asym-key`, `pq.lb.classical-policy`, `pq.code.asym-call`, `pq.jwt.classical-alg`, `pq.dep.no-pq-support`, `pq.unknown`, `hygiene.code.broken-algo`, `hygiene.kms.rotation-off`.
-
-**Done when:** all RISK_MODEL §6 test cases pass; cross-source golden test (fixtures + fake AWS whose ACM cert is the same as `nginx-classic`'s) shows one correlated certificate asset with evidence from both sources.
-
-## W2-09 CLI `scan aws` and `scan repo`
-
-- Same flags/output conventions as `scan domain`.
-- `cryptomap scan all --config scan.yaml` runs multiple sources and correlates them in one report.
-
-**Done when:** documented in `docs/cli.md` with examples; end-of-week demo works.
+**Done when:** `docker compose up` from a clean clone with the three required variables set reaches the login page.
 
 ---
 
 ### Week 2 exit checklist
 
-- [ ] Postgres + memory stores pass conformance
-- [ ] AWS policy JSON matches code (test)
-- [ ] `semgrep --test` green, sample repos match `expected.yaml`
-- [ ] Cross-source correlation golden test green
-- [ ] `.env.example` updated; docs updated for any changed decision
+- [ ] Postgres + memory stores pass conformance, including idempotency and resolution
+- [ ] Domain scan works from the dashboard, the API and the CLI with the same results
+- [ ] CBOM validates against the CycloneDX 1.6 schema
+- [ ] Contract tests green for every endpoint
+- [ ] `.env.example` updated; docs and `docs/decisions/` updated for any changed decision

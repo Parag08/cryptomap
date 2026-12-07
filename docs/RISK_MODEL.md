@@ -6,7 +6,9 @@ Cryptomap turns thousands of crypto uses into a short, ordered list. Three outpu
 2. **Quick wins**: classical hygiene problems fixable today.
 3. **Readiness score** (0–100) for the whole organization.
 
-All weights, thresholds and defaults below live in `data/risk.yaml`, not in Go code, so they can be tuned without a release. Values shown are the initial settings.
+All weights, thresholds and defaults below live in `data/risk.yaml`, and every finding rule (id, wave, difficulty, severity, title, recommendation) lives in `data/rules.yaml`, not in Go code, so they can be tuned without a release. A rule's trigger is a named Go predicate in `core/findings`; the YAML binds the rule to it. Values shown are the initial settings.
+
+Every finding stores the factors behind its score (`risk_factors`: U, E, D, C and their inputs) so the UI can show why it ranks where it does.
 
 ## 1. PQ risk score
 
@@ -23,11 +25,24 @@ risk = 100 × U × E × D × C
 
 ### 1a. Urgency (U)
 
-Based on Mosca's inequality: if *secrecy lifetime* + *migration time* > *years to a quantum computer*, the asset is already at risk. Phase 1 has no per-asset data classification yet, so it uses `secrecy_years = CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS` (and a per-source override, e.g. tagged `data-retention-years` on AWS resources).
+Based on Mosca's inequality: if *secrecy lifetime* + *migration time* > *years to a quantum computer*, the asset is already at risk.
+
+```
+mosca_ratio = (secrecy_years + migration_years) / horizon_years
+```
+
+A ratio of 1.0 is the point where the asset is exactly at risk. Urgency keeps rising past that point and only reaches 1.0 at `saturation_ratio`, so assets that are far past the line rank above assets that are just over it. (Clamping at a ratio of 1.0 would give every internet endpoint the same score under the default settings, and the ranking would rank nothing.)
+
+`secrecy_years` is resolved per asset, first match wins:
+
+1. `assets.secrecy_years`, set by a user on the asset page or through the API
+2. a `data-retention-years` tag on the cloud resource
+3. `sources.default_secrecy_years`
+4. `CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS`
 
 | Purpose | Status | U |
 |---|---|---|
-| key-exchange, key-wrap, encryption (asymmetric) | vulnerable | `clamp((secrecy_years + migration_years) / horizon_years, 0.3, 1.0)` |
+| key-exchange, key-wrap, encryption (asymmetric) | vulnerable | `clamp(mosca_ratio / saturation_ratio, 0.3, 1.0)` |
 | signature on a long-lived root (CA cert valid > 5 years, code signing, KMS signing key) | vulnerable | 0.8 |
 | signature, other (leaf certs, JWT) | vulnerable | 0.5 |
 | unknown purpose (e.g. bare key generation in code) | vulnerable | 0.5 (treated as "signature, other") |
@@ -35,7 +50,14 @@ Based on Mosca's inequality: if *secrecy lifetime* + *migration time* > *years t
 | any | unknown | 0.6 (needs review) |
 | any | safe, hybrid | 0 (no PQ finding) |
 
-Initial constants: `horizon_years = 10`, `migration_years = 3` (per purpose, configurable).
+Initial constants: `horizon_years = 10`, `migration_years = 3` (per purpose, configurable), `saturation_ratio = 2.0`.
+
+| secrecy_years | mosca_ratio | U | Internet, config fix, live |
+|---|---|---|---|
+| 1 | 0.4 | 0.30 (floor) | 30, Medium |
+| 5 | 0.8 | 0.40 | 40, Medium |
+| 10 (default) | 1.3 | 0.65 | 65, High |
+| 17 or more | ≥ 2.0 | 1.00 | 100, Critical |
 
 ### 1b. Confidence (C)
 
@@ -107,7 +129,18 @@ readiness = 100 × (1 − Σ(risk_i × w_i) / Σ(100 × w_i))   over all assets 
 w_i = 1.0 for Internet, 0.6 for Unknown, 0.4 for Internal
 ```
 
-Each asset contributes its **highest open PQ finding's risk** (0 if none). The score is also shown per source (domain / AWS / code) and per surface. Show the trend across scan runs.
+Each asset contributes its **highest open PQ finding's risk** (0 if none). Accepted findings still count. The score is also shown per source (domain / AWS / code) and per surface. Each completed scan run stores the scores in `readiness_snapshots`; the trend reads from there.
+
+Two numbers are stored and shown:
+
+| Score | Counts | Answers |
+|---|---|---|
+| `readiness` | All open PQ findings | How much quantum risk remains |
+| `readiness_achievable` | Open PQ findings in the **Now** and **Next** waves only | How far along is the work the customer can actually do today |
+
+`Blocked` findings (public WebPKI certificates, managed services without a PQ option) apply to every organization and cannot be fixed by the customer. Without the second number, no customer could ever approach 100 and the score would not move when they do real work. The Overview leads with `readiness_achievable` and shows `readiness` beside it with the count of blocked items.
+
+An organization with no assets has no score (empty state), not 100.
 
 Note: this score answers "how much risk remains", so a small estate with one critical public endpoint scores low. That is intended.
 
@@ -115,9 +148,15 @@ Note: this score answers "how much risk remains", so a small estate with one cri
 
 | Input | Expected |
 |---|---|
-| Internet endpoint, supports only X25519 + P-256, live | `pq.kex.classical-only`, U=1.0 (secrecy 10, migration 3, horizon 10 → clamp 1.0), E=1, D=1, C=1 → risk 100, Critical, Now |
+| Internet endpoint, supports only X25519 + P-256, live, default secrecy | `pq.kex.classical-only`, U=0.65 (secrecy 10, migration 3, horizon 10 → ratio 1.3 / saturation 2.0), E=1, D=1, C=1 → risk 65, High, Now |
+| Same endpoint, asset `secrecy_years = 25` | ratio 2.8 → U=1.0 → risk 100, Critical, Now |
+| Same endpoint, asset `secrecy_years = 1` | ratio 0.4 → 0.2, floor 0.3 → risk 30, Medium, Now |
 | Same endpoint, also supports X25519MLKEM768 | no `pq.kex` finding |
 | KMS RSA_2048 SIGN_VERIFY key, internal | `pq.kms.asym-key`, U=0.8, E=0.5, D=0.85, C=1 → 34, Medium, Next |
 | `rsa.GenerateKey` in `internal/auth/keys.go`, modified 3 months ago | purpose cannot be inferred from key generation → treated as "signature, other" U=0.5; E=0.7 (code = Unknown exposure); D=0.85; C=0.7 → 20.8, Low, Next |
 | Same call in `testdata/` | C=0.2 → ≈ 6, Info |
 | Cert expiring in 10 days, warn days 30 | `hygiene.cert.expiring`, High |
+| Org whose only open PQ findings are `pq.cert.classical` (Blocked) | `readiness` < 100, `readiness_achievable` = 100 |
+| Finding seen in run 1, target host errors in run 2 (`partial`) | Finding stays Open |
+| Finding seen in run 1, not seen in run 2 (`succeeded`) | Finding Resolved, `finding_events` row written |
+| Same scan run twice on an unchanged target | Same finding ids, `first_seen` unchanged, no duplicates |

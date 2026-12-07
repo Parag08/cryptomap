@@ -54,9 +54,9 @@ Phase 1 ships an agentless product that gives a same-day result:
 | AWS connector | KMS, ACM, ELBv2, CloudFront, API Gateway, IAM server certificates (read-only) |
 | Code scanner | Crypto API usage in Go, Java, Python, JS/TS; crypto library versions from lockfiles |
 | Core | Postgres store, classification, correlation, risk scoring, scan history |
-| Server + dashboard | Go HTTP API + server-rendered dashboard (readiness score, asset explorer, roadmap, exports) |
+| Server + dashboard | Go HTTP API + server-rendered dashboard (login, readiness score, asset explorer, roadmap, exports) |
 
-Full detail: [docs/PRD-phase1.md](docs/PRD-phase1.md).
+Build order: login and the app shell first, then the domain scan end to end (scan, store, dashboard, export), then the AWS connector and the code scanner. Full detail: [docs/PRD-phase1.md](docs/PRD-phase1.md).
 
 ## Roadmap
 
@@ -78,6 +78,8 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 | [docs/CLASSIFICATION.md](docs/CLASSIFICATION.md) | Algorithm taxonomy and quantum status rules |
 | [docs/RISK_MODEL.md](docs/RISK_MODEL.md) | Risk scoring formula, quick-win hygiene rules, readiness score |
 | [docs/DESIGN.md](docs/DESIGN.md) | Dashboard design system |
+| [docs/decisions/](docs/decisions/README.md) | Design decisions and open questions |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms used across the docs |
 | [plan/week-1.md](plan/week-1.md) · [week-2](plan/week-2.md) · [week-3](plan/week-3.md) | Task-level build plan with acceptance criteria |
 | [AGENTS.md](AGENTS.md) | Instructions for coding agents (conventions, definition of done) |
 
@@ -92,12 +94,14 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 ## Getting started (once Week 1 lands)
 
 ```bash
-cp .env.example .env          # fill in values; there are no in-code defaults
+make build
+./bin/cryptomap scan domain example.com --i-own-this --out report.json   # no configuration needed
+
+cp .env.example .env          # set the three required values; everything else has a default
 docker compose up -d postgres
 make migrate
-make build
-./bin/cryptomap scan domain example.com --out report.json
-./bin/cryptomap serve          # dashboard on CRYPTOMAP_HTTP_ADDR
+./bin/cryptomap admin create-user --email you@example.com
+./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR
 ```
 
 ## Responsible use
