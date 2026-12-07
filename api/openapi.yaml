@@ -633,19 +633,24 @@ components:
       description: The two readiness scores of one scope (docs/RISK_MODEL.md §5).
       required: [readiness, readiness_achievable, assets, blocked_findings]
       additionalProperties: false
-      properties:
+      properties: &score
         readiness: { type: number, minimum: 0, maximum: 100, description: Counts every open post-quantum finding. }
         readiness_achievable: { type: number, minimum: 0, maximum: 100, description: Counts only the findings in the Now and Next waves. }
         assets: { type: integer, minimum: 1, description: "Assets with cryptography, the ones the score covers." }
         blocked_findings: { type: integer, minimum: 0, description: Post-quantum findings the customer cannot fix yet. }
+    NullableScore:
+      type: object
+      nullable: true
+      description: A Score, or null for a scope with no asset that uses cryptography.
+      required: [readiness, readiness_achievable, assets, blocked_findings]
+      additionalProperties: false
+      properties: *score
     Summary:
       type: object
       required: [score, assets, open_findings, statuses, sources, surfaces, priorities, quick_wins, trend]
       additionalProperties: false
       properties:
-        score:
-          nullable: true
-          allOf: [{ $ref: "#/components/schemas/Score" }]
+        score: { $ref: "#/components/schemas/NullableScore" }
         assets: { type: integer, minimum: 0 }
         open_findings: { type: integer, minimum: 0 }
         statuses:
@@ -661,9 +666,7 @@ components:
             additionalProperties: false
             properties:
               source: { $ref: "#/components/schemas/Source" }
-              score:
-                nullable: true
-                allOf: [{ $ref: "#/components/schemas/Score" }]
+              score: { $ref: "#/components/schemas/NullableScore" }
         surfaces:
           type: array
           description: The surfaces that have a score.
