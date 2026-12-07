@@ -11,6 +11,9 @@ import (
 	"github.com/Parag08/cryptomap/internal/model/payload"
 )
 
+// tls13 is the version name the TLS probe reports for TLS 1.3.
+const tls13 = "TLS1.3"
+
 func init() { register(model.ObsTLSHandshake, payload.TLSHandshakeVersion, tlsHandshake) }
 
 // tlsHandshake yields the endpoint asset with one key-exchange use per
@@ -43,7 +46,14 @@ func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batc
 	if len(unknown) > 0 {
 		asset.Labels[inventory.LabelTLSVersionsUnknown] = strings.Join(unknown, ",")
 	}
+	// The hybrid groups exist only in TLS 1.3. On a server that answered the
+	// TLS 1.3 probe with a refusal, an unanswered hybrid probe leaves nothing
+	// open.
+	tls13Possible := slices.Contains(versions, tls13) || slices.Contains(unknown, tls13)
 	for _, group := range p.GroupsUnanswered {
+		if !tls13Possible {
+			break
+		}
 		if a, _ := n.reg.Resolve(group, classify.Hints{}); a.Status == model.StatusHybrid || a.Status == model.StatusSafe {
 			asset.Labels[inventory.LabelTLSKexIncomplete] = "true"
 		}

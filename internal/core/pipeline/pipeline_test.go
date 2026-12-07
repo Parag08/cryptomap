@@ -231,6 +231,21 @@ func TestClassicalKeyExchange(t *testing.T) {
 		if got := rules(build(t, options(), o), host); len(got) != 0 {
 			t.Errorf("findings %v, want none", got)
 		}
+		// A server that refused TLS 1.3 cannot do hybrid key exchange, answered or not.
+		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"X25519MLKEM768"},
+		})
+		if got, want := rules(build(t, options(), o), host), []string{"hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("TLS 1.3 refused: findings %v, want %v", got, want)
+		}
+		// With the TLS 1.3 probe unanswered as well, nothing is proven.
+		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2"}, VersionsUnanswered: []string{"TLS1.3"},
+			GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"X25519MLKEM768"},
+		})
+		if got := rules(build(t, options(), o), host); len(got) != 0 {
+			t.Errorf("TLS 1.3 unanswered: findings %v, want none", got)
+		}
 		// An unanswered classical probe changes nothing.
 		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
 			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"P-384"},
