@@ -32,7 +32,12 @@ type TLSHandshake struct {
 	// server the default handshake cannot reach (static RSA only, TLS 1.0
 	// only) shows its key exchange here and nowhere else.
 	VersionNegotiations []Negotiation `json:"version_negotiations,omitempty"`
-	ALPN               string       `json:"alpn,omitempty"`
+	// GroupsUnanswered and VersionsUnanswered are the probes that got no
+	// answer (timeout, connection lost): support for them is not known,
+	// which is different from refused.
+	GroupsUnanswered   []string `json:"groups_unanswered,omitempty"`
+	VersionsUnanswered []string `json:"versions_unanswered,omitempty"`
+	ALPN               string   `json:"alpn,omitempty"`
 	// ChainError is why the presented chain does not verify for this host
 	// against the system roots; empty when it does. The chain is recorded
 	// either way.

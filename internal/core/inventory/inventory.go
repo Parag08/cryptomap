@@ -15,6 +15,10 @@ import (
 // Labels the normalizers put on assets. Finding rules read them.
 const (
 	LabelTLSVersions   = "tls.versions"    // endpoint: accepted versions, comma-separated, oldest first
+	LabelTLSVersionsUnknown = "tls.versions_unknown" // endpoint: versions whose probe got no answer
+	// LabelTLSKexIncomplete is "true" when the probe of a hybrid or
+	// post-quantum group got no answer, so "classical only" is not proven.
+	LabelTLSKexIncomplete = "tls.kex_incomplete"
 	LabelTLSChainError = "tls.chain_error" // endpoint: why the presented chain does not verify
 	LabelCertSubject   = "cert.subject"
 	LabelCertIssuer    = "cert.issuer"

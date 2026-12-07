@@ -34,9 +34,10 @@ func needs(what string, ok func(Params) bool) func(Params) error {
 // predicates are the triggers rules.yaml can name in `when`.
 var predicates = map[string]predicate{
 	// The endpoint offers key exchange, none of it hybrid or post-quantum.
+	// Not claimed when a hybrid group's probe went unanswered.
 	"kex-classical-only": {check: noParams, match: func(v view, _ Params) ([]*inventory.Use, bool) {
 		kex := v.keyExchange()
-		return kex, len(kex) > 0 && !slices.ContainsFunc(kex, quantumSafe)
+		return kex, len(kex) > 0 && !slices.ContainsFunc(kex, quantumSafe) && !v.kexIncomplete()
 	}},
 	// Every hybrid or post-quantum key exchange the endpoint offers is a
 	// pre-standard draft.
@@ -52,7 +53,7 @@ var predicates = map[string]predicate{
 		}
 		// The drafts are quantum-safe, so they would score zero; the finding
 		// is ranked by the classical groups the endpoint falls back to.
-		return v.classicalKeyExchange(), len(drafts) > 0 && len(drafts) == len(safe)
+		return v.classicalKeyExchange(), len(drafts) > 0 && len(drafts) == len(safe) && !v.kexIncomplete()
 	}},
 	// The certificate's key or signature is breakable by a quantum computer.
 	"cert-classical": {check: noParams, match: func(v view, _ Params) ([]*inventory.Use, bool) {
@@ -97,7 +98,12 @@ var predicates = map[string]predicate{
 		check: needs("versions", func(p Params) bool { return len(p.Versions) > 0 }),
 		match: func(v view, p Params) ([]*inventory.Use, bool) {
 			accepted, known := v.versions()
-			return nil, known && !slices.ContainsFunc(p.Versions, func(want string) bool { return slices.Contains(accepted, want) })
+			unknown := strings.Split(v.asset.Labels[inventory.LabelTLSVersionsUnknown], ",")
+			has := func(list []string) bool {
+				return slices.ContainsFunc(p.Versions, func(want string) bool { return slices.Contains(list, want) })
+			}
+			// A version whose probe went unanswered is not proven missing.
+			return nil, known && !has(accepted) && !has(unknown)
 		},
 	},
 	// The certificate's key is one of the listed algorithms and shorter than min_bits.
@@ -140,6 +146,8 @@ func (v view) keyExchange() []*inventory.Use {
 	}
 	return out
 }
+
+func (v view) kexIncomplete() bool { return v.asset.Labels[inventory.LabelTLSKexIncomplete] == "true" }
 
 func (v view) classicalKeyExchange() []*inventory.Use {
 	var out []*inventory.Use

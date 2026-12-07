@@ -427,6 +427,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 		case a.outcome == accepted && a.state.CurveID == g.id:
 			out.GroupsSupported = append(out.GroupsSupported, g.name)
 		case a.outcome == inconclusive && ctx.Err() == nil:
+			out.GroupsUnanswered = append(out.GroupsUnanswered, g.name)
 			errs = append(errs, fail("group %s: no answer: %v", g.name, a.err)...)
 		}
 	}
@@ -442,6 +443,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 				Version: v.name, Cipher: tls.CipherSuiteName(a.state.CipherSuite), Group: p.groupName(a.state.CurveID),
 			})
 		case a.outcome == inconclusive && ctx.Err() == nil:
+			out.VersionsUnanswered = append(out.VersionsUnanswered, v.name)
 			errs = append(errs, fail("%s: no answer: %v", v.name, a.err)...)
 		}
 	}

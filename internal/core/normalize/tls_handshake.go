@@ -2,6 +2,7 @@ package normalize
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/Parag08/cryptomap/internal/core/classify"
@@ -25,11 +26,27 @@ func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batc
 	if err != nil {
 		return inventory.Batch{}, err
 	}
+	// A version a handshake negotiated is accepted, whatever became of its
+	// own probe.
+	versions := slices.Clone(p.VersionsSupported)
+	if d := p.DefaultNegotiation; d != nil && d.Version != "" && !slices.Contains(versions, d.Version) {
+		versions = append(versions, d.Version)
+		slices.Sort(versions)
+	}
+	unknown := slices.DeleteFunc(slices.Clone(p.VersionsUnanswered), func(v string) bool { return slices.Contains(versions, v) })
 	asset := inventory.Asset{
 		Ref: ref, Name: ref.Natural,
 		// Reached from outside by the external scanner (ARCHITECTURE §5.4 rule 4).
 		Exposure: model.ExposureInternet,
-		Labels:   map[string]string{inventory.LabelTLSVersions: strings.Join(p.VersionsSupported, ",")},
+		Labels:   map[string]string{inventory.LabelTLSVersions: strings.Join(versions, ",")},
+	}
+	if len(unknown) > 0 {
+		asset.Labels[inventory.LabelTLSVersionsUnknown] = strings.Join(unknown, ",")
+	}
+	for _, group := range p.GroupsUnanswered {
+		if a, _ := n.reg.Resolve(group, classify.Hints{}); a.Status == model.StatusHybrid || a.Status == model.StatusSafe {
+			asset.Labels[inventory.LabelTLSKexIncomplete] = "true"
+		}
 	}
 	if p.ChainError != "" {
 		asset.Labels[inventory.LabelTLSChainError] = p.ChainError

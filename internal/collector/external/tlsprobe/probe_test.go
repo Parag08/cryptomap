@@ -816,3 +816,37 @@ func TestServerRefusingHTTPALPN(t *testing.T) {
 		t.Errorf("%d handshakes, want 12", n)
 	}
 }
+
+// A probe that gets no answer is recorded as unanswered, not as refused: the
+// core must not conclude "unsupported" from it.
+func TestUnansweredProbesAreRecorded(t *testing.T) {
+	ca := newPKI(t)
+	cfg := &tls.Config{Certificates: []tls.Certificate{ca.leaf(ecKey(t), time.Now().Add(time.Hour))}}
+	var s *server
+	s = serve(t, func(c net.Conn) {
+		if s.connections.Load() > 2 { // the default handshake and the first group probe get through
+			_, _ = c.Read(make([]byte, 1<<16))
+			time.Sleep(time.Second)
+			return
+		}
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = tls.Server(c, cfg).Handshake()
+	})
+	d := deps(t, "X25519", "X25519MLKEM768")
+	d.Scan.Timeout = 200 * time.Millisecond
+	p, err := New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := collect(t, p, s.target("localhost"))
+	h := r.handshake(t)
+	if !slices.Equal(h.GroupsSupported, []string{"X25519"}) || !slices.Equal(h.GroupsUnanswered, []string{"X25519MLKEM768"}) {
+		t.Errorf("groups %v, unanswered %v", h.GroupsSupported, h.GroupsUnanswered)
+	}
+	if len(h.VersionsSupported) != 0 || !slices.Equal(h.VersionsUnanswered, []string{"TLS1.0", "TLS1.1", "TLS1.2", "TLS1.3"}) {
+		t.Errorf("versions %v, unanswered %v", h.VersionsSupported, h.VersionsUnanswered)
+	}
+	if len(r.errors) != 5 {
+		t.Errorf("%d scan errors, want one per unanswered probe: %+v", len(r.errors), r.errors)
+	}
+}

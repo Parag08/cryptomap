@@ -224,6 +224,21 @@ func TestClassicalKeyExchange(t *testing.T) {
 			t.Errorf("findings %v, want %v", got, want)
 		}
 	})
+	t.Run("a hybrid probe that got no answer proves nothing", func(t *testing.T) {
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"X25519MLKEM768"},
+		})
+		if got := rules(build(t, options(), o), host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+		// An unanswered classical probe changes nothing.
+		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"P-384"},
+		})
+		if got, want := rules(build(t, options(), o), host), []string{"pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+	})
 	t.Run("only draft Kyber besides classical", func(t *testing.T) {
 		inv := build(t, options(), handshake(t, "shop.example.com", "0x6399", "X25519"))
 		if got, want := rules(inv, host), []string{"pq.kex.draft-kyber"}; !slices.Equal(got, want) {
@@ -272,6 +287,20 @@ func TestTLSVersionHygiene(t *testing.T) {
 				if f.Kind != "hygiene" || f.Wave != model.WaveNow || f.RiskFactors != (model.RiskFactors{}) {
 					t.Errorf("%+v", f)
 				}
+			}
+		})
+	}
+	for name, h := range map[string]payload.TLSHandshake{
+		"the TLS 1.3 probe got no answer": {VersionsSupported: []string{"TLS1.2"}, VersionsUnanswered: []string{"TLS1.3"}},
+		"the TLS 1.3 probe got no answer, but the default handshake used it": {
+			VersionsSupported: []string{"TLS1.2"}, VersionsUnanswered: []string{"TLS1.3"},
+			DefaultNegotiation: &payload.Negotiation{Version: "TLS1.3", Group: "X25519MLKEM768"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h.GroupsSupported = []string{"X25519MLKEM768"}
+			if got := rules(build(t, options(), observation(t, "a.example.com", model.ObsTLSHandshake, h)), "a.example.com:443"); len(got) != 0 {
+				t.Errorf("findings %v, want none", got)
 			}
 		})
 	}
