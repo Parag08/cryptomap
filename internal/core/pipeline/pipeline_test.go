@@ -235,6 +235,38 @@ func TestClassicalKeyExchange(t *testing.T) {
 			t.Errorf("readiness %+v, want 35", inv.Readiness)
 		}
 	})
+	t.Run("handshakes sharing a key exchange keep every cipher suite", func(t *testing.T) {
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{},
+			VersionNegotiations: []payload.Negotiation{
+				{Version: "TLS1.3", Cipher: "TLS_AES_128_GCM_SHA256", Group: "X25519"},
+				{Version: "TLS1.2", Cipher: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", Group: "X25519"},
+				{Version: "TLS1.1", Cipher: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", Group: "P-256"},
+			},
+		})
+		inv := build(t, options(), o)
+		if len(inv.Uses) != 2 {
+			t.Fatalf("uses %+v, want one per key exchange", inv.Uses)
+		}
+		for _, u := range inv.Uses {
+			var excerpt struct {
+				Ciphers []string `json:"ciphers"`
+			}
+			if len(u.Evidence) != 1 {
+				t.Fatalf("%s: evidence %+v", u.Algorithm, u.Evidence)
+			}
+			if err := json.Unmarshal(u.Evidence[0].Excerpt, &excerpt); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"TLS_AES_128_GCM_SHA256", "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"}
+			if u.Algorithm != "ecdhe-x25519" {
+				want = nil // one handshake: the excerpt's "cipher" says it all
+			}
+			if !slices.Equal(excerpt.Ciphers, want) {
+				t.Errorf("%s: ciphers %v, want %v", u.Algorithm, excerpt.Ciphers, want)
+			}
+		}
+	})
 	t.Run("TLS 1.0 only, ECDHE", func(t *testing.T) {
 		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
 			VersionsSupported: []string{"TLS1.0"}, GroupsSupported: []string{},
