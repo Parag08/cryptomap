@@ -370,6 +370,39 @@ func (q *Queries) LinkAssets(ctx context.Context, arg LinkAssetsParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const listAllAssetSources = `-- name: ListAllAssetSources :many
+SELECT s.asset_id, s.source_id, s.first_scan_run_id, s.last_scan_run_id, s.seq FROM asset_sources s
+JOIN assets a ON a.id = s.asset_id
+WHERE a.org_id = $1
+ORDER BY s.seq
+`
+
+func (q *Queries) ListAllAssetSources(ctx context.Context, orgID uuid.UUID) ([]AssetSource, error) {
+	rows, err := q.db.Query(ctx, listAllAssetSources, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssetSource
+	for rows.Next() {
+		var i AssetSource
+		if err := rows.Scan(
+			&i.AssetID,
+			&i.SourceID,
+			&i.FirstScanRunID,
+			&i.LastScanRunID,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAssetLinks = `-- name: ListAssetLinks :many
 SELECT org_id, from_asset, to_asset, relation, first_seen, last_seen, seq FROM asset_links WHERE org_id = $1 ORDER BY seq
 `
@@ -747,6 +780,48 @@ func (q *Queries) RecordAssetSource(ctx context.Context, arg RecordAssetSourcePa
 	return result.RowsAffected(), nil
 }
 
+const setAssetAttributes = `-- name: SetAssetAttributes :one
+UPDATE assets a
+SET owner_id = $1::uuid, secrecy_years = $2::int
+WHERE a.org_id = $3 AND a.id = $4
+  AND ($1::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM owners o WHERE o.id = $1::uuid AND o.org_id = a.org_id))
+RETURNING id, org_id, type, natural_key, name, exposure, owner_id, secrecy_years, labels, first_seen, last_seen, seq
+`
+
+type SetAssetAttributesParams struct {
+	OwnerID      *uuid.UUID
+	SecrecyYears *int32
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+}
+
+// Returns no row when the asset or the owner is not one of the organization's.
+func (q *Queries) SetAssetAttributes(ctx context.Context, arg SetAssetAttributesParams) (Asset, error) {
+	row := q.db.QueryRow(ctx, setAssetAttributes,
+		arg.OwnerID,
+		arg.SecrecyYears,
+		arg.OrgID,
+		arg.ID,
+	)
+	var i Asset
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Type,
+		&i.NaturalKey,
+		&i.Name,
+		&i.Exposure,
+		&i.OwnerID,
+		&i.SecrecyYears,
+		&i.Labels,
+		&i.FirstSeen,
+		&i.LastSeen,
+		&i.Seq,
+	)
+	return i, err
+}
+
 const setEvidence = `-- name: SetEvidence :execrows
 INSERT INTO evidence (crypto_use_id, source, observation_id, observed_at, excerpt)
 SELECT u.id, $1::text, $2::uuid, $3::timestamptz, $4::jsonb
@@ -822,8 +897,9 @@ SELECT $1::uuid, $2::text, $3::text, $4::text, $5::text,
 WHERE $6::uuid IS NULL
    OR EXISTS (SELECT 1 FROM owners o WHERE o.id = $6::uuid AND o.org_id = $1::uuid)
 ON CONFLICT (org_id, type, natural_key) DO UPDATE SET
-    name = EXCLUDED.name, exposure = EXCLUDED.exposure, owner_id = EXCLUDED.owner_id,
-    secrecy_years = EXCLUDED.secrecy_years, labels = EXCLUDED.labels,
+    name = EXCLUDED.name, exposure = EXCLUDED.exposure,
+    owner_id = COALESCE(EXCLUDED.owner_id, assets.owner_id),
+    secrecy_years = COALESCE(EXCLUDED.secrecy_years, assets.secrecy_years), labels = EXCLUDED.labels,
     first_seen = LEAST(assets.first_seen, EXCLUDED.first_seen),
     last_seen = GREATEST(assets.last_seen, EXCLUDED.last_seen)
 RETURNING id, org_id, type, natural_key, name, exposure, owner_id, secrecy_years, labels, first_seen, last_seen, seq
@@ -956,6 +1032,37 @@ func (q *Queries) UpsertOwner(ctx context.Context, arg UpsertOwnerParams) (Owner
 		&i.OrgID,
 		&i.Name,
 		&i.Email,
+		&i.Seq,
+	)
+	return i, err
+}
+
+const verifySource = `-- name: VerifySource :one
+UPDATE sources SET verified_at = COALESCE(verified_at, $1::timestamptz)
+WHERE org_id = $2 AND id = $3
+RETURNING id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq
+`
+
+type VerifySourceParams struct {
+	At    time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) VerifySource(ctx context.Context, arg VerifySourceParams) (Source, error) {
+	row := q.db.QueryRow(ctx, verifySource, arg.At, arg.OrgID, arg.ID)
+	var i Source
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Kind,
+		&i.Ref,
+		&i.DisplayName,
+		&i.ConfigEncrypted,
+		&i.DefaultSecrecyYears,
+		&i.VerifyToken,
+		&i.VerifiedAt,
+		&i.CreatedAt,
 		&i.Seq,
 	)
 	return i, err

@@ -1,0 +1,612 @@
+openapi: 3.0.3
+info:
+  title: Cryptomap API
+  version: "1"
+  description: |
+    The JSON API behind the dashboard. Every request is scoped to the
+    organization of the signed-in user: a resource of another organization
+    answers 404, exactly like one that does not exist.
+
+    Authentication is the dashboard's session cookie. Requests that change
+    something (POST, PATCH) must also send the CSRF token of the session in
+    the `X-CSRF-Token` header. API tokens (`Authorization: Bearer`) arrive
+    with task W3-08.
+
+    Lists are paged with a cursor: pass `next_cursor` of one page as `cursor`
+    of the next, with the same filters and sort. `next_cursor` is absent on
+    the last page.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+tags:
+  - name: sources
+  - name: scans
+  - name: assets
+  - name: findings
+paths:
+  /sources:
+    get:
+      tags: [sources]
+      operationId: listSources
+      summary: List sources, oldest first
+      responses:
+        "200":
+          description: The organization's sources.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Source" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [sources]
+      operationId: createSource
+      summary: Add a domain to scan
+      description: |
+        The new source is not verified. Publish the TXT record in
+        `verification`, then call the verify endpoint. AWS accounts and
+        GitHub organizations arrive in Week 3.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, ref]
+              additionalProperties: false
+              properties:
+                kind: { type: string, enum: [domain] }
+                ref: { type: string, description: The domain name, example: example.com }
+                display_name: { type: string }
+      responses:
+        "201":
+          description: The source was added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /sources/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [sources]
+      operationId: getSource
+      summary: One source
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /sources/{id}/verify:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [sources]
+      operationId: verifySource
+      summary: Check the DNS TXT record that proves ownership
+      description: |
+        Looks for the TXT record `cryptomap-verify=<token>` on the domain.
+        Answers 403 while the record is missing.
+      responses:
+        "200":
+          description: Ownership is proven; the source can be scanned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /sources/{id}/scans:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [scans]
+      operationId: listSourceScans
+      summary: The scans of a source, newest first
+      responses:
+        "200":
+          description: The scans.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Scan" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [scans]
+      operationId: startScan
+      summary: Start a scan
+      description: |
+        Queues a scan and answers at once; poll the scan for its status. A
+        source whose ownership is not verified answers 403 and nothing is
+        probed.
+      responses:
+        "202":
+          description: The scan is queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scan" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /scans/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [scans]
+      operationId: getScan
+      summary: Scan status and counts
+      responses:
+        "200":
+          description: The scan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scan" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /assets:
+    get:
+      tags: [assets]
+      operationId: listAssets
+      summary: Filterable asset list
+      parameters:
+        - { name: type, in: query, schema: { $ref: "#/components/schemas/AssetType" } }
+        - { $ref: "#/components/parameters/source" }
+        - { $ref: "#/components/parameters/owner" }
+        - { $ref: "#/components/parameters/exposure" }
+        - { $ref: "#/components/parameters/purpose" }
+        - name: q
+          in: query
+          description: Text in the name or natural key, case-insensitive.
+          schema: { type: string }
+        - name: sort
+          in: query
+          description: Default `name`. A `-` in front sorts descending.
+          schema: { type: string, enum: [name, -name, first_seen, -first_seen, last_seen, -last_seen] }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: One page of assets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Asset" }
+                  next_cursor: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /assets/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [assets]
+      operationId: getAsset
+      summary: Asset with crypto uses, evidence and findings
+      responses:
+        "200":
+          description: The asset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [assets]
+      operationId: updateAsset
+      summary: Set owner and secrecy lifetime
+      description: |
+        A field left out is unchanged; `null` clears it. A scan never
+        overwrites either value. A new secrecy lifetime changes risk scores
+        from the asset's next scan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                owner:
+                  type: string
+                  nullable: true
+                  description: Name of the owning team or person. A new name creates the owner.
+                secrecy_years:
+                  type: integer
+                  nullable: true
+                  minimum: 0
+                  description: How long the asset's data must stay secret. `null` inherits the default.
+      responses:
+        "200":
+          description: The updated asset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /findings:
+    get:
+      tags: [findings]
+      operationId: listFindings
+      summary: Filterable finding list, sorted by risk
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/FindingStatus" } }
+        - { name: severity, in: query, schema: { $ref: "#/components/schemas/Severity" } }
+        - { name: wave, in: query, schema: { $ref: "#/components/schemas/Wave" } }
+        - { $ref: "#/components/parameters/source" }
+        - { $ref: "#/components/parameters/owner" }
+        - { $ref: "#/components/parameters/exposure" }
+        - { $ref: "#/components/parameters/purpose" }
+        - name: q
+          in: query
+          description: Text in the title, the rule id or the asset's name or natural key, case-insensitive.
+          schema: { type: string }
+        - name: sort
+          in: query
+          description: Default `-risk` (highest risk first). A `-` in front sorts descending.
+          schema:
+            type: string
+            enum: [risk, -risk, severity, -severity, first_seen, -first_seen, last_seen, -last_seen]
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: One page of findings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/FindingWithAsset" }
+                  next_cursor: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /findings/{id}/accept:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [findings]
+      operationId: acceptFinding
+      summary: Accept a finding with a note and expiry
+      description: |
+        Only an open finding can be accepted. It reopens by itself when the
+        acceptance ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note, expires_at]
+              additionalProperties: false
+              properties:
+                note: { type: string, minLength: 1, description: Why the risk is accepted. }
+                expires_at: { type: string, format: date-time, description: When the acceptance ends; in the future. }
+      responses:
+        "200":
+          description: The accepted finding with its history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-cryptomap_session
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    source:
+      name: source
+      in: query
+      description: Only what this source reported.
+      schema: { type: string, format: uuid }
+    owner:
+      name: owner
+      in: query
+      description: Only assets of this owner.
+      schema: { type: string, format: uuid }
+    exposure:
+      name: exposure
+      in: query
+      schema: { $ref: "#/components/schemas/Exposure" }
+    purpose:
+      name: purpose
+      in: query
+      description: Only where an algorithm is used for this.
+      schema: { $ref: "#/components/schemas/Purpose" }
+    limit:
+      name: limit
+      in: query
+      description: Page size. The default and the maximum are set by the server (CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE).
+      schema: { type: integer, minimum: 1 }
+    cursor:
+      name: cursor
+      in: query
+      description: "`next_cursor` of the previous page."
+      schema: { type: string }
+  responses:
+    Error:
+      description: The request failed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum: [invalid, unauthenticated, forbidden, not_verified, not_found, conflict, upstream, internal]
+            message: { type: string }
+            request_id: { type: string }
+    AssetType:
+      type: string
+      enum: [endpoint, certificate, key, cloud-resource, repo, code-location, dependency]
+    Exposure:
+      type: string
+      enum: [internet, internal, unknown]
+    Purpose:
+      type: string
+      enum: [key-exchange, signature, encryption, hash, key-wrap, mac, unknown]
+    QuantumStatus:
+      type: string
+      enum: [vulnerable, weakened, safe, hybrid, unknown]
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, info]
+    Wave:
+      type: string
+      enum: [now, next, blocked]
+    FindingStatus:
+      type: string
+      enum: [open, accepted, resolved]
+    Source:
+      type: object
+      required: [id, kind, ref, display_name, verified, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [domain, aws, repo] }
+        ref: { type: string }
+        display_name: { type: string }
+        verified: { type: boolean }
+        verified_at: { type: string, format: date-time }
+        default_secrecy_years: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        verification:
+          description: The DNS record that proves ownership of a domain. Absent when the source has no token.
+          type: object
+          required: [type, name, value]
+          additionalProperties: false
+          properties:
+            type: { type: string, enum: [TXT] }
+            name: { type: string, description: Where to publish it. }
+            value: { type: string, example: cryptomap-verify=0123456789abcdef0123456789abcdef }
+    Scan:
+      type: object
+      required: [id, source_id, status, created_at, counts, registry_version, rules_version]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        source_id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, partial, failed] }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        error: { type: string, description: Why a failed scan failed. }
+        registry_version: { type: integer }
+        rules_version: { type: integer }
+        counts:
+          type: object
+          description: What the scan found; empty until it finishes.
+          additionalProperties: false
+          properties:
+            observations: { type: integer }
+            assets: { type: integer }
+            crypto_uses: { type: integer }
+            findings: { type: integer }
+            errors: { type: integer, description: Every collector error. }
+            error_messages:
+              type: array
+              description: The first few collector errors.
+              items:
+                type: object
+                required: [source, message]
+                additionalProperties: false
+                properties:
+                  source: { type: string }
+                  host: { type: string }
+                  port: { type: integer }
+                  message: { type: string }
+    Owner:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+    Asset:
+      type: object
+      required: [id, type, natural_key, name, exposure, labels, first_seen, last_seen]
+      additionalProperties: false
+      properties: &asset
+        id: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/AssetType" }
+        natural_key: { type: string }
+        name: { type: string }
+        exposure: { $ref: "#/components/schemas/Exposure" }
+        owner: { $ref: "#/components/schemas/Owner" }
+        secrecy_years: { type: integer, minimum: 0, description: Set by a user; absent when inherited. }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+    AssetDetail:
+      type: object
+      required: [id, type, natural_key, name, exposure, labels, first_seen, last_seen, sources, crypto_uses, findings]
+      additionalProperties: false
+      properties:
+        <<: *asset
+        sources:
+          type: array
+          items:
+            type: object
+            required: [source_id, first_scan_id, last_scan_id]
+            additionalProperties: false
+            properties:
+              source_id: { type: string, format: uuid }
+              first_scan_id: { type: string, format: uuid }
+              last_scan_id: { type: string, format: uuid }
+        crypto_uses:
+          type: array
+          items: { $ref: "#/components/schemas/CryptoUse" }
+        findings:
+          type: array
+          description: Highest risk first.
+          items: { $ref: "#/components/schemas/Finding" }
+    CryptoUse:
+      type: object
+      required: [id, algorithm, purpose, status, context, confidence, first_seen, last_seen, evidence]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        algorithm: { type: string }
+        purpose: { $ref: "#/components/schemas/Purpose" }
+        status: { $ref: "#/components/schemas/QuantumStatus" }
+        context: { type: string }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [source, observed_at, excerpt]
+            additionalProperties: false
+            properties:
+              source: { type: string, description: The collector that saw it. }
+              observed_at: { type: string, format: date-time }
+              excerpt: { description: What was seen; never key material or secrets. }
+    Finding:
+      type: object
+      required:
+        [id, asset_id, rule_id, severity, risk_score, risk_factors, wave, title, recommendation, status, crypto_use_ids, first_seen, last_seen]
+      additionalProperties: false
+      properties: &finding
+        id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        rule_id: { type: string }
+        severity: { $ref: "#/components/schemas/Severity" }
+        risk_score: { type: number, minimum: 0, maximum: 100 }
+        risk_factors:
+          type: object
+          description: The inputs behind the score (docs/RISK_MODEL.md).
+          required: [u, e, d, c, secrecy_years, migration_years, horizon_years]
+          additionalProperties: false
+          properties:
+            u: { type: number }
+            e: { type: number }
+            d: { type: number }
+            c: { type: number }
+            secrecy_years: { type: integer }
+            migration_years: { type: integer }
+            horizon_years: { type: integer }
+        wave: { $ref: "#/components/schemas/Wave" }
+        title: { type: string }
+        recommendation: { type: string }
+        status: { $ref: "#/components/schemas/FindingStatus" }
+        crypto_use_ids:
+          type: array
+          items: { type: string, format: uuid }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time }
+        accepted_until: { type: string, format: date-time }
+    FindingWithAsset:
+      type: object
+      required: [id, asset_id, rule_id, severity, risk_score, risk_factors, wave, title, recommendation, status, crypto_use_ids, first_seen, last_seen, asset]
+      additionalProperties: false
+      properties: &findingWithAsset
+        <<: *finding
+        asset: { $ref: "#/components/schemas/Asset" }
+    FindingDetail:
+      type: object
+      required: [id, asset_id, rule_id, severity, risk_score, risk_factors, wave, title, recommendation, status, crypto_use_ids, first_seen, last_seen, asset, events]
+      additionalProperties: false
+      properties:
+        <<: *findingWithAsset
+        events:
+          type: array
+          description: The finding's history, oldest first.
+          items:
+            type: object
+            required: [kind, created_at]
+            additionalProperties: false
+            properties:
+              kind: { type: string, enum: [opened, resolved, reopened, accepted, acceptance-expired] }
+              note: { type: string }
+              actor_user_id: { type: string, format: uuid }
+              expires_at: { type: string, format: date-time }
+              created_at: { type: string, format: date-time }

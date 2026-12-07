@@ -154,6 +154,26 @@ func TestClassicalKeyExchange(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a secrecy lifetime set by a user is applied by Build", func(t *testing.T) {
+		o := options()
+		years := 25
+		o.Secrecy = func(typ model.AssetType, _ string) *int {
+			if typ == model.AssetEndpoint {
+				return &years
+			}
+			return nil
+		}
+		inv := build(t, o, classical)
+		f := finding(t, inv, "pq.kex.classical-only")
+		if f.RiskScore != 100 || f.RiskFactors.SecrecyYears != 25 {
+			t.Errorf("%+v", f)
+		}
+		for _, a := range inv.Assets {
+			if set := a.SecrecyYears != nil; set != (a.Type == model.AssetEndpoint) {
+				t.Errorf("%s %s secrecy %v", a.Type, a.Natural, a.SecrecyYears)
+			}
+		}
+	})
 	t.Run("the default secrecy comes from configuration", func(t *testing.T) {
 		o := options()
 		o.DefaultSecrecyYears = 25

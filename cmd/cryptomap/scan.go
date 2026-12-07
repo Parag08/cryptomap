@@ -293,9 +293,9 @@ func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsC
 		res service.ScanResult
 		ran bool
 	)
-	done, err := runs.Execute(ctx, orgs[0], run.ID, func(ctx context.Context, _ model.Source) (service.ScanResult, error) {
+	done, err := runs.Execute(ctx, orgs[0], run.ID, func(ctx context.Context, _ model.Source, ov service.ScanOverrides) (service.ScanResult, error) {
 		var err error
-		res, err = svc.Run(ctx, target)
+		res, err = svc.RunWith(ctx, target, ov)
 		ran = err == nil
 		res.Limited = limited
 		return res, err

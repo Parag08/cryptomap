@@ -30,7 +30,7 @@ func (f *fakeRuns) Execute(ctx context.Context, _, _ uuid.UUID, scan service.Sca
 	if f.err != nil {
 		return model.ScanRun{}, f.err
 	}
-	_, err := scan(ctx, f.src)
+	_, err := scan(ctx, f.src, service.ScanOverrides{})
 	return model.ScanRun{}, err
 }
 
@@ -41,7 +41,7 @@ func (f *fakeRuns) Abandon(_ context.Context, _, _ uuid.UUID, reason string) err
 
 type fakeScanner struct{ got collector.Target }
 
-func (f *fakeScanner) Run(_ context.Context, t collector.Target) (service.ScanResult, error) {
+func (f *fakeScanner) RunWith(_ context.Context, t collector.Target, _ service.ScanOverrides) (service.ScanResult, error) {
 	f.got = t
 	return service.ScanResult{}, nil
 }

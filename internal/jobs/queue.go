@@ -41,7 +41,7 @@ type Runs interface {
 
 // Scanner scans one target (service.Scan).
 type Scanner interface {
-	Run(ctx context.Context, t collector.Target) (service.ScanResult, error)
+	RunWith(ctx context.Context, t collector.Target, ov service.ScanOverrides) (service.ScanResult, error)
 }
 
 // Retention is the housekeeping pass (service.Retention).
@@ -179,15 +179,15 @@ func (w *scanDomainWorker) Timeout(*river.Job[ScanDomainArgs]) time.Duration { r
 
 func (w *scanDomainWorker) Work(ctx context.Context, job *river.Job[ScanDomainArgs]) error {
 	a := job.Args
-	_, err := w.runs.Execute(ctx, a.OrgID, a.RunID, func(ctx context.Context, src model.Source) (service.ScanResult, error) {
+	_, err := w.runs.Execute(ctx, a.OrgID, a.RunID, func(ctx context.Context, src model.Source, ov service.ScanOverrides) (service.ScanResult, error) {
 		if src.Kind != string(collector.TargetDomain) {
 			return service.ScanResult{}, fmt.Errorf("source %s is a %s, not a domain", src.ID, src.Kind)
 		}
 		// In server mode the proof of ownership is the source's verification.
-		return w.scanner.Run(ctx, collector.Target{
+		return w.scanner.RunWith(ctx, collector.Target{
 			Kind: collector.TargetDomain, Ref: src.Ref, OwnershipProven: src.VerifiedAt != nil,
 			Params: map[string]string{collector.ParamPorts: w.ports, collector.ParamDiscover: "true"},
-		})
+		}, ov)
 	})
 	switch {
 	case err == nil:

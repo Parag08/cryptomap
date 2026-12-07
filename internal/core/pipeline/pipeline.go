@@ -57,6 +57,13 @@ func (e *Engine) Build(observations []model.Observation, o findings.Options) (in
 		batches = append(batches, b)
 	}
 	inv := correlate.Merge(batches, e.risk.Agree)
+	if o.Secrecy != nil {
+		for i := range inv.Assets {
+			if years := o.Secrecy(inv.Assets[i].Type, inv.Assets[i].Natural); years != nil {
+				inv.Assets[i].SecrecyYears = years
+			}
+		}
+	}
 	inv.Findings = e.rules.Evaluate(inv.Assets, inv.Uses, o)
 	inv.Readiness = readiness.Compute(inv.Assets, inv.Uses, inv.Findings, e.risk.ReadinessWeight)
 	inv.Sort()

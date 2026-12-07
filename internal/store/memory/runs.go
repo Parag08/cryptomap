@@ -70,6 +70,23 @@ func (s *Store) Source(_ context.Context, orgID, id uuid.UUID) (model.Source, er
 	return copySource(src), nil
 }
 
+// VerifySource implements store.Store.
+func (s *Store) VerifySource(_ context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error) {
+	if at.IsZero() {
+		return model.Source{}, fmt.Errorf("%w: verification time is zero", store.ErrInvalid)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src, ok := s.org(orgID).srcs[id]
+	if !ok {
+		return model.Source{}, notFound("source", id)
+	}
+	if src.VerifiedAt == nil {
+		src.VerifiedAt = &at
+	}
+	return copySource(src), nil
+}
+
 // Sources implements store.Store.
 func (s *Store) Sources(_ context.Context, orgID uuid.UUID) ([]model.Source, error) {
 	s.mu.Lock()

@@ -26,6 +26,12 @@ type Acceptance struct {
 	At        time.Time
 }
 
+// AssetAttributes is what a user sets on an asset.
+type AssetAttributes struct {
+	OwnerID      *uuid.UUID
+	SecrecyYears *int
+}
+
 // Store is the inventory: assets, their crypto uses, evidence and findings.
 //
 // Every method takes the organization and never reads or changes another
@@ -54,7 +60,16 @@ type Store interface {
 	// UpsertOwner is keyed by (org, name).
 	UpsertOwner(ctx context.Context, orgID uuid.UUID, name, email string) (model.Owner, error)
 
-	// UpsertAsset is keyed by (org, a.Type, a.Natural). a.ID and a.OrgID are ignored.
+	// VerifySource records that ownership of the source was proven at the
+	// given time. A source already verified keeps its first time.
+	VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error)
+	// SetAssetAttributes sets what a user decides about an asset: its owner
+	// and how long its data must stay secret. Nil clears a value.
+	SetAssetAttributes(ctx context.Context, orgID, id uuid.UUID, a AssetAttributes) (model.Asset, error)
+
+	// UpsertAsset is keyed by (org, a.Type, a.Natural). a.ID and a.OrgID are
+	// ignored. A nil a.OwnerID or a.SecrecyYears keeps the stored value, so a
+	// scan does not undo what SetAssetAttributes set.
 	UpsertAsset(ctx context.Context, orgID uuid.UUID, a model.Asset, seenAt time.Time) (model.Asset, error)
 	// RecordAssetSource notes that a run of a source reported the asset. The
 	// first run is kept, the last run is replaced.
@@ -108,7 +123,8 @@ type Store interface {
 	Asset(ctx context.Context, orgID, id uuid.UUID) (model.Asset, error)
 	// Assets lists assets, oldest first. An empty type lists every type.
 	Assets(ctx context.Context, orgID uuid.UUID, t model.AssetType) ([]model.Asset, error)
-	// AssetSources lists the sources that reported an asset.
+	// AssetSources lists the sources that reported an asset, or every
+	// asset's when assetID is uuid.Nil.
 	AssetSources(ctx context.Context, orgID, assetID uuid.UUID) ([]model.AssetSource, error)
 	// AssetLinks lists every link of the organization.
 	AssetLinks(ctx context.Context, orgID uuid.UUID) ([]model.AssetLink, error)

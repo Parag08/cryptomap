@@ -178,6 +178,12 @@ func (s *Store) UpsertAsset(_ context.Context, orgID uuid.UUID, a model.Asset, s
 	if id, ok := o.assetByKey[key]; ok {
 		old := o.assets[id]
 		a.ID, a.FirstSeen, a.LastSeen = old.ID, old.FirstSeen, old.LastSeen
+		if a.OwnerID == nil {
+			a.OwnerID = old.OwnerID
+		}
+		if a.SecrecyYears == nil {
+			a.SecrecyYears = old.SecrecyYears
+		}
 		seen(&a.FirstSeen, &a.LastSeen, seenAt)
 	} else {
 		a.ID, a.FirstSeen, a.LastSeen = uuid.New(), seenAt, seenAt
@@ -187,6 +193,25 @@ func (s *Store) UpsertAsset(_ context.Context, orgID uuid.UUID, a model.Asset, s
 	stored := copyAsset(&a)
 	o.assets[a.ID] = &stored
 	return copyAsset(&stored), nil
+}
+
+// SetAssetAttributes implements store.Store.
+func (s *Store) SetAssetAttributes(_ context.Context, orgID, id uuid.UUID, a store.AssetAttributes) (model.Asset, error) {
+	if a.SecrecyYears != nil && *a.SecrecyYears < 0 {
+		return model.Asset{}, fmt.Errorf("%w: secrecy of %d years", store.ErrInvalid, *a.SecrecyYears)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.org(orgID)
+	asset, ok := o.assets[id]
+	if !ok {
+		return model.Asset{}, notFound("asset", id)
+	}
+	if a.OwnerID != nil && !slices.ContainsFunc(slices.Collect(maps.Values(o.owners)), func(w *model.Owner) bool { return w.ID == *a.OwnerID }) {
+		return model.Asset{}, notFound("owner", *a.OwnerID)
+	}
+	asset.OwnerID, asset.SecrecyYears = ptr(a.OwnerID), ptr(a.SecrecyYears)
+	return copyAsset(asset), nil
 }
 
 // RecordAssetSource implements store.Store.
@@ -395,12 +420,12 @@ func (s *Store) AssetSources(_ context.Context, orgID, assetID uuid.UUID) ([]mod
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
-	if _, ok := o.assets[assetID]; !ok {
+	if _, ok := o.assets[assetID]; !ok && assetID != uuid.Nil {
 		return nil, notFound("asset", assetID)
 	}
 	var out []model.AssetSource
 	for _, k := range o.sourceOrder {
-		if k.asset == assetID {
+		if assetID == uuid.Nil || k.asset == assetID {
 			out = append(out, *o.sources[k])
 		}
 	}

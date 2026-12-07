@@ -29,6 +29,7 @@ type RunStore interface {
 	StartScanRun(ctx context.Context, orgID, runID uuid.UUID, at time.Time) (model.ScanRun, error)
 	FinishScanRun(ctx context.Context, orgID, runID uuid.UUID, f store.FinishScan) (model.ScanRun, error)
 	ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error)
+	Assets(ctx context.Context, orgID uuid.UUID, t model.AssetType) ([]model.Asset, error)
 }
 
 // RunsConfig is what a recorded run needs beyond the store.
@@ -93,7 +94,8 @@ func (r *ScanRuns) Create(ctx context.Context, orgID, sourceID uuid.UUID) (model
 
 // ScanFunc scans a source. An error means the source as a whole could not
 // be scanned; hosts that failed are listed in the result.
-type ScanFunc func(ctx context.Context, src model.Source) (ScanResult, error)
+// The overrides are what the organization set on the source and its assets.
+type ScanFunc func(ctx context.Context, src model.Source, ov ScanOverrides) (ScanResult, error)
 
 // Execute runs a queued run to its end: it scans, stores the results and
 // finishes the run. It can be called again for the same run, which is how a
@@ -124,7 +126,11 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 		return run, fmt.Errorf("scan run %s: %w", runID, err)
 	}
 
-	res, err := scan(ctx, src)
+	ov, err := r.overrides(ctx, src)
+	if err != nil {
+		return run, fmt.Errorf("scan run %s: %w", runID, err)
+	}
+	res, err := scan(ctx, src, ov)
 	if err == nil {
 		err = res.Checked()
 	}
@@ -150,6 +156,29 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 		status = model.ScanPartial
 	}
 	return r.finish(ctx, run, store.FinishScan{Status: status, Counts: r.counts(res)})
+}
+
+// overrides loads the secrecy lifetimes set on the source and on its
+// organization's assets, so a re-scan scores with them.
+func (r *ScanRuns) overrides(ctx context.Context, src model.Source) (ScanOverrides, error) {
+	assets, err := r.store.Assets(ctx, src.OrgID, "")
+	if err != nil {
+		return ScanOverrides{}, fmt.Errorf("list assets: %w", err)
+	}
+	type key struct {
+		t       model.AssetType
+		natural string
+	}
+	set := map[key]*int{}
+	for _, a := range assets {
+		if a.SecrecyYears != nil {
+			set[key{a.Type, a.Natural}] = a.SecrecyYears
+		}
+	}
+	return ScanOverrides{
+		DefaultSecrecyYears: src.DefaultSecrecyYears,
+		AssetSecrecy:        func(t model.AssetType, natural string) *int { return set[key{t, natural}] },
+	}, nil
 }
 
 // Abandon finishes a run that will not be tried again as failed. A run that

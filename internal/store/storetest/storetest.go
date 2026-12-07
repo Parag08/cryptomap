@@ -48,6 +48,8 @@ func Run(t *testing.T, newStore func(t *testing.T) (s store.Store, orgA, orgB uu
 		"readiness snapshots are kept per scope":    testSnapshots,
 		"pruning observations keeps evidence":       testPrune,
 		"rows must point into the organization":     testReferences,
+		"a user's asset settings survive a scan":    testAssetAttributes,
+		"a source is verified once":                 testVerifySource,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, a, b := newStore(t)
@@ -1301,4 +1303,78 @@ func testReferences(t *testing.T, f fixture) {
 	if n := len(need(f.CryptoUses(f.ctx, f.org, uuid.Nil))(t)); n != 0 {
 		t.Errorf("%d crypto uses stored by rejected writes", n)
 	}
+}
+
+func testAssetAttributes(t *testing.T, f fixture) {
+	owner := need(f.UpsertOwner(f.ctx, f.org, "Payments", ""))(t)
+	theirs := need(f.UpsertOwner(f.ctx, f.other, "Payments", ""))(t)
+	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
+	years := 25
+
+	set := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &owner.ID, SecrecyYears: &years}))(t)
+	if set.ID != asset.ID || set.OwnerID == nil || *set.OwnerID != owner.ID || set.SecrecyYears == nil || *set.SecrecyYears != 25 {
+		t.Fatalf("set attributes: %+v", set)
+	}
+	// A scan carries neither value and must not undo them.
+	again := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t2))(t)
+	if again.OwnerID == nil || *again.OwnerID != owner.ID || again.SecrecyYears == nil || *again.SecrecyYears != 25 {
+		t.Errorf("a re-scan undid the user's settings: %+v", again)
+	}
+	// Nil clears.
+	cleared := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{}))(t)
+	if cleared.OwnerID != nil || cleared.SecrecyYears != nil {
+		t.Errorf("cleared attributes: %+v", cleared)
+	}
+
+	negative, unknown := -1, uuid.New()
+	_, err := f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SecrecyYears: &negative})
+	wantErr(t, "negative secrecy", err, store.ErrInvalid)
+	_, err = f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &theirs.ID})
+	wantErr(t, "another organization's owner", err, store.ErrNotFound)
+	_, err = f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &unknown})
+	wantErr(t, "unknown owner", err, store.ErrNotFound)
+	_, err = f.SetAssetAttributes(f.ctx, f.other, asset.ID, store.AssetAttributes{})
+	wantErr(t, "another organization's asset", err, store.ErrNotFound)
+	_, err = f.SetAssetAttributes(f.ctx, f.org, unknown, store.AssetAttributes{})
+	wantErr(t, "unknown asset", err, store.ErrNotFound)
+	if got := need(f.Asset(f.ctx, f.org, asset.ID))(t); got.OwnerID != nil || got.SecrecyYears != nil {
+		t.Errorf("a refused change was stored: %+v", got)
+	}
+
+	// Every asset's sources at once.
+	src := need(f.CreateSource(f.ctx, f.org, model.Source{Kind: "domain", Ref: "example.com"}, t1))(t)
+	run := need(f.CreateScanRun(f.ctx, f.org, src.ID, 1, 1, t1))(t)
+	other := need(f.UpsertAsset(f.ctx, f.org, endpoint("vpn.example.com:443"), t1))(t)
+	for _, id := range []uuid.UUID{asset.ID, other.ID} {
+		if err := f.RecordAssetSource(f.ctx, f.org, id, src.ID, run.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all := need(f.AssetSources(f.ctx, f.org, uuid.Nil))(t); len(all) != 2 || all[0].AssetID != asset.ID || all[1].AssetID != other.ID {
+		t.Errorf("all asset sources: %+v", all)
+	}
+	if all := need(f.AssetSources(f.ctx, f.other, uuid.Nil))(t); len(all) != 0 {
+		t.Errorf("another organization sees %d asset sources", len(all))
+	}
+}
+
+func testVerifySource(t *testing.T, f fixture) {
+	src := need(f.CreateSource(f.ctx, f.org, model.Source{Kind: "domain", Ref: "example.com", VerifyToken: "tok"}, t1))(t)
+	if src.VerifiedAt != nil {
+		t.Fatalf("a new source is verified: %+v", src)
+	}
+	got := need(f.VerifySource(f.ctx, f.org, src.ID, t2))(t)
+	if got.VerifiedAt == nil || !got.VerifiedAt.Equal(t2) || got.VerifyToken != "tok" {
+		t.Fatalf("verified source: %+v", got)
+	}
+	// Verifying again keeps the first time.
+	if again := need(f.VerifySource(f.ctx, f.org, src.ID, t2.Add(time.Hour)))(t); !again.VerifiedAt.Equal(t2) {
+		t.Errorf("second verification moved the time to %s", again.VerifiedAt)
+	}
+	_, err := f.VerifySource(f.ctx, f.other, src.ID, t2)
+	wantErr(t, "another organization's source", err, store.ErrNotFound)
+	_, err = f.VerifySource(f.ctx, f.org, uuid.New(), t2)
+	wantErr(t, "unknown source", err, store.ErrNotFound)
+	_, err = f.VerifySource(f.ctx, f.org, src.ID, time.Time{})
+	wantErr(t, "zero time", err, store.ErrInvalid)
 }

@@ -73,7 +73,7 @@ func (c *csrf) middleware(next http.Handler) http.Handler {
 				sent = r.PostFormValue(CSRFField) // body size is already capped
 			}
 			if token == "" || subtle.ConstantTimeCompare([]byte(sent), []byte(token)) != 1 {
-				http.Error(w, "invalid or missing CSRF token; reload the page and try again", http.StatusForbidden)
+				fail(w, r, http.StatusForbidden, codeForbidden, "invalid or missing CSRF token; reload the page and try again")
 				return
 			}
 		}

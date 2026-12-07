@@ -1,0 +1,192 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/store"
+)
+
+// ErrNotVerified means ownership of a source is not proven, so it cannot be
+// scanned (AGENTS.md: active scans only with ownership proof).
+var ErrNotVerified = errors.New("ownership is not verified")
+
+// ErrLookup means a DNS lookup needed to verify a source failed; the caller
+// can try again.
+var ErrLookup = errors.New("DNS lookup failed")
+
+// KindDomain is the source kind of a DNS domain.
+const KindDomain = "domain"
+
+// VerifyPrefix starts the DNS TXT record that proves ownership of a domain.
+const VerifyPrefix = "cryptomap-verify="
+
+// SourceStore is the persistence Sources needs.
+type SourceStore interface {
+	CreateSource(ctx context.Context, orgID uuid.UUID, s model.Source, at time.Time) (model.Source, error)
+	VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error)
+	Source(ctx context.Context, orgID, id uuid.UUID) (model.Source, error)
+	Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error)
+	ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error)
+	ScanRuns(ctx context.Context, orgID, sourceID uuid.UUID) ([]model.ScanRun, error)
+}
+
+// ScanQueue queues scans (jobs.Queue).
+type ScanQueue interface {
+	EnqueueDomainScan(ctx context.Context, orgID, sourceID uuid.UUID) (model.ScanRun, error)
+}
+
+// TXTResolver looks up DNS TXT records.
+type TXTResolver interface {
+	TXT(ctx context.Context, name string) ([]string, error)
+}
+
+// Sources is the use case behind the Sources page and API: what to scan,
+// proof that the organization owns it, and starting scans.
+type Sources struct {
+	store SourceStore
+	queue ScanQueue
+	dns   TXTResolver
+	log   *slog.Logger
+	now   func() time.Time
+}
+
+// NewSources returns the use case.
+func NewSources(st SourceStore, queue ScanQueue, dns TXTResolver, log *slog.Logger, now func() time.Time) *Sources {
+	return &Sources{store: st, queue: queue, dns: dns, log: log, now: now}
+}
+
+// VerifyRecord is the TXT record the owner of a domain source must publish
+// on the domain itself.
+func VerifyRecord(s model.Source) string { return VerifyPrefix + s.VerifyToken }
+
+// normalizeDomain lower-cases a domain name and checks it is one.
+func normalizeDomain(name string) (string, error) {
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
+	if d == "" || len(d) > 253 || !strings.Contains(d, ".") {
+		return "", fmt.Errorf("%w: %q is not a domain name", store.ErrInvalid, name)
+	}
+	for _, label := range strings.Split(d, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", fmt.Errorf("%w: %q is not a domain name", store.ErrInvalid, name)
+		}
+		for _, c := range label {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return "", fmt.Errorf("%w: %q is not a domain name (write international names in their xn-- form)", store.ErrInvalid, name)
+			}
+		}
+	}
+	return d, nil
+}
+
+// CreateDomain adds a domain to scan. It is not verified yet: the answer
+// carries the token for the TXT record. A domain the organization already
+// has is store.ErrConflict.
+func (s *Sources) CreateDomain(ctx context.Context, orgID uuid.UUID, domain, displayName string) (model.Source, error) {
+	ref, err := normalizeDomain(domain)
+	if err != nil {
+		return model.Source{}, err
+	}
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return model.Source{}, fmt.Errorf("make a verification token: %w", err)
+	}
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		displayName = ref
+	}
+	src, err := s.store.CreateSource(ctx, orgID, model.Source{
+		Kind: KindDomain, Ref: ref, DisplayName: displayName, VerifyToken: hex.EncodeToString(raw),
+	}, s.now())
+	if err != nil {
+		return model.Source{}, fmt.Errorf("add domain %s: %w", ref, err)
+	}
+	s.log.InfoContext(ctx, "source added", "org", orgID, "source", src.ID, "kind", src.Kind, "ref", src.Ref)
+	return src, nil
+}
+
+// List returns the organization's sources, oldest first.
+func (s *Sources) List(ctx context.Context, orgID uuid.UUID) ([]model.Source, error) {
+	return s.store.Sources(ctx, orgID)
+}
+
+// Get returns one source.
+func (s *Sources) Get(ctx context.Context, orgID, id uuid.UUID) (model.Source, error) {
+	return s.store.Source(ctx, orgID, id)
+}
+
+// Verify checks the domain's TXT records for the source's token and marks
+// the source verified. A missing record is ErrNotVerified; a source created
+// without a token (from the command line) cannot be verified and is too.
+func (s *Sources) Verify(ctx context.Context, orgID, id uuid.UUID) (model.Source, error) {
+	src, err := s.store.Source(ctx, orgID, id)
+	if err != nil {
+		return model.Source{}, err
+	}
+	if src.VerifiedAt != nil {
+		return src, nil
+	}
+	if src.Kind != KindDomain {
+		return model.Source{}, fmt.Errorf("%w: a %s source is not verified through DNS", store.ErrInvalid, src.Kind)
+	}
+	if src.VerifyToken == "" {
+		return model.Source{}, fmt.Errorf("%w: %s has no verification token; add the domain again", ErrNotVerified, src.Ref)
+	}
+	records, err := s.dns.TXT(ctx, src.Ref)
+	if err != nil {
+		return model.Source{}, fmt.Errorf("%w: TXT records of %s: %w", ErrLookup, src.Ref, err)
+	}
+	want := VerifyRecord(src)
+	if !slices.ContainsFunc(records, func(r string) bool { return strings.TrimSpace(r) == want }) {
+		return model.Source{}, fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear)",
+			ErrNotVerified, want, src.Ref)
+	}
+	src, err = s.store.VerifySource(ctx, orgID, id, s.now())
+	if err != nil {
+		return model.Source{}, err
+	}
+	s.log.InfoContext(ctx, "source verified", "org", orgID, "source", src.ID, "ref", src.Ref)
+	return src, nil
+}
+
+// StartScan queues a scan of a source. An unverified source is
+// ErrNotVerified: nothing is queued and nothing is probed.
+func (s *Sources) StartScan(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error) {
+	src, err := s.store.Source(ctx, orgID, id)
+	if err != nil {
+		return model.ScanRun{}, err
+	}
+	if src.Kind != KindDomain {
+		return model.ScanRun{}, fmt.Errorf("%w: scanning a %s source is not supported yet", store.ErrInvalid, src.Kind)
+	}
+	if src.VerifiedAt == nil {
+		return model.ScanRun{}, fmt.Errorf("%w: prove ownership of %s first by publishing its TXT record, then verify the source",
+			ErrNotVerified, src.Ref)
+	}
+	return s.queue.EnqueueDomainScan(ctx, orgID, id)
+}
+
+// Scan returns one scan run.
+func (s *Sources) Scan(ctx context.Context, orgID, runID uuid.UUID) (model.ScanRun, error) {
+	return s.store.ScanRun(ctx, orgID, runID)
+}
+
+// Scans lists the runs of a source, newest first.
+func (s *Sources) Scans(ctx context.Context, orgID, sourceID uuid.UUID) ([]model.ScanRun, error) {
+	runs, err := s.store.ScanRuns(ctx, orgID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(runs)
+	return runs, nil
+}

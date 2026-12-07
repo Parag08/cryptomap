@@ -52,7 +52,7 @@ func render(w http.ResponseWriter, r *http.Request, log *slog.Logger, status int
 
 func (a *authHandlers) serverError(w http.ResponseWriter, r *http.Request, what string, err error) {
 	a.log.ErrorContext(r.Context(), what, "error", err.Error(), "request_id", RequestID(r.Context()))
-	http.Error(w, "internal server error", http.StatusInternalServerError)
+	fail(w, r, http.StatusInternalServerError, codeInternal, "internal server error")
 }
 
 func setSessionCookie(w http.ResponseWriter, s auth.Session) {
@@ -94,7 +94,7 @@ func (a *authHandlers) requireSession(next http.Handler) http.Handler {
 				http.Redirect(w, r, loginPath, http.StatusSeeOther)
 				return
 			}
-			http.Error(w, "sign in required", http.StatusUnauthorized)
+			fail(w, r, http.StatusUnauthorized, codeUnauthenticated, "sign in required")
 			return
 		}
 		if err != nil {

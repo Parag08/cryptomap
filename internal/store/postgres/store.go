@@ -218,6 +218,18 @@ func (s *Store) Source(ctx context.Context, orgID, id uuid.UUID) (model.Source, 
 	return toSource(row), nil
 }
 
+// VerifySource implements store.Store.
+func (s *Store) VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error) {
+	if at.IsZero() {
+		return model.Source{}, fmt.Errorf("%w: verification time is zero", store.ErrInvalid)
+	}
+	row, err := s.q.VerifySource(ctx, sqlcgen.VerifySourceParams{OrgID: orgID, ID: id, At: at})
+	if err != nil {
+		return model.Source{}, wrap(err, "verify source", "source "+id.String())
+	}
+	return toSource(row), nil
+}
+
 // Sources implements store.Store.
 func (s *Store) Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error) {
 	rows, err := s.q.ListSources(ctx, orgID)
@@ -387,6 +399,22 @@ func (s *Store) UpsertAsset(ctx context.Context, orgID uuid.UUID, a model.Asset,
 	return toAsset(row)
 }
 
+// SetAssetAttributes implements store.Store.
+func (s *Store) SetAssetAttributes(ctx context.Context, orgID, id uuid.UUID, a store.AssetAttributes) (model.Asset, error) {
+	if a.SecrecyYears != nil && *a.SecrecyYears < 0 {
+		return model.Asset{}, fmt.Errorf("%w: secrecy of %d years", store.ErrInvalid, *a.SecrecyYears)
+	}
+	years, err := int32Ptr("secrecy years", a.SecrecyYears)
+	if err != nil {
+		return model.Asset{}, err
+	}
+	row, err := s.q.SetAssetAttributes(ctx, sqlcgen.SetAssetAttributesParams{OrgID: orgID, ID: id, OwnerID: a.OwnerID, SecrecyYears: years})
+	if err != nil {
+		return model.Asset{}, wrap(err, "set asset attributes", "asset "+id.String()+" or its owner")
+	}
+	return toAsset(row)
+}
+
 // Asset implements store.Store.
 func (s *Store) Asset(ctx context.Context, orgID, id uuid.UUID) (model.Asset, error) {
 	row, err := s.q.GetAsset(ctx, sqlcgen.GetAssetParams{OrgID: orgID, ID: id})
@@ -432,12 +460,22 @@ func (s *Store) RecordAssetSource(ctx context.Context, orgID, assetID, sourceID,
 
 // AssetSources implements store.Store.
 func (s *Store) AssetSources(ctx context.Context, orgID, assetID uuid.UUID) ([]model.AssetSource, error) {
-	if _, err := s.Asset(ctx, orgID, assetID); err != nil {
-		return nil, err
-	}
-	rows, err := s.q.ListAssetSources(ctx, sqlcgen.ListAssetSourcesParams{OrgID: orgID, AssetID: assetID})
-	if err != nil {
-		return nil, wrap(err, "list asset sources", "")
+	var rows []sqlcgen.AssetSource
+	if assetID == uuid.Nil {
+		all, err := s.q.ListAllAssetSources(ctx, orgID)
+		if err != nil {
+			return nil, wrap(err, "list asset sources", "")
+		}
+		rows = all
+	} else {
+		if _, err := s.Asset(ctx, orgID, assetID); err != nil {
+			return nil, err
+		}
+		one, err := s.q.ListAssetSources(ctx, sqlcgen.ListAssetSourcesParams{OrgID: orgID, AssetID: assetID})
+		if err != nil {
+			return nil, wrap(err, "list asset sources", "")
+		}
+		rows = one
 	}
 	var out []model.AssetSource
 	for _, r := range rows {

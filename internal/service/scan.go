@@ -102,6 +102,20 @@ func (r *recorder) Error(e model.ScanError) {
 // Run itself fails only when the target as a whole could not be scanned:
 // ownership not proven, a bad target, or a cancelled context.
 func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) {
+	return s.RunWith(ctx, t, ScanOverrides{})
+}
+
+// ScanOverrides is what the organization has set that changes how a scan is
+// scored (docs/RISK_MODEL.md §1a).
+type ScanOverrides struct {
+	// DefaultSecrecyYears is the source's default; nil uses the configured one.
+	DefaultSecrecyYears *int
+	// AssetSecrecy returns the secrecy lifetime a user set on an asset, or nil.
+	AssetSecrecy func(t model.AssetType, natural string) *int
+}
+
+// RunWith is Run with the organization's overrides.
+func (s *Scan) RunWith(ctx context.Context, t collector.Target, ov ScanOverrides) (ScanResult, error) {
 	if len(s.collectors) == 0 {
 		return ScanResult{}, fmt.Errorf("no collector handles a %s target", t.Kind)
 	}
@@ -136,8 +150,12 @@ func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) 
 	res.Observations, res.Errors = rec.observations, rec.errors
 	res.probed = len(res.Observations) - discovered
 
+	secrecy := s.cfg.DefaultSecrecyYears
+	if ov.DefaultSecrecyYears != nil {
+		secrecy = *ov.DefaultSecrecyYears
+	}
 	inv, errs := s.builder.Build(res.Observations, findings.Options{
-		Now: s.now(), CertExpiryWarnDays: s.cfg.CertExpiryWarnDays, DefaultSecrecyYears: s.cfg.DefaultSecrecyYears,
+		Now: s.now(), CertExpiryWarnDays: s.cfg.CertExpiryWarnDays, DefaultSecrecyYears: secrecy, Secrecy: ov.AssetSecrecy,
 	})
 	for _, err := range errs {
 		res.Errors = append(res.Errors, model.ScanError{Source: SourceNormalize, At: s.now(), Message: err.Error()})

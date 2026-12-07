@@ -275,3 +275,33 @@ func TestMX(t *testing.T) {
 		t.Errorf("failing resolver: got %v", err)
 	}
 }
+
+func TestTXT(t *testing.T) {
+	long := strings.Repeat("a", 40) // one record split into two strings
+	addr := serve(t, zone(t, map[string][]string{
+		"example.com.": {
+			`example.com. 60 IN TXT "v=spf1 -all"`, `example.com. 60 IN TXT "cryptomap-verify=abc"`,
+			`example.com. 60 IN TXT "` + long + `" "` + long + `"`,
+		},
+		"notxt.example.com.": {"notxt.example.com. 60 IN A 192.0.2.1"},
+	}))
+	r := resolver(t, addr)
+	for name, want := range map[string][]string{
+		"example.com":         {"v=spf1 -all", "cryptomap-verify=abc", long + long},
+		"notxt.example.com":   nil,
+		"missing.example.com": nil,
+	} {
+		got, err := r.TXT(context.Background(), name)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: got %v (%v), want %v", name, got, err, want)
+		}
+	}
+	broken := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetRcode(q, mdns.RcodeServerFailure)
+		_ = w.WriteMsg(m)
+	})
+	if _, err := resolver(t, broken).TXT(context.Background(), "example.com"); err == nil || !strings.Contains(err.Error(), "SERVFAIL") {
+		t.Errorf("failing resolver: got %v", err)
+	}
+}
