@@ -86,6 +86,9 @@ func TestEstate(t *testing.T) {
 		got.Findings[1].Status != model.FindingAccepted || got.Findings[1].RiskScore != 30 || high.ID == uuid.Nil {
 		t.Errorf("findings: %+v", got.Findings)
 	}
+	if got.Findings[1].Uses == nil {
+		t.Error("a finding without uses has a nil list, which is null in JSON")
+	}
 	if got.Readiness == nil || got.Readiness.Assets != 2 {
 		t.Errorf("readiness: %+v", got.Readiness)
 	}

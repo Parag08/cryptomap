@@ -77,6 +77,7 @@ func (r *Readiness) Estate(ctx context.Context, orgID uuid.UUID) (Estate, error)
 		out := inventory.Finding{
 			Asset: refs[f.AssetID], RuleID: f.RuleID, Kind: r.scoring.RuleKind(f.RuleID), Severity: f.Severity,
 			RiskScore: f.RiskScore, RiskFactors: f.RiskFactors, Wave: f.Wave, Title: f.Title, Recommendation: f.Recommendation,
+			Uses: []inventory.UseKey{}, // never null in JSON, as in a scan's report
 		}
 		for _, id := range f.CryptoUseIDs {
 			if k, ok := keys[id]; ok {
