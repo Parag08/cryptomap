@@ -38,6 +38,8 @@ const (
 // policy's groups: a post-quantum policy offers the hybrid group, any other
 // policy elliptic-curve Diffie-Hellman on curves it does not name.
 const (
+	ecdsaFamily      = "ecdsa" // the registry family of an ECC_* key spec
+	ecdhGeneric      = "ECDH-ES"
 	lbHybridGroup    = "X25519MLKEM768"
 	lbClassicalGroup = "ECDHE"
 )
@@ -88,6 +90,15 @@ func kmsKey(n *Normalizer, o model.Observation, index int) (inventory.Batch, err
 	purpose, ok := kmsPurposes[p.KeyUsage]
 	if !ok {
 		purpose = model.PurposeUnknown
+	}
+	// KMS names an elliptic-curve key by its curve only. The registry reads
+	// that as ECDSA; a key for key agreement does ECDH on the same curve.
+	if p.KeyUsage == kmsKeyAgreement && a.Family == ecdsaFamily {
+		if kex, ok := n.reg.Resolve(a.Curve, classify.Hints{}); ok && slices.Contains(kex.Purposes, model.PurposeKeyExchange) {
+			a = kex
+		} else {
+			a, _ = n.reg.Resolve(ecdhGeneric, classify.Hints{})
+		}
 	}
 	labels := cloudLabels(p.Region, p.Owner)
 	labels[inventory.LabelKeyAlgorithm] = a.ID

@@ -97,7 +97,8 @@ func TestKMSKeys(t *testing.T) {
 	})
 	t.Run("ECDH key agreement key", func(t *testing.T) {
 		f := finding(t, build(t, options(), kms(t, "ECC_NIST_P256", "KEY_AGREEMENT", nil)), "pq.kms.asym-key")
-		if f.Uses[0].Purpose != model.PurposeKeyExchange || f.RiskFactors.Urgency != 0.65 {
+		// The key does ECDH, not ECDSA.
+		if f.Uses[0].Purpose != model.PurposeKeyExchange || f.RiskFactors.Urgency != 0.65 || f.Uses[0].Algorithm != "ecdhe-p256" {
 			t.Errorf("%+v", f)
 		}
 	})
