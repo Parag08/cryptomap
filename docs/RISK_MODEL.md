@@ -107,7 +107,7 @@ The wave is assigned by the finding rule (each rule declares its wave), not comp
 
 ## 4. Quick wins (classical hygiene)
 
-These are not quantum issues but are high value today and give the product immediate usefulness. Scored separately with fixed severities.
+These are not quantum issues but are high value today and give the product immediate usefulness. Scored separately with fixed severities. So that they sort alongside PQ findings, each severity has a fixed `risk_score` inside its own band (`hygiene_scores` in `data/risk.yaml`: critical 85, high 60, medium 40, low 20, info 5); hygiene findings carry no risk factors and do not count towards readiness.
 
 | Rule ID | Trigger | Severity |
 |---|---|---|
@@ -116,7 +116,7 @@ These are not quantum issues but are high value today and give the product immed
 | `hygiene.tls.legacy-version` | TLS 1.0 or 1.1 accepted | High |
 | `hygiene.tls.no-tls13` | TLS 1.3 not supported (also blocks PQ hybrid) | Medium |
 | `hygiene.cert.weak-key` | RSA < 2048 | High |
-| `hygiene.cert.sha1-sig` | SHA-1 signature in chain (excluding roots) | High |
+| `hygiene.cert.sha1-sig` | SHA-1 or MD5 signature in chain (excluding roots) | High |
 | `hygiene.cert.self-signed-public` | Self-signed cert on internet endpoint | Medium |
 | `hygiene.ssh.weak-algos` | SSH offers ssh-dss, diffie-hellman-group1, CBC ciphers, hmac-md5 | Medium |
 | `hygiene.code.broken-algo` | MD5/SHA-1/DES/RC4 used for security in code | Medium |

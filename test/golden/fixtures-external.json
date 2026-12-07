@@ -1,0 +1,1275 @@
+{
+  "assets": [
+    {
+      "type": "certificate",
+      "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)",
+      "name": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+      "exposure": "internet",
+      "labels": {
+        "cert.is_ca": "true",
+        "cert.issuer": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+        "cert.not_after": "(time)",
+        "cert.not_before": "(time)",
+        "cert.position": "root",
+        "cert.self_signed": "true",
+        "cert.signature_hash": "sha384",
+        "cert.subject": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+        "key.algorithm": "ecdsa",
+        "key.bits": "384",
+        "key.curve": "P-384"
+      }
+    },
+    {
+      "type": "certificate",
+      "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)",
+      "name": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+      "exposure": "internet",
+      "labels": {
+        "cert.is_ca": "true",
+        "cert.issuer": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+        "cert.not_after": "(time)",
+        "cert.not_before": "(time)",
+        "cert.position": "root",
+        "cert.self_signed": "true",
+        "cert.signature_hash": "sha384",
+        "cert.subject": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+        "key.algorithm": "ecdsa",
+        "key.bits": "384",
+        "key.curve": "P-384"
+      }
+    },
+    {
+      "type": "certificate",
+      "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures",
+      "name": "CN=classic.fixture.test,O=Cryptomap fixtures",
+      "exposure": "internet",
+      "labels": {
+        "cert.issuer": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+        "cert.not_after": "(time)",
+        "cert.not_before": "(time)",
+        "cert.position": "leaf",
+        "cert.signature_hash": "sha256",
+        "cert.subject": "CN=classic.fixture.test,O=Cryptomap fixtures",
+        "key.algorithm": "rsa",
+        "key.bits": "2048"
+      }
+    },
+    {
+      "type": "certificate",
+      "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures",
+      "name": "CN=legacy.fixture.test,O=Cryptomap fixtures",
+      "exposure": "internet",
+      "labels": {
+        "cert.is_ca": "true",
+        "cert.issuer": "CN=legacy.fixture.test,O=Cryptomap fixtures",
+        "cert.not_after": "(time)",
+        "cert.not_before": "(time)",
+        "cert.position": "leaf",
+        "cert.self_signed": "true",
+        "cert.signature_hash": "sha1",
+        "cert.subject": "CN=legacy.fixture.test,O=Cryptomap fixtures",
+        "key.algorithm": "rsa",
+        "key.bits": "1024"
+      }
+    },
+    {
+      "type": "certificate",
+      "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures",
+      "name": "CN=pq.fixture.test,O=Cryptomap fixtures",
+      "exposure": "internet",
+      "labels": {
+        "cert.issuer": "CN=Cryptomap fixture CA,O=Cryptomap fixtures",
+        "cert.not_after": "(time)",
+        "cert.not_before": "(time)",
+        "cert.position": "leaf",
+        "cert.signature_hash": "sha256",
+        "cert.subject": "CN=pq.fixture.test,O=Cryptomap fixtures",
+        "key.algorithm": "ecdsa",
+        "key.bits": "256",
+        "key.curve": "P-256"
+      }
+    },
+    {
+      "type": "endpoint",
+      "natural": "nginx-classic",
+      "name": "nginx-classic",
+      "exposure": "internet",
+      "labels": {
+        "tls.chain_error": "x509: certificate signed by unknown authority",
+        "tls.versions": "TLS1.2,TLS1.3"
+      }
+    },
+    {
+      "type": "endpoint",
+      "natural": "nginx-legacy",
+      "name": "nginx-legacy",
+      "exposure": "internet",
+      "labels": {
+        "tls.chain_error": "x509: certificate signed by unknown authority",
+        "tls.versions": "TLS1.0,TLS1.1,TLS1.2"
+      }
+    },
+    {
+      "type": "endpoint",
+      "natural": "nginx-pq",
+      "name": "nginx-pq",
+      "exposure": "internet",
+      "labels": {
+        "tls.chain_error": "x509: certificate signed by unknown authority",
+        "tls.versions": "TLS1.2,TLS1.3"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "key-of:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)",
+      "name": "ecdsa-p384 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "ecdsa",
+        "key.bits": "384",
+        "key.curve": "P-384"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "key-of:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)",
+      "name": "ecdsa-p384 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "ecdsa",
+        "key.bits": "384",
+        "key.curve": "P-384"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "key-of:CN=classic.fixture.test,O=Cryptomap fixtures",
+      "name": "rsa-2048 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "rsa",
+        "key.bits": "2048"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "key-of:CN=legacy.fixture.test,O=Cryptomap fixtures",
+      "name": "rsa-1024 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "rsa",
+        "key.bits": "1024"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "key-of:CN=pq.fixture.test,O=Cryptomap fixtures",
+      "name": "ecdsa-p256 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "ecdsa",
+        "key.bits": "256",
+        "key.curve": "P-256"
+      }
+    }
+  ],
+  "crypto_uses": [
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "algorithm": "ecdsa-p384",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "curve": "P-384",
+            "pubkey_alg": "ECDSA",
+            "pubkey_bits": 384
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "algorithm": "ecdsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "sig_alg": "ECDSA-SHA384"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "algorithm": "ecdsa-p384",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "curve": "P-384",
+            "pubkey_alg": "ECDSA",
+            "pubkey_bits": 384
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "algorithm": "ecdsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "sig_alg": "ECDSA-SHA384"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "algorithm": "rsa-2048",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "curve": "",
+            "pubkey_alg": "RSA",
+            "pubkey_bits": 2048
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "algorithm": "ecdsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "sig_alg": "ECDSA-SHA256"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "algorithm": "rsa-1024",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "curve": "",
+            "pubkey_alg": "RSA",
+            "pubkey_bits": 1024
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "algorithm": "rsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "sig_alg": "SHA1-RSA"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "algorithm": "ecdsa-p256",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "curve": "P-256",
+            "pubkey_alg": "ECDSA",
+            "pubkey_bits": 256
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "algorithm": "ecdsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "sig_alg": "ECDSA-SHA256"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-classic"
+      },
+      "algorithm": "ecdhe-x25519",
+      "purpose": "key-exchange",
+      "context": "negotiated",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "cipher": "TLS_AES_128_GCM_SHA256",
+            "group": "X25519",
+            "version": "TLS1.3"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-classic"
+      },
+      "algorithm": "ecdhe-p256",
+      "purpose": "key-exchange",
+      "context": "supported",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "group": "P-256"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-classic"
+      },
+      "algorithm": "ecdhe-x25519",
+      "purpose": "key-exchange",
+      "context": "supported",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "group": "X25519"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "algorithm": "ecdhe-x25519",
+      "purpose": "key-exchange",
+      "context": "negotiated",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "cipher": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+            "group": "X25519",
+            "version": "TLS1.2"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "algorithm": "ecdhe-p256",
+      "purpose": "key-exchange",
+      "context": "supported",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "group": "P-256"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "algorithm": "ecdhe-x25519",
+      "purpose": "key-exchange",
+      "context": "supported",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "group": "X25519"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-pq"
+      },
+      "algorithm": "x25519mlkem768",
+      "purpose": "key-exchange",
+      "context": "negotiated",
+      "status": "hybrid",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "cipher": "TLS_AES_128_GCM_SHA256",
+            "group": "X25519MLKEM768",
+            "version": "TLS1.3"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-pq"
+      },
+      "algorithm": "ecdhe-x25519",
+      "purpose": "key-exchange",
+      "context": "supported",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "group": "X25519"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-pq"
+      },
+      "algorithm": "x25519mlkem768",
+      "purpose": "key-exchange",
+      "context": "supported",
+      "status": "hybrid",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "group": "X25519MLKEM768"
+          }
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "to": {
+        "type": "key",
+        "natural": "key-of:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "to": {
+        "type": "key",
+        "natural": "key-of:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "relation": "issued-by"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "to": {
+        "type": "key",
+        "natural": "key-of:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "to": {
+        "type": "key",
+        "natural": "key-of:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "relation": "issued-by"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "to": {
+        "type": "key",
+        "natural": "key-of:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "endpoint",
+        "natural": "nginx-classic"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "relation": "presents"
+    },
+    {
+      "from": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "relation": "presents"
+    },
+    {
+      "from": {
+        "type": "endpoint",
+        "natural": "nginx-pq"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "relation": "presents"
+    }
+  ],
+  "findings": [
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-classic"
+      },
+      "rule_id": "pq.kex.classical-only",
+      "kind": "pq",
+      "severity": "high",
+      "risk_score": 65,
+      "risk_factors": {
+        "u": 0.65,
+        "e": 1,
+        "d": 1,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "now",
+      "title": "Key exchange is not quantum-safe",
+      "recommendation": "Enable X25519MLKEM768 (nginx: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` with OpenSSL 3.5 or later; AWS ELB: a PQ TLS policy; CDN: enable PQ).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "endpoint",
+            "natural": "nginx-classic"
+          },
+          "algorithm": "ecdhe-x25519",
+          "purpose": "key-exchange",
+          "context": "negotiated"
+        },
+        {
+          "asset": {
+            "type": "endpoint",
+            "natural": "nginx-classic"
+          },
+          "algorithm": "ecdhe-p256",
+          "purpose": "key-exchange",
+          "context": "supported"
+        },
+        {
+          "asset": {
+            "type": "endpoint",
+            "natural": "nginx-classic"
+          },
+          "algorithm": "ecdhe-x25519",
+          "purpose": "key-exchange",
+          "context": "supported"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "rule_id": "pq.kex.classical-only",
+      "kind": "pq",
+      "severity": "high",
+      "risk_score": 65,
+      "risk_factors": {
+        "u": 0.65,
+        "e": 1,
+        "d": 1,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "now",
+      "title": "Key exchange is not quantum-safe",
+      "recommendation": "Enable X25519MLKEM768 (nginx: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` with OpenSSL 3.5 or later; AWS ELB: a PQ TLS policy; CDN: enable PQ).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "endpoint",
+            "natural": "nginx-legacy"
+          },
+          "algorithm": "ecdhe-x25519",
+          "purpose": "key-exchange",
+          "context": "negotiated"
+        },
+        {
+          "asset": {
+            "type": "endpoint",
+            "natural": "nginx-legacy"
+          },
+          "algorithm": "ecdhe-p256",
+          "purpose": "key-exchange",
+          "context": "supported"
+        },
+        {
+          "asset": {
+            "type": "endpoint",
+            "natural": "nginx-legacy"
+          },
+          "algorithm": "ecdhe-x25519",
+          "purpose": "key-exchange",
+          "context": "supported"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "rule_id": "hygiene.cert.expiring",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate expires soon",
+      "recommendation": "Renew the certificate and automate renewal.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "rule_id": "hygiene.cert.expiring",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate expires soon",
+      "recommendation": "Renew the certificate and automate renewal.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "hygiene.cert.expiring",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate expires soon",
+      "recommendation": "Renew the certificate and automate renewal.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "hygiene.cert.expiring",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate expires soon",
+      "recommendation": "Renew the certificate and automate renewal.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "hygiene.cert.expiring",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate expires soon",
+      "recommendation": "Renew the certificate and automate renewal.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "hygiene.cert.sha1-sig",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate is signed with a broken hash",
+      "recommendation": "Reissue the certificate with a SHA-256 or stronger signature.",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "rsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "hygiene.cert.weak-key",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Certificate key is too short",
+      "recommendation": "Reissue the certificate with RSA 2048 or longer, or ECDSA P-256.",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "rsa-1024",
+          "purpose": "signature",
+          "context": "cert-key"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "rule_id": "hygiene.tls.legacy-version",
+      "kind": "hygiene",
+      "severity": "high",
+      "risk_score": 60,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "TLS 1.0 or 1.1 is accepted",
+      "recommendation": "Disable TLS 1.0 and 1.1 (nginx: `ssl_protocols TLSv1.2 TLSv1.3;`).",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "hygiene.cert.self-signed-public",
+      "kind": "hygiene",
+      "severity": "medium",
+      "risk_score": 40,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "Self-signed certificate on an internet endpoint",
+      "recommendation": "Use a certificate from a publicly trusted CA.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-legacy"
+      },
+      "rule_id": "hygiene.tls.no-tls13",
+      "kind": "hygiene",
+      "severity": "medium",
+      "risk_score": 40,
+      "risk_factors": {
+        "u": 0,
+        "e": 0,
+        "d": 0,
+        "c": 0,
+        "secrecy_years": 0,
+        "migration_years": 0,
+        "horizon_years": 0
+      },
+      "wave": "now",
+      "title": "TLS 1.3 is not supported",
+      "recommendation": "Enable TLS 1.3. Hybrid post-quantum key exchange needs it.",
+      "crypto_uses": []
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+          },
+          "algorithm": "ecdsa-p384",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=classic.fixture.test,O=Cryptomap fixtures)"
+          },
+          "algorithm": "ecdsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+          },
+          "algorithm": "ecdsa-p384",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=Cryptomap fixture CA,O=Cryptomap fixtures (issuer of CN=pq.fixture.test,O=Cryptomap fixtures)"
+          },
+          "algorithm": "ecdsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "rsa-2048",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=classic.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "ecdsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "rsa-1024",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=legacy.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "rsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "ecdsa-p256",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "cert:CN=pq.fixture.test,O=Cryptomap fixtures"
+          },
+          "algorithm": "ecdsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    }
+  ],
+  "readiness": {
+    "readiness": 65,
+    "readiness_achievable": 83.8,
+    "assets": 8,
+    "blocked_findings": 5
+  }
+}

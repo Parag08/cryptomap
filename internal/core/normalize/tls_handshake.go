@@ -1,0 +1,56 @@
+package normalize
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/Parag08/cryptomap/internal/core/classify"
+	"github.com/Parag08/cryptomap/internal/core/inventory"
+	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/model/payload"
+)
+
+func init() { register(model.ObsTLSHandshake, payload.TLSHandshakeVersion, tlsHandshake) }
+
+// tlsHandshake yields the endpoint asset with one key-exchange use per
+// supported group (context "supported") and one for the group or key
+// transport the default handshake chose (context "negotiated").
+func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batch, error) {
+	var p payload.TLSHandshake
+	if err := json.Unmarshal(o.Payload, &p); err != nil {
+		return inventory.Batch{}, err
+	}
+	ref, err := endpointRef(o.Subject)
+	if err != nil {
+		return inventory.Batch{}, err
+	}
+	asset := inventory.Asset{
+		Ref: ref, Name: ref.Natural,
+		// Reached from outside by the external scanner (ARCHITECTURE §5.4 rule 4).
+		Exposure: model.ExposureInternet,
+		Labels:   map[string]string{inventory.LabelTLSVersions: strings.Join(p.VersionsSupported, ",")},
+	}
+	if p.ChainError != "" {
+		asset.Labels[inventory.LabelTLSChainError] = p.ChainError
+	}
+	b := inventory.Batch{Assets: []inventory.Asset{asset}}
+
+	for _, group := range p.GroupsSupported {
+		a, _ := n.reg.Resolve(group, classify.Hints{})
+		b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextSupported, o, index, map[string]any{"group": group}))
+	}
+	if d := p.DefaultNegotiation; d != nil {
+		excerpt := map[string]any{"version": d.Version, "cipher": d.Cipher, "group": d.Group}
+		switch {
+		case d.Group != "":
+			a, _ := n.reg.Resolve(d.Group, classify.Hints{})
+			b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextNegotiated, o, index, excerpt))
+		case d.Cipher != "":
+			// No group: the cipher suite itself names the key exchange
+			// (static RSA key transport).
+			a, _ := n.reg.Resolve(d.Cipher, classify.Hints{})
+			b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextNegotiated, o, index, excerpt))
+		}
+	}
+	return b, nil
+}

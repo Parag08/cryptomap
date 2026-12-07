@@ -67,7 +67,7 @@ func kex(asset uuid.UUID) model.CryptoUse {
 func classicalOnly(asset uuid.UUID, uses ...uuid.UUID) model.Finding {
 	return model.Finding{
 		AssetID: asset, RuleID: "pq.kex.classical-only", Severity: model.SeverityHigh, RiskScore: 72,
-		RiskFactors: model.RiskFactors{Urgency: .9, Exposure: 1, DataLifetime: .8, Confidence: 1, SecrecyYears: 10, MigrationYears: 3, HorizonYears: 9},
+		RiskFactors: model.RiskFactors{Urgency: .9, Exposure: 1, Doability: .8, Confidence: 1, SecrecyYears: 10, MigrationYears: 3, HorizonYears: 9},
 		Wave:        model.WaveNow, Title: "Classical-only key exchange", Recommendation: "Enable X25519MLKEM768",
 		CryptoUseIDs: uses,
 	}

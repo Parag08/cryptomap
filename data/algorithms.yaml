@@ -153,6 +153,7 @@ algorithms:
       - sha512WithRSAEncryption
       - RSASSA-PSS
       - SHA1-RSA
+      - MD5-RSA
       - SHA256-RSA
       - SHA384-RSA
       - SHA512-RSA

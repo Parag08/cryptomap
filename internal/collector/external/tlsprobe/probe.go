@@ -8,6 +8,7 @@
 package tlsprobe
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -456,7 +457,11 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	at := p.now()
 	observations := []model.Observation{p.observation(e, at, model.ObsTLSHandshake, payload.TLSHandshakeVersion, out)}
 	for i, cert := range chain {
-		observations = append(observations, p.observation(e, at, model.ObsCertificate, payload.CertificateVersion, certificate(cert, i)))
+		body := certificate(cert, i)
+		if i+1 < len(chain) && bytes.Equal(chain[i+1].RawSubject, cert.RawIssuer) {
+			body.IssuerSHA256Cert = fingerprint(chain[i+1].Raw)
+		}
+		observations = append(observations, p.observation(e, at, model.ObsCertificate, payload.CertificateVersion, body))
 	}
 	return observations, errs
 }
@@ -515,6 +520,8 @@ func certificate(c *x509.Certificate, index int) payload.Certificate {
 		SigAlg:     c.SignatureAlgorithm.String(),
 		SHA256Cert: fingerprint(c.Raw),
 		SHA256SPKI: fingerprint(c.RawSubjectPublicKeyInfo),
+		IsCA:       c.IsCA,
+		SelfIssued: bytes.Equal(c.RawSubject, c.RawIssuer),
 	}
 	switch {
 	case index == 0:

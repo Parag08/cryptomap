@@ -227,7 +227,7 @@ type Evidence struct {
 type RiskFactors struct {
 	Urgency        float64 `json:"u"`
 	Exposure       float64 `json:"e"`
-	DataLifetime   float64 `json:"d"`
+	Doability      float64 `json:"d"` // migration difficulty, inverted
 	Confidence     float64 `json:"c"`
 	SecrecyYears   int     `json:"secrecy_years"`
 	MigrationYears int     `json:"migration_years"`

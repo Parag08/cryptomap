@@ -1,0 +1,103 @@
+# Finding rules. docs/RISK_MODEL.md §3 and §4 describe them.
+#
+# kind:       pq (scored by the risk formula) or hygiene (fixed severity)
+# asset:      the asset type the rule looks at; omit for any
+# when:       a named predicate in internal/core/findings
+# params:     arguments of the predicate
+# wave:       now | next | blocked
+# difficulty: config | code | vendor (pq rules; the D factor)
+# severity:   hygiene rules only
+version: 1
+rules:
+  - id: pq.kex.classical-only
+    kind: pq
+    asset: endpoint
+    when: kex-classical-only
+    wave: now
+    difficulty: config
+    title: "Key exchange is not quantum-safe"
+    recommendation: "Enable X25519MLKEM768 (nginx: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` with OpenSSL 3.5 or later; AWS ELB: a PQ TLS policy; CDN: enable PQ)."
+  - id: pq.kex.draft-kyber
+    kind: pq
+    asset: endpoint
+    when: kex-deprecated-only
+    wave: now
+    difficulty: config
+    title: "Only a pre-standard post-quantum key exchange is offered"
+    recommendation: "Replace draft Kyber with standardized X25519MLKEM768."
+  - id: pq.cert.classical
+    kind: pq
+    asset: certificate
+    when: cert-classical
+    wave: blocked
+    difficulty: vendor
+    title: "Certificate key or signature is not quantum-safe"
+    recommendation: "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility)."
+  - id: pq.unknown
+    kind: pq
+    when: unknown-algorithm
+    wave: next
+    difficulty: code
+    title: "Unrecognized algorithm"
+    recommendation: "Review manually, and add the algorithm to data/algorithms.yaml."
+
+  - id: hygiene.cert.expired
+    kind: hygiene
+    asset: certificate
+    when: cert-expired
+    wave: now
+    severity: critical
+    title: "Certificate has expired"
+    recommendation: "Renew the certificate and automate renewal."
+  - id: hygiene.cert.expiring
+    kind: hygiene
+    asset: certificate
+    when: cert-expiring
+    wave: now
+    severity: high
+    title: "Certificate expires soon"
+    recommendation: "Renew the certificate and automate renewal."
+  - id: hygiene.tls.legacy-version
+    kind: hygiene
+    asset: endpoint
+    when: tls-version-accepted
+    params: {versions: [TLS1.0, TLS1.1]}
+    wave: now
+    severity: high
+    title: "TLS 1.0 or 1.1 is accepted"
+    recommendation: "Disable TLS 1.0 and 1.1 (nginx: `ssl_protocols TLSv1.2 TLSv1.3;`)."
+  - id: hygiene.tls.no-tls13
+    kind: hygiene
+    asset: endpoint
+    when: tls-version-missing
+    params: {versions: [TLS1.3]}
+    wave: now
+    severity: medium
+    title: "TLS 1.3 is not supported"
+    recommendation: "Enable TLS 1.3. Hybrid post-quantum key exchange needs it."
+  - id: hygiene.cert.weak-key
+    kind: hygiene
+    asset: certificate
+    when: cert-weak-key
+    params: {algorithms: [rsa], min_bits: 2048}
+    wave: now
+    severity: high
+    title: "Certificate key is too short"
+    recommendation: "Reissue the certificate with RSA 2048 or longer, or ECDSA P-256."
+  - id: hygiene.cert.sha1-sig
+    kind: hygiene
+    asset: certificate
+    when: cert-weak-signature-hash
+    params: {hashes: [sha1, md5]}
+    wave: now
+    severity: high
+    title: "Certificate is signed with a broken hash"
+    recommendation: "Reissue the certificate with a SHA-256 or stronger signature."
+  - id: hygiene.cert.self-signed-public
+    kind: hygiene
+    asset: certificate
+    when: cert-self-signed-public
+    wave: now
+    severity: medium
+    title: "Self-signed certificate on an internet endpoint"
+    recommendation: "Use a certificate from a publicly trusted CA."
