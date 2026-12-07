@@ -17,7 +17,9 @@ templ document(title string) {
 	</html>
 }
 
-// Login is the sign-in page.
+// Login is the sign-in page. The email field is type="text" on purpose:
+// browsers refuse non-ASCII addresses such as josé@example.com in
+// type="email", and create-user accepts them.
 templ Login(v LoginView) {
 	@document("Sign in") {
 		<main class="login">
@@ -29,7 +31,7 @@ templ Login(v LoginView) {
 				}
 				<input type="hidden" name={ v.CSRFField } value={ v.CSRFToken }/>
 				<label for="email">Email</label>
-				<input id="email" name="email" type="email" autocomplete="username" required autofocus value={ v.Email }/>
+				<input id="email" name="email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required autofocus value={ v.Email }/>
 				<label for="password">Password</label>
 				<input id="password" name="password" type="password" autocomplete="current-password" required/>
 				<button class="btn btn-primary" type="submit">Sign in</button>

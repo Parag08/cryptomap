@@ -180,6 +180,17 @@ func TestLoginSuccess(t *testing.T) {
 	if res.Header.Get("Cache-Control") != "no-store" {
 		t.Error("a signed-in page may be cached")
 	}
+	// An address the browser's own email validation would refuse must still be
+	// submittable: the form does not use type="email".
+	if _, err := a.svc.CreateUser(context.Background(), "josé@example.com", testPassword, auth.RoleMember); err != nil {
+		t.Fatal(err)
+	}
+	if form := body(t, a.get("/login", true)); strings.Contains(form, `type="email"`) {
+		t.Error(`the login form uses type="email"`)
+	}
+	if res := a.login("José@example.com", testPassword, ""); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("non-ASCII email: %d", res.StatusCode)
+	}
 	// A signed-in user has no use for the login form.
 	if res := a.get("/login", true, ck); res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/" {
 		t.Errorf("login form while signed in: %d", res.StatusCode)
