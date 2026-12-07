@@ -135,6 +135,63 @@ func TestResolveFallsBackToTheNextResolver(t *testing.T) {
 	}
 }
 
+// A resolver that fails for one address family does not hide the addresses of
+// the other; when no family has an address the failure is reported.
+func TestResolveKeepsOneFamilyWhenTheOtherFails(t *testing.T) {
+	addr := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetReply(q)
+		switch {
+		case q.Question[0].Qtype == mdns.TypeAAAA:
+			m.Rcode = mdns.RcodeServerFailure
+		case q.Question[0].Name == "v4.example.com.":
+			m.Answer = append(m.Answer, rr(t, "v4.example.com. 60 IN A 192.0.2.4"))
+		}
+		_ = w.WriteMsg(m)
+	})
+	got, err := resolver(t, addr).Resolve(context.Background(), "v4.example.com")
+	if err != nil || !reflect.DeepEqual(got.Addresses, []string{"192.0.2.4"}) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	_, err = resolver(t, addr).Resolve(context.Background(), "none.example.com")
+	if err == nil || errors.Is(err, dns.ErrNotFound) || !strings.Contains(err.Error(), "SERVFAIL") {
+		t.Errorf("got %v, want the AAAA failure", err)
+	}
+}
+
+// A resolver that answers with an alias only is asked for its target.
+func TestResolveFollowsAliasesAcrossQueries(t *testing.T) {
+	addr := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetReply(q)
+		for _, line := range map[string][]string{
+			"shop.example.com.":     {"shop.example.com. 60 IN CNAME edge.example.net."},
+			"edge.example.net.":     {"edge.example.net. 60 IN CNAME lb.example.org."},
+			"lb.example.org.":       {"lb.example.org. 60 IN A 192.0.2.9", "lb.example.org. 60 IN AAAA 2001:db8::9"},
+			"dangling.example.com.": {"dangling.example.com. 60 IN CNAME gone.example.net."},
+			"loop.example.com.":     {"loop.example.com. 60 IN CNAME loop2.example.com."},
+			"loop2.example.com.":    {"loop2.example.com. 60 IN CNAME loop.example.com."},
+		}[q.Question[0].Name] {
+			if r := rr(t, line); r.Header().Rrtype == mdns.TypeCNAME || r.Header().Rrtype == q.Question[0].Qtype {
+				m.Answer = append(m.Answer, r)
+			}
+		}
+		_ = w.WriteMsg(m)
+	})
+	got, err := resolver(t, addr).Resolve(context.Background(), "shop.example.com")
+	want := dns.Resolution{
+		Name: "shop.example.com", CNAMEs: []string{"edge.example.net", "lb.example.org"}, Addresses: []string{"192.0.2.9", "2001:db8::9"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
+	}
+	for _, name := range []string{"dangling.example.com", "loop.example.com"} {
+		if _, err := resolver(t, addr).Resolve(context.Background(), name); !errors.Is(err, dns.ErrNotFound) {
+			t.Errorf("%s: got %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
 // An answer too large for UDP is fetched again over TCP.
 func TestResolveRetriesTruncatedAnswersOverTCP(t *testing.T) {
 	addr := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {

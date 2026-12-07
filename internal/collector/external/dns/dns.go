@@ -53,28 +53,56 @@ func New(cfg config.Scan) (*Resolver, error) {
 // Resolve looks up the A and AAAA records of name.
 func (r *Resolver) Resolve(ctx context.Context, name string) (Resolution, error) {
 	res := Resolution{Name: name}
-	found := false
+	var failed error
 	for _, qtype := range []uint16{mdns.TypeA, mdns.TypeAAAA} {
-		answer, err := r.query(ctx, name, qtype)
-		switch {
-		case errors.Is(err, ErrNotFound):
-			continue
-		case err != nil:
-			return Resolution{}, fmt.Errorf("resolve %s: %w", name, err)
+		chain, addrs, err := r.lookup(ctx, name, qtype)
+		if ctx.Err() != nil {
+			return Resolution{}, fmt.Errorf("resolve %s: %w", name, ctx.Err())
 		}
-		found = true
-		chain, addrs := follow(name, answer)
+		// One address family failing does not hide the other's addresses.
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			failed = err
+		}
 		if len(chain) > len(res.CNAMEs) {
 			res.CNAMEs = chain
 		}
 		res.Addresses = append(res.Addresses, addrs...)
 	}
-	if !found || len(res.Addresses) == 0 {
+	switch {
+	case len(res.Addresses) > 0:
+	case failed != nil:
+		return Resolution{}, fmt.Errorf("resolve %s: %w", name, failed)
+	default:
 		return Resolution{}, fmt.Errorf("resolve %s: %w", name, ErrNotFound)
 	}
 	slices.Sort(res.Addresses)
 	res.Addresses = slices.Compact(res.Addresses)
 	return res, nil
+}
+
+// maxCNAMEQueries bounds the queries for one name and record type when the
+// resolver answers with an alias and leaves its target to be asked for. It
+// is a loop guard, the same order as the limit recursive resolvers apply.
+const maxCNAMEQueries = 8
+
+// lookup returns the CNAME chain from name and the addresses at its end. A
+// recursive resolver answers with both; one that returns only the alias is
+// asked again for the target.
+func (r *Resolver) lookup(ctx context.Context, name string, qtype uint16) (chain, addrs []string, err error) {
+	at := name
+	for range maxCNAMEQueries {
+		answer, err := r.query(ctx, at, qtype)
+		if err != nil {
+			return chain, nil, err
+		}
+		step, addrs := follow(at, answer)
+		chain = append(chain, step...)
+		if len(addrs) > 0 || len(step) == 0 {
+			return chain, addrs, nil
+		}
+		at = step[len(step)-1]
+	}
+	return chain, nil, ErrNotFound
 }
 
 // query returns the answer section, ErrNotFound for NXDOMAIN, or the last
