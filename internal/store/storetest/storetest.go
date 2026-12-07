@@ -397,6 +397,10 @@ func testObservations(t *testing.T, f fixture) {
 	if len(got) != 3 {
 		t.Fatalf("%d observations in run 1, want 3", len(got))
 	}
+	// Evidence refers to observations by these IDs.
+	if got[0].ID != a || got[1].ID != b {
+		t.Errorf("stored IDs %s, %s; AddObservation returned %s, %s", got[0].ID, got[1].ID, a, b)
+	}
 	o := got[2]
 	if o.Subject.Host != "b.example.com" || o.Kind != model.ObsTLSHandshake || o.Source != "external.tls" ||
 		o.PayloadVersion != 1 || !o.ObservedAt.Equal(t1) {

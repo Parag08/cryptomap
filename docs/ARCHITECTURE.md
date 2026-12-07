@@ -144,6 +144,7 @@ Nothing else should need editing. If it does, fix the seam instead of adding a s
 
 ```go
 type Observation struct {     // raw fact from one collector
+    ID         uuid.UUID       // set by the store
     Source     string          // collector name
     ObservedAt time.Time
     Subject    SubjectRef      // what was observed (endpoint, cloud resource, file+line)

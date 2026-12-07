@@ -143,7 +143,8 @@ type SubjectRef struct {
 
 // Observation is a raw fact from one collector. Collectors never classify.
 type Observation struct {
-	Source         string // collector name, e.g. "external.tls"
+	ID             uuid.UUID // set by the store; collectors leave it empty
+	Source         string    // collector name, e.g. "external.tls"
 	ObservedAt     time.Time
 	Subject        SubjectRef
 	Kind           ObsKind

@@ -27,7 +27,8 @@ type Store interface {
 	LinkAssets(ctx context.Context, orgID, from, to uuid.UUID, relation string, seenAt time.Time) error
 	// UpsertCryptoUse is keyed by (u.AssetID, u.Algorithm, u.Purpose, u.Context).
 	UpsertCryptoUse(ctx context.Context, orgID uuid.UUID, u model.CryptoUse, seenAt time.Time) (model.CryptoUse, error)
-	// AddObservation appends a raw observation and returns its ID.
+	// AddObservation appends a raw observation and returns its new ID, which
+	// Observations reports back; o.ID is ignored.
 	// Observations are never deduplicated.
 	AddObservation(ctx context.Context, orgID, scanRunID uuid.UUID, o model.Observation) (uuid.UUID, error)
 	// SetEvidence keeps one row per (e.CryptoUseID, e.Source): the latest.

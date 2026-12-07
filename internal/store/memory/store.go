@@ -264,8 +264,9 @@ func (s *Store) AddObservation(_ context.Context, orgID, scanRunID uuid.UUID, ob
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
+	obs.ID = uuid.New()
 	o.observations = append(o.observations, observation{run: scanRunID, obs: obs})
-	return uuid.New(), nil
+	return obs.ID, nil
 }
 
 // SetEvidence implements store.Store.
