@@ -127,14 +127,16 @@ func (m *Migrator) Pending(ctx context.Context) (bool, error) {
 
 // Beginner starts a transaction; *pgxpool.Pool and *pgx.Conn satisfy it.
 type Beginner interface {
-	Begin(ctx context.Context) (pgx.Tx, error)
+	BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error)
 }
 
 // EnsureDefaultOrg creates the single Phase 1 organization if the database has
 // none. It reports whether it created one, and is safe to run repeatedly and
 // concurrently: a transaction-scoped advisory lock serializes bootstraps.
 func EnsureDefaultOrg(ctx context.Context, db Beginner, name string) (sqlcgen.Org, bool, error) {
-	tx, err := db.Begin(ctx)
+	// Read Committed, whatever the database default: the insert must see an
+	// organization committed by the bootstrap that held the lock before us.
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return sqlcgen.Org{}, false, fmt.Errorf("begin bootstrap: %w", err)
 	}
