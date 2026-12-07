@@ -2,6 +2,11 @@ module github.com/Parag08/cryptomap
 
 go 1.26.0
 
+// CI and release binaries are built with this toolchain (setup-go reads it), so
+// it must carry the standard library's security fixes: `make security` fails
+// when it falls behind.
+toolchain go1.26.11
+
 require (
 	github.com/CycloneDX/cyclonedx-go v0.12.0
 	github.com/PuerkitoBio/goquery v1.10.3
