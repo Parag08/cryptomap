@@ -299,3 +299,19 @@ func TestScanSourcesHelpIsComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoTargetNamesADirectoryInFull(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	got, err := repoTarget(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(got.Ref) || filepath.Base(got.Ref) != filepath.Base(dir) {
+		t.Errorf(`repoTarget("."): %q, want the full path of %s`, got.Ref, dir)
+	}
+	// Not a directory here: left as written, for the collector to judge.
+	if got, err := repoTarget("github.com/acme/payments"); err != nil || got.Ref != "github.com/acme/payments" {
+		t.Errorf("a GitHub reference: %+v, %v", got, err)
+	}
+}

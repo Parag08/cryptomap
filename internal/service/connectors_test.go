@@ -179,7 +179,7 @@ func TestCreateGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src.Kind != KindRepo || src.Ref != "github.com/Acme" || src.DisplayName != "github.com/Acme" {
+	if src.Kind != KindRepo || src.Ref != "github.com/acme" || src.DisplayName != "github.com/acme" {
 		t.Errorf("new source: %+v", src)
 	}
 	if strings.Contains(logs.String(), "ghp_s3crettoken") {
@@ -189,7 +189,7 @@ func TestCreateGitHub(t *testing.T) {
 		t.Errorf("stored token: %q", sealed)
 	}
 	target, err := conn.Target(ctx, src)
-	if err != nil || target.Kind != collector.TargetRepo || target.Ref != "github.com/Acme" || !target.OwnershipProven || target.Params[code.ParamToken] != "ghp_s3crettoken" {
+	if err != nil || target.Kind != collector.TargetRepo || target.Ref != "github.com/acme" || !target.OwnershipProven || target.Params[code.ParamToken] != "ghp_s3crettoken" {
 		t.Errorf("target: %+v, %v", target, err)
 	}
 

@@ -727,8 +727,10 @@ func TestTokenIsNotAnArgument(t *testing.T) {
 	}
 	env := e.recorded("git.env")
 	for _, want := range []string{
-		"GIT_CONFIG_KEY_0=http.https://git.example.com/.extraHeader",
-		"GIT_CONFIG_VALUE_0=Authorization: Basic eC1hY2Nlc3MtdG9rZW46Z2hwX3N1cDNyczNjcmV0",
+		"GIT_CONFIG_COUNT=2\n",
+		"GIT_CONFIG_KEY_0=credential.helper\n", "GIT_CONFIG_VALUE_0=\n", // no helper of the machine's git config
+		"GIT_CONFIG_KEY_1=http.https://git.example.com/.extraHeader",
+		"GIT_CONFIG_VALUE_1=Authorization: Basic eC1hY2Nlc3MtdG9rZW46Z2hwX3N1cDNyczNjcmV0",
 		"GIT_TERMINAL_PROMPT=0",
 	} {
 		if !strings.Contains(env, want) {

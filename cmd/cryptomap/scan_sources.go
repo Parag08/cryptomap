@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -93,7 +94,9 @@ and the others are still read.
 			if err != nil {
 				return err
 			}
-			return e.run(cmd, f.scanFlags, svc, target, false)
+			// A scan of chosen regions says nothing about the others.
+			limited := !slices.Contains(e.aws.Regions, "all")
+			return e.run(cmd, f.scanFlags, svc, target, limited)
 		},
 	}
 	cmd.Flags().StringVar(&f.profile, "profile", "", "profile of the shared AWS config files (default: the SDK's default credential chain)")
@@ -176,6 +179,15 @@ variables (see .env.example).
 func repoTarget(ref string) (collector.Target, error) {
 	if strings.TrimSpace(ref) == "" {
 		return collector.Target{}, errors.New("give a directory, github.com/org/repo or github.com/org")
+	}
+	// A directory is named by its full path, so that "." in two repositories
+	// is not one stored source.
+	if st, err := os.Stat(ref); err == nil && st.IsDir() {
+		abs, err := filepath.Abs(ref)
+		if err != nil {
+			return collector.Target{}, fmt.Errorf("repository %s: %w", ref, err)
+		}
+		ref = abs
 	}
 	return collector.Target{Kind: collector.TargetRepo, Ref: ref, OwnershipProven: true}, nil
 }

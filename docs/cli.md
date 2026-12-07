@@ -77,7 +77,7 @@ It lists KMS keys, ACM and IAM certificates, load balancer listeners with their 
 | `--profile name` | A profile of the shared AWS config files. Default: the SDK's credential chain |
 | `--role-arn arn` | A role to assume with those credentials |
 | `--external-id id` | The external id the role's trust policy asks for. Needs `--role-arn` |
-| `--regions list` | `all` (every region enabled for the account) or a list. Default: `CRYPTOMAP_AWS_REGIONS` |
+| `--regions list` | `all` (every region enabled for the account) or a list. Default: `CRYPTOMAP_AWS_REGIONS`. With `--db`, a scan of a list of regions is stored as partial, so findings in the other regions stay open |
 
 There is no `--i-own-this`. The scan refuses to start unless the credentials belong to `<account-id>`, and being able to read the account is the proof. A region that fails is listed under errors and the others are still read.
 
@@ -97,7 +97,8 @@ CRYPTOMAP_GITHUB_TOKEN=... cryptomap scan repo github.com/acme --fail-on pq.code
 It runs the Cryptomap rule pack with Semgrep and reads the dependency manifests (`go.mod`, npm, pnpm and yarn lock files, `requirements*.txt`, `poetry.lock`, `pom.xml`, Gradle files). The report has each use of a quantum-vulnerable algorithm with its file and line, and each crypto library whose version has no post-quantum support.
 
 - **Needs** Semgrep (`CRYPTOMAP_SEMGREP_BIN`, default `semgrep`) and, for GitHub targets, git (`CRYPTOMAP_GIT_BIN`). The Docker image has both, with Semgrep pinned to the version the rules are tested with.
-- **Private repositories** need `CRYPTOMAP_GITHUB_TOKEN`: a token with read-only access to repository contents. The token is never a flag, so it does not end up in shell history or process lists.
+- **Private repositories** need `CRYPTOMAP_GITHUB_TOKEN`: a token with read-only access to repository contents. The token is never a flag, so it does not end up in shell history or process lists. Git's credential helpers are switched off for the clone, so nothing else on the machine is used to sign in.
+- **With `--db`, a directory is stored under its full path** (and GitHub names in lower case on the server), so two directories are never one source.
 - **Snippets are redacted:** values that look like secrets are removed before anything is printed or stored.
 - **Memory:** `CRYPTOMAP_SEMGREP_JOBS` (default 1) and `CRYPTOMAP_SEMGREP_MAX_MEMORY_MB` bound a Semgrep run.
 

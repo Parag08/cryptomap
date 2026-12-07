@@ -74,18 +74,23 @@ func gitEnv() []string {
 
 // clone makes a shallow clone of the default branch of cloneURL in dir. The
 // token travels in git's environment, so it is in no argument list and in no
-// file of the clone, and git sends it to the GitHub host only.
+// file of the clone, and git sends it to the GitHub host only. Credential
+// helpers of the machine's git configuration are switched off: a clone reads
+// with the token it is given, or with none.
 func (c *Collector) clone(ctx context.Context, cloneURL, dir, token string) error {
 	runCtx, cancel := context.WithTimeout(ctx, c.cfg.CloneTimeout)
 	defer cancel()
-	env := gitEnv()
+	// An empty credential.helper clears the helpers of the machine's config.
+	env := append(gitEnv(), "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=")
 	if token != "" {
 		auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		env = append(env,
-			"GIT_CONFIG_COUNT=1",
-			"GIT_CONFIG_KEY_0=http."+strings.TrimSuffix(c.cfg.GitHubURL, "/")+"/.extraHeader",
-			"GIT_CONFIG_VALUE_0=Authorization: Basic "+auth,
+			"GIT_CONFIG_COUNT=2",
+			"GIT_CONFIG_KEY_1=http."+strings.TrimSuffix(c.cfg.GitHubURL, "/")+"/.extraHeader",
+			"GIT_CONFIG_VALUE_1=Authorization: Basic "+auth,
 		)
+	} else {
+		env = append(env, "GIT_CONFIG_COUNT=1")
 	}
 	_, err := c.run(runCtx, "", env, c.cfg.GitBin, "clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet", "--", cloneURL, dir)
 	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {

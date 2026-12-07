@@ -195,7 +195,8 @@ func (c *Collector) local(ctx context.Context, ref, rulesDir string, emit collec
 
 // remote clones one GitHub repository, scans the clone and removes it.
 func (c *Collector) remote(ctx context.Context, org, repo, token, rulesDir string, emit collector.Emitter) (err error) {
-	name := path.Join(c.host, org, repo)
+	// GitHub names are case-insensitive: one spelling, one asset.
+	name := strings.ToLower(path.Join(c.host, org, repo))
 	dir, err := os.MkdirTemp(c.tmp, "cryptomap-clone-")
 	if err != nil {
 		return fmt.Errorf("repository %s: %w", name, err)

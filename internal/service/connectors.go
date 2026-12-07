@@ -131,7 +131,8 @@ func (c *Connectors) githubRef(ref string) (string, error) {
 		}
 	}
 	parts[0] = c.githubHost
-	return strings.Join(parts, "/"), nil
+	// GitHub names are case-insensitive: one spelling, one source.
+	return strings.ToLower(strings.Join(parts, "/")), nil
 }
 
 // Target builds the scan target of an AWS or repo source from its stored
