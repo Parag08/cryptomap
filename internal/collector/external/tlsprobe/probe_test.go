@@ -769,7 +769,7 @@ func TestServerRequiringALPN(t *testing.T) {
 }
 
 func TestSubjectAlternativeNames(t *testing.T) {
-	uri, err := url.Parse("spiffe://example.org/service")
+	uri, err := url.Parse("https://user:hunter2@example.org/service")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -777,7 +777,7 @@ func TestSubjectAlternativeNames(t *testing.T) {
 		SerialNumber: big.NewInt(1), DNSNames: []string{"a.example.org"}, IPAddresses: []net.IP{net.ParseIP("2001:db8::1")},
 		EmailAddresses: []string{"ops@example.org"}, URIs: []*url.URL{uri},
 	}, 0).SANs
-	if want := []string{"a.example.org", "2001:db8::1", "ops@example.org", "spiffe://example.org/service"}; !slices.Equal(got, want) {
+	if want := []string{"a.example.org", "2001:db8::1", "ops@example.org", "https://user:xxxxx@example.org/service"}; !slices.Equal(got, want) {
 		t.Errorf("SANs %v, want %v", got, want)
 	}
 }
