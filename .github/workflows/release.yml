@@ -27,7 +27,7 @@ env:
 jobs:
   # W3-09 "Done when": the release dry run passes.
   dry-run:
-    if: github.ref_type != 'tag'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,8 @@ jobs:
           cache-to: type=gha,scope=release,mode=max
 
   publish:
-    if: github.ref_type == 'tag'
+    # Only the push of a tag publishes; running the workflow by hand on a tag is a dry run.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write # the GitHub release
