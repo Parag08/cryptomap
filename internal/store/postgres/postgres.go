@@ -15,12 +15,27 @@ import (
 	"github.com/Parag08/cryptomap/migrations"
 )
 
+// ErrInvalidURL is returned for a connection string the driver cannot parse.
+// The driver's own message is dropped on purpose: it quotes the connection
+// string, and its password redaction misses some spellings.
+var ErrInvalidURL = errors.New("CRYPTOMAP_DATABASE_URL is not a valid Postgres connection string " +
+	"(expected postgres://user:password@host:port/database?sslmode=...)")
+
+func checkURL(url string) error {
+	if _, err := pgx.ParseConfig(url); err != nil {
+		return ErrInvalidURL
+	}
+	return nil
+}
+
 // Open connects a pool and checks the database answers.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	if err := checkURL(url); err != nil {
+		return nil, err
+	}
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
-		// pgx does not echo the URL (and so the password) in parse errors.
-		return nil, fmt.Errorf("open database: %w", err)
+		return nil, ErrInvalidURL
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
@@ -44,6 +59,9 @@ type MigrationStatus struct {
 
 // NewMigrator connects to the database for migration work. Close it when done.
 func NewMigrator(url string) (*Migrator, error) {
+	if err := checkURL(url); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("pgx", url)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
