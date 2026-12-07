@@ -156,7 +156,11 @@ func dependency(n *Normalizer, o model.Observation, _ int) (inventory.Batch, err
 		labels[inventory.LabelDepPQMinVersion] = p.PQMinVersion
 	}
 	if p.MeetsPQMin != nil && !*p.MeetsPQMin {
-		set(inventory.LabelDepBelowPQMin, p.Version)
+		// A library with no post-quantum release lacks it at any version,
+		// also when the manifest fixes none.
+		if set(inventory.LabelDepBelowPQMin, p.Version); p.Version == "" {
+			labels[inventory.LabelDepBelowPQMin] = inventory.AnyVersion
+		}
 		// A manifest is a configuration file; one under a test or vendor
 		// path says little about what ships.
 		confidence := n.confidence.ConfigFile

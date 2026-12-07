@@ -77,6 +77,10 @@ const (
 	LabelDepConfidence = "dep.confidence"
 )
 
+// AnyVersion stands in LabelDepBelowPQMin for a manifest that fixes no
+// version of a library that has no post-quantum release.
+const AnyVersion = "*"
+
 // setLabels hold a comma-separated set: when two observations describe one
 // asset, the sets are joined.
 var setLabels = map[string]bool{

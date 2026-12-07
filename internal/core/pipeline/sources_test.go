@@ -451,6 +451,14 @@ func TestDependencies(t *testing.T) {
 			}
 		})
 	}
+	t.Run("an unpinned library with no post-quantum release", func(t *testing.T) {
+		inv := build(t, options(), dep(t, "", &no, func(d *payload.Dependency) { d.Ecosystem, d.Name, d.PQMinVersion = "npm", "node-forge", "" }))
+		f := finding(t, inv, "pq.dep.no-pq-support")
+		a := asset(t, inv, model.AssetDependency, "github.com/acme/billing:npm:node-forge")
+		if f.RiskScore != 23.8 || a.Labels[inventory.LabelDepBelowPQMin] != inventory.AnyVersion || a.Labels[inventory.LabelDepVersions] != "" {
+			t.Errorf("%+v, labels %+v", f, a.Labels)
+		}
+	})
 	t.Run("only a manifest under a test path", func(t *testing.T) {
 		f := finding(t, build(t, options(), dep(t, "41.0.7", &no, func(d *payload.Dependency) { d.ManifestPath, d.LowConfidence = "test/requirements.txt", true })), "pq.dep.no-pq-support")
 		if f.RiskFactors.Confidence != 0.2 || f.RiskScore != 6 || f.Severity != model.SeverityInfo {
