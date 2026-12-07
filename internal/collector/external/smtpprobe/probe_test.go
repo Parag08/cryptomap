@@ -218,7 +218,7 @@ func TestStartTLSIsExamined(t *testing.T) {
 		t.Fatalf("observations %+v, errors %+v", r.observations, r.errors)
 	}
 	p := smtpPayload(t, r.observations[0])
-	if p.Host != "127.0.0.1" || p.Port != srv.port || !p.StartTLSOffered || p.TLS == nil {
+	if p.Host != "127.0.0.1" || p.Port != srv.port || !p.StartTLSOffered || p.TLS == nil || p.TLS.IP != "127.0.0.1" {
 		t.Fatalf("payload %+v", p)
 	}
 	if p.TLS.DefaultNegotiation == nil || p.TLS.DefaultNegotiation.Group != "X25519MLKEM768" ||

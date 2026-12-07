@@ -322,7 +322,7 @@ type Result struct {
 
 // probe examines one endpoint and reports it as observations.
 func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []model.ScanError) {
-	res, problems := p.Examine(ctx, e, nil)
+	res, problems := p.Examine(ctx, e, "", nil)
 	at := p.now()
 	var errs []model.ScanError
 	for _, msg := range problems {
@@ -342,7 +342,10 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 // configured group + one per TLS version. It returns nil when no handshake
 // completed, and what went wrong either way. A cancelled examination returns
 // nothing at all.
-func (p *Prober) Examine(ctx context.Context, e external.Endpoint, prepare Prepare) (*Result, []string) {
+//
+// Every handshake goes to one address: ip when the caller has already reached
+// the host there, otherwise the one the first handshake resolves.
+func (p *Prober) Examine(ctx context.Context, e external.Endpoint, ip string, prepare Prepare) (*Result, []string) {
 	fail := func(format string, args ...any) []string { return []string{fmt.Sprintf(format, args...)} }
 	out := payload.TLSHandshake{Host: e.Host, Port: e.Port, VersionsSupported: []string{}, GroupsSupported: []string{}}
 	if net.ParseIP(e.Host) == nil {
@@ -368,7 +371,7 @@ func (p *Prober) Examine(ctx context.Context, e external.Endpoint, prepare Prepa
 	if prepare != nil {
 		alpn = nil // not an HTTP service
 	}
-	first := p.handshake(ctx, e, "", prepare, &tls.Config{NextProtos: alpn})
+	first := p.handshake(ctx, e, ip, prepare, &tls.Config{NextProtos: alpn})
 	if first.outcome == refused && alpn != nil {
 		// crypto/tls does not expose which alert the server sent, so any
 		// refusal is retried once without ALPN.

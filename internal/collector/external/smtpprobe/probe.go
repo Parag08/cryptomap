@@ -132,7 +132,7 @@ func (p *Prober) probe(ctx context.Context, e external.Endpoint) ([]model.Observ
 	fail := func(msg string) {
 		errs = append(errs, model.ScanError{Source: Name, Subject: e.Subject(), At: p.now(), Message: msg})
 	}
-	offered, err := p.greet(ctx, e)
+	offered, ip, err := p.greet(ctx, e)
 	if ctx.Err() != nil {
 		return nil, nil
 	}
@@ -143,7 +143,7 @@ func (p *Prober) probe(ctx context.Context, e external.Endpoint) ([]model.Observ
 	body := payload.SMTPStartTLS{Host: e.Host, Port: e.Port, StartTLSOffered: offered}
 	var certs []payload.Certificate
 	if offered {
-		res, problems := p.tls.Examine(ctx, e, func(_ context.Context, conn net.Conn) error { return startTLS(conn, p.helo) })
+		res, problems := p.tls.Examine(ctx, e, ip, func(_ context.Context, conn net.Conn) error { return startTLS(conn, p.helo) })
 		if ctx.Err() != nil {
 			return nil, nil
 		}
@@ -162,27 +162,32 @@ func (p *Prober) probe(ctx context.Context, e external.Endpoint) ([]model.Observ
 	return observations, errs
 }
 
-// greet opens a session to learn whether STARTTLS is offered, and ends it.
-func (p *Prober) greet(ctx context.Context, e external.Endpoint) (bool, error) {
+// greet opens a session to learn whether STARTTLS is offered, and ends it. It
+// also returns the address it reached: a mail host can have several, and the
+// handshakes must go to the server that made the offer.
+func (p *Prober) greet(ctx context.Context, e external.Endpoint) (offered bool, ip string, err error) {
 	if err := p.tls.Wait(ctx, e.Host); err != nil {
-		return false, err
+		return false, "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.run.Timeout)
 	defer cancel()
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", e.Addr())
 	if err != nil {
-		return false, fmt.Errorf("unreachable: %w", err)
+		return false, "", fmt.Errorf("unreachable: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() }) // unblocks the reads on cancellation
 	defer stop()
-	offered, err := hello(conn, bufio.NewReader(conn), p.helo)
+	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+		ip = tcp.IP.String()
+	}
+	offered, err = hello(conn, bufio.NewReader(conn), p.helo)
 	if err != nil {
-		return false, fmt.Errorf("not an SMTP server: %w", err)
+		return false, "", fmt.Errorf("not an SMTP server: %w", err)
 	}
 	_, _ = conn.Write([]byte("QUIT\r\n"))
-	return offered, nil
+	return offered, ip, nil
 }
 
 func observation(e external.Endpoint, at time.Time, kind model.ObsKind, version int, body any) model.Observation {
