@@ -415,6 +415,46 @@ func TestPasswordChecksAreCapped(t *testing.T) {
 	}
 }
 
+func TestQueuedGuessesDoNotOutrunTheLockout(t *testing.T) {
+	st := memory.NewAuth(time.Now)
+	st.AddOrg(orgName)
+	cfg := service.AuthConfig{
+		SessionTTL: time.Hour, LoginRatePerMinute: rateLimit, PasswordMinLength: 12, MaxConcurrentHashes: 1,
+		Hash: auth.Params{MemoryKiB: 64, Time: 1, Threads: 1},
+	}
+	svc := service.NewAuth(st, slog.New(slog.DiscardHandler), cfg, time.Now)
+	ctx := context.Background()
+	if _, err := svc.CreateUser(ctx, "alice@example.com", goodPassword, auth.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+
+	// 40 guesses at once: all pass the first limit check before any has failed.
+	const guesses = 40
+	results := make(chan error, guesses)
+	start := make(chan struct{})
+	for range guesses {
+		go func() {
+			<-start
+			_, err := svc.Login(ctx, "alice@example.com", "wrong password 123", "198.51.100.1", "ua")
+			results <- err
+		}()
+	}
+	close(start)
+	checked := 0
+	for range guesses {
+		switch err := <-results; {
+		case errors.Is(err, service.ErrInvalidCredentials):
+			checked++
+		case !errors.Is(err, service.ErrRateLimited):
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	// With one hashing slot, exactly the allowed number of passwords is tried.
+	if checked != rateLimit {
+		t.Errorf("%d passwords were checked, want %d", checked, rateLimit)
+	}
+}
+
 func TestCreateUserNeedsAnOrganization(t *testing.T) {
 	f := newFixture(memory.NewAuth(time.Now))
 	_, err := f.svc.CreateUser(context.Background(), "a@example.com", goodPassword, auth.RoleAdmin)

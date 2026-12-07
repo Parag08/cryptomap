@@ -103,8 +103,14 @@ func (a *Auth) Login(ctx context.Context, email, password, ip, userAgent string)
 	if len(email) > maxEmailLen {
 		emailKey = "email:too-long"
 	}
-	if a.limiter.Blocked(emailKey) || a.limiter.Blocked(ipKey) {
+	limited := func() bool {
+		if !a.limiter.Blocked(emailKey) && !a.limiter.Blocked(ipKey) {
+			return false
+		}
 		a.log.WarnContext(ctx, "login rate limited", "ip", ip)
+		return true
+	}
+	if limited() {
 		return auth.Session{}, ErrRateLimited
 	}
 	fail := func(reason string) (auth.Session, error) {
@@ -131,6 +137,12 @@ func (a *Auth) Login(ctx context.Context, email, password, ip, userAgent string)
 	case a.hashing <- struct{}{}:
 	case <-ctx.Done():
 		return auth.Session{}, fmt.Errorf("wait to verify password: %w", ctx.Err())
+	}
+	// Check the limit again: attempts that failed while this one waited may
+	// have started a lock-out, and a queue of guesses must not outrun it.
+	if limited() {
+		<-a.hashing
+		return auth.Session{}, ErrRateLimited
 	}
 	ok, err := auth.Verify(password, hash)
 	<-a.hashing
