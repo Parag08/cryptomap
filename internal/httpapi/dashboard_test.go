@@ -393,6 +393,15 @@ func TestDashboardFindingAccept(t *testing.T) {
 	}
 
 	until := time.Now().UTC().AddDate(0, 1, 0).Format(time.DateOnly)
+	today := time.Now().UTC().Format(time.DateOnly)
+	if min, _ := doc.Find("#expires").Attr("min"); min != today {
+		t.Errorf("earliest end date %q, want today %s", min, today)
+	}
+	// Accepting for the rest of today works.
+	other := "/findings/" + s.vpnFinding.ID.String()
+	if res := a.submit(other+"/accept", url.Values{"note": {"Fixed tonight"}, "expires": {today}}); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("accept until today: %d", res.StatusCode)
+	}
 	for name, tc := range map[string]struct {
 		form url.Values
 		want string
@@ -431,7 +440,7 @@ func TestDashboardFindingAccept(t *testing.T) {
 	if n := a.page("/findings?q=shop", 200).Find("#findings tbody tr").Length(); n != 0 {
 		t.Errorf("accepted finding still in the open list: %d rows", n)
 	}
-	if n := a.page("/findings?status=accepted", 200).Find("#findings tbody tr").Length(); n != 1 {
+	if n := a.page("/findings?status=accepted&q=shop", 200).Find("#findings tbody tr").Length(); n != 1 {
 		t.Errorf("accepted list has %d rows", n)
 	}
 }

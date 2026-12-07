@@ -393,7 +393,8 @@ func (d *Dashboard) findingPage(w http.ResponseWriter, r *http.Request, status i
 	shell, _ := d.shell(r, findingsPath, detail.Finding.Title)
 	d.render(w, r, status, web.Finding(web.FindingView{
 		Shell: shell, Detail: detail, Note: note, Expires: expires, Error: errText,
-		MinDate: d.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly),
+		// An acceptance lasts through its last day, so today is allowed.
+		MinDate: d.Now().UTC().Format(time.DateOnly),
 	}))
 }
 
