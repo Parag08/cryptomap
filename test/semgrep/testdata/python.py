@@ -43,6 +43,18 @@ kw2 = key.sign(b"m", padding=padding.PKCS1v15(), algorithm=hashes.SHA256())
 # Signing encrypted data with another scheme is not an RSA signature padding.
 # ruleid: cryptomap.python.cryptography-rsa-oaep, cryptomap.python.cryptography-ecdsa
 mixed = ec_key.sign(key.public_key().encrypt(b"m", padding.PKCS1v15()), ec.ECDSA(hashes.SHA256()))
+# The padding may be chosen by a conditional, and sits on its own line.
+opened3 = key.decrypt(
+    sealed,
+    # ruleid: cryptomap.python.cryptography-rsa-oaep
+    oaep if sealed else padding.PKCS1v15(),
+)
+sig3 = key.sign(
+    b"m",
+    # ruleid: cryptomap.python.cryptography-rsa-sign-padding
+    padding.PKCS1v15(),
+    hashes.SHA256(),
+)
 # ruleid: cryptomap.python.cryptography-x25519
 x = x25519.X25519PrivateKey.generate()
 # ruleid: cryptomap.python.cryptography-ed25519

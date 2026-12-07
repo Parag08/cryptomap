@@ -54,11 +54,18 @@ rules:
       cryptomap_rule: pq.code.asym-call
     pattern-either:
       - pattern: "cryptography.hazmat.primitives.asymmetric.padding.OAEP(...)"
-      # PKCS1v15 as an argument of encrypt or decrypt itself, not of a call nested in it.
-      - pattern: "$K.encrypt(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
-      - pattern: "$K.encrypt(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
-      - pattern: "$K.decrypt(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
-      - pattern: "$K.decrypt(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      # PKCS1v15 in an argument of encrypt or decrypt itself, not of a call nested in it.
+      # The match is the argument, so the finding sits on the padding's line.
+      - patterns:
+          - pattern-either:
+              - pattern: "$K.encrypt(..., $P, ...)"
+              - pattern: "$K.encrypt(..., padding=$P, ...)"
+              - pattern: "$K.decrypt(..., $P, ...)"
+              - pattern: "$K.decrypt(..., padding=$P, ...)"
+          - metavariable-regex:
+              metavariable: $P
+              regex: "^(?:(?!\\.(?:sign|verify|encrypt|decrypt)\\()[\\s\\S])*\\bPKCS1v15\\(\\)"
+          - focus-metavariable: "$P"
   - id: cryptomap.python.cryptography-rsa-sign-padding
     languages: [python]
     severity: WARNING
@@ -71,10 +78,18 @@ rules:
       - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PSS(...)"
       # PKCS1v15 is also an encryption padding: a signature when passed to
       # sign or verify, or when it is not an argument of encrypt or decrypt.
-      - pattern: "$K.sign(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
-      - pattern: "$K.sign(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
-      - pattern: "$K.verify(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
-      - pattern: "$K.verify(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      # PKCS1v15 in an argument of sign or verify itself.
+      # The match is the argument, so the finding sits on the padding's line.
+      - patterns:
+          - pattern-either:
+              - pattern: "$K.sign(..., $P, ...)"
+              - pattern: "$K.sign(..., padding=$P, ...)"
+              - pattern: "$K.verify(..., $P, ...)"
+              - pattern: "$K.verify(..., padding=$P, ...)"
+          - metavariable-regex:
+              metavariable: $P
+              regex: "^(?:(?!\\.(?:sign|verify|encrypt|decrypt)\\()[\\s\\S])*\\bPKCS1v15\\(\\)"
+          - focus-metavariable: "$P"
       - patterns:
           - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
           - pattern-not-inside: "$K.encrypt(...)"
