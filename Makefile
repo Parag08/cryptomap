@@ -4,7 +4,7 @@ PKG     := github.com/Parag08/cryptomap/internal/version
 LDFLAGS := -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT)
 FIXTURES := test/fixtures/docker-compose.yml
 
-.PHONY: build test test-integration lint fmt generate migrate fixtures-up fixtures-down
+.PHONY: build test test-integration lint fmt generate migrate fixtures-up fixtures-verify fixtures-down
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/cryptomap ./cmd/cryptomap
@@ -35,9 +35,13 @@ generate:
 migrate: build
 	./bin/cryptomap migrate up
 
-# Scan fixtures arrive with W1-08.
+# Scan targets for integration tests; see test/fixtures/README.md.
 fixtures-up:
 	docker compose -f $(FIXTURES) up -d --build --wait
+
+# Checks each running fixture against its expected behaviour.
+fixtures-verify:
+	sh test/fixtures/verify.sh
 
 fixtures-down:
 	docker compose -f $(FIXTURES) down -v

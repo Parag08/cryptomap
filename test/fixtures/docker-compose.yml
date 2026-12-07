@@ -1,0 +1,38 @@
+# Scan targets for integration tests. Start with `make fixtures-up`.
+# README.md in this directory lists what each one must be classified as.
+#
+# Ports are bound to loopback only. Override one if it is taken, and pass the
+# same value to the tests (see README.md).
+x-nginx: &nginx
+  build:
+    context: .
+    dockerfile: nginx/Dockerfile
+  image: cryptomap-fixture-nginx
+  restart: "no"
+  healthcheck:
+    test: ["CMD-SHELL", "nc -z 127.0.0.1 443"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+
+services:
+  nginx-pq:
+    <<: *nginx
+    environment:
+      FIXTURE: pq
+    ports:
+      - "127.0.0.1:${FIXTURE_NGINX_PQ_PORT:-18443}:443"
+
+  nginx-classic:
+    <<: *nginx
+    environment:
+      FIXTURE: classic
+    ports:
+      - "127.0.0.1:${FIXTURE_NGINX_CLASSIC_PORT:-18444}:443"
+
+  nginx-legacy:
+    <<: *nginx
+    environment:
+      FIXTURE: legacy
+    ports:
+      - "127.0.0.1:${FIXTURE_NGINX_LEGACY_PORT:-18445}:443"

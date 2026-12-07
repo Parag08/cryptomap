@@ -70,3 +70,21 @@ jobs:
         run: docker compose up -d --no-build --wait
       - if: failure()
         run: docker compose ps -a && docker compose logs --tail 100
+
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make fixtures-up
+      - name: Each fixture behaves as test/fixtures/README.md says
+        run: make fixtures-verify
+      - name: Fixtures are reachable from the host
+        run: |
+          for port in 18443 18444; do curl -fsSk "https://127.0.0.1:$port/" | grep -q 'cryptomap fixture'; done
+      - name: No private key is in the image
+        run: test -z "$(docker run --rm --entrypoint sh cryptomap-fixture-nginx -c 'ls /etc/nginx/tls 2>/dev/null')"
+      - if: failure()
+        run: docker compose -f test/fixtures/docker-compose.yml ps -a && docker compose -f test/fixtures/docker-compose.yml logs --tail 100
+      - if: always()
+        run: make fixtures-down
+
