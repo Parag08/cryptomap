@@ -54,15 +54,11 @@ rules:
       cryptomap_rule: pq.code.asym-call
     pattern-either:
       - pattern: "cryptography.hazmat.primitives.asymmetric.padding.OAEP(...)"
-      # PKCS1v15 passed directly to encrypt or decrypt.
-      - patterns:
-          - pattern-either:
-              - pattern: "$K.encrypt(..., $P, ...)"
-              - pattern: "$K.decrypt(..., $P, ...)"
-          - metavariable-pattern:
-              metavariable: $P
-              pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
-          - focus-metavariable: "$P"
+      # PKCS1v15 as an argument of encrypt or decrypt itself, not of a call nested in it.
+      - pattern: "$K.encrypt(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      - pattern: "$K.encrypt(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      - pattern: "$K.decrypt(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      - pattern: "$K.decrypt(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
   - id: cryptomap.python.cryptography-rsa-sign-padding
     languages: [python]
     severity: WARNING
@@ -75,14 +71,10 @@ rules:
       - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PSS(...)"
       # PKCS1v15 is also an encryption padding: a signature when passed to
       # sign or verify, or when it is not an argument of encrypt or decrypt.
-      - patterns:
-          - pattern-either:
-              - pattern: "$K.sign(..., $P, ...)"
-              - pattern: "$K.verify(..., $P, ...)"
-          - metavariable-pattern:
-              metavariable: $P
-              pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
-          - focus-metavariable: "$P"
+      - pattern: "$K.sign(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      - pattern: "$K.sign(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      - pattern: "$K.verify(..., cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
+      - pattern: "$K.verify(..., padding=cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(), ...)"
       - patterns:
           - pattern: "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15()"
           - pattern-not-inside: "$K.encrypt(...)"

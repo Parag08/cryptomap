@@ -30,11 +30,19 @@ sealed = key.public_key().encrypt(b"m", padding.PKCS1v15())
 opened = key.decrypt(sealed, padding.PKCS1v15())
 # A signature made inside an encrypt call is still a signature.
 # ruleid: cryptomap.python.cryptography-rsa-sign-padding, cryptomap.python.cryptography-rsa-oaep
-nested = key.public_key().encrypt(key.sign(b"m", padding.PKCS1v15(), hashes.SHA256()), oaep)
+nested = key.public_key().encrypt(key.sign(b"m", padding.PKCS1v15(), hashes.SHA256()), padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
 # ruleid: cryptomap.python.cryptography-rsa-sign-padding, cryptomap.python.cryptography-rsa-oaep
 nested2 = key.public_key().encrypt(key.sign(b"m", padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256()), padding.PKCS1v15())
 # ruleid: cryptomap.python.cryptography-rsa-sign-padding
 unused = padding.PKCS1v15()
+# The padding may be a keyword argument.
+# ruleid: cryptomap.python.cryptography-rsa-oaep
+kw1 = key.decrypt(sealed, padding=padding.PKCS1v15())
+# ruleid: cryptomap.python.cryptography-rsa-sign-padding
+kw2 = key.sign(b"m", padding=padding.PKCS1v15(), algorithm=hashes.SHA256())
+# Signing encrypted data with another scheme is not an RSA signature padding.
+# ruleid: cryptomap.python.cryptography-rsa-oaep, cryptomap.python.cryptography-ecdsa
+mixed = ec_key.sign(key.public_key().encrypt(b"m", padding.PKCS1v15()), ec.ECDSA(hashes.SHA256()))
 # ruleid: cryptomap.python.cryptography-x25519
 x = x25519.X25519PrivateKey.generate()
 # ruleid: cryptomap.python.cryptography-ed25519
