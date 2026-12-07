@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver used by goose
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/Parag08/cryptomap/internal/store/postgres/sqlcgen"
@@ -21,21 +21,25 @@ import (
 var ErrInvalidURL = errors.New("CRYPTOMAP_DATABASE_URL is not a valid Postgres connection string " +
 	"(expected postgres://user:password@host:port/database?sslmode=...)")
 
-func checkURL(url string) error {
-	if _, err := pgx.ParseConfig(url); err != nil {
-		return ErrInvalidURL
+// parseURL accepts everything the pool accepts, including pool settings such
+// as pool_max_conns.
+func parseURL(url string) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, ErrInvalidURL
 	}
-	return nil
+	return cfg, nil
 }
 
 // Open connects a pool and checks the database answers.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	if err := checkURL(url); err != nil {
+	cfg, err := parseURL(url)
+	if err != nil {
 		return nil, err
 	}
-	pool, err := pgxpool.New(ctx, url)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return nil, ErrInvalidURL
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
@@ -59,13 +63,12 @@ type MigrationStatus struct {
 
 // NewMigrator connects to the database for migration work. Close it when done.
 func NewMigrator(url string) (*Migrator, error) {
-	if err := checkURL(url); err != nil {
+	cfg, err := parseURL(url)
+	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
-	}
+	// The connection part only: the server rejects pool settings it is sent.
+	db := stdlib.OpenDB(*cfg.ConnConfig)
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
 	if err != nil {
 		_ = db.Close()
