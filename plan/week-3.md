@@ -90,7 +90,7 @@
 ## W3-10 Hardening and docs pass
 
 - Load test: 500-host external scan within PRD target; record results in `docs/benchmarks.md`.
-- `gosec` and `govulncheck` clean in CI.
+- `gosec` and `govulncheck` clean in CI (`make security`).
 - Contrast checked against WCAG AA; DESIGN.md updated with any changes.
 - README "Getting started" verified step by step on a clean machine; screenshots of Overview and Asset detail added to README.
 - Update ROADMAP.md Phase 1 status; list known limitations.
@@ -101,9 +101,9 @@
 
 ### Week 3 / Phase 1 exit checklist
 
-- [ ] All PRD Phase 1 functional requirements implemented or explicitly deferred in ROADMAP.md
-- [ ] PRD success criteria met (fixture accuracy 100%, public-site check, < 15 min setup, login and idempotency criteria, CBOM validates)
-- [ ] AWS policy JSON matches code (test); `semgrep --test` green; cross-source correlation golden test green
-- [ ] CI green: lint, unit, integration, contract, schema, gosec, govulncheck
-- [ ] Docker image published on tag
-- [ ] Docs current: README, ARCHITECTURE, DESIGN, GLOSSARY, decisions, cli.md, deploy.md, output-schema.md
+- [x] All PRD Phase 1 functional requirements implemented or explicitly deferred in ROADMAP.md
+- [x] PRD success criteria met (fixture accuracy 100%, public-site check, < 15 min setup, login and idempotency criteria, CBOM validates)
+- [x] AWS policy JSON matches code (test); `semgrep --test` green; cross-source correlation golden test green
+- [x] CI green: lint, unit, integration, contract, schema, gosec, govulncheck
+- [ ] Docker image published on tag (the release workflow is in place and dry-run in CI; needs the first `v*` tag)
+- [x] Docs current: README, ARCHITECTURE, DESIGN, GLOSSARY, decisions, cli.md, deploy.md, output-schema.md

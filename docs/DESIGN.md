@@ -24,11 +24,11 @@ Quantum status colors (also always paired with a text label and icon shape, neve
 
 | Status | Token | Light | Dark | Shape |
 |---|---|---|---|---|
-| vulnerable | `--st-vulnerable` | `#C92A2A` | `#FF6B6B` | ● filled circle |
-| weakened | `--st-weakened` | `#B35C00` | `#FFA94D` | ◐ half circle |
-| unknown | `--st-unknown` | `#6B6F78` | `#A0A6B1` | ? |
-| hybrid | `--st-hybrid` | `#1971C2` | `#74C0FC` | ◆ diamond |
-| safe | `--st-safe` | `#2B8A3E` | `#69DB7C` | ✓ check |
+| vulnerable | `--st-vulnerable` | `#BB2727` | `#FF6B6B` | ● filled circle |
+| weakened | `--st-weakened` | `#9A4F00` | `#FFA94D` | ◐ half circle |
+| unknown | `--st-unknown` | `#5F636B` | `#A0A6B1` | ? |
+| hybrid | `--st-hybrid` | `#1663AB` | `#74C0FC` | ◆ diamond |
+| safe | `--st-safe` | `#237133` | `#69DB7C` | ✓ check |
 
 Severity uses the same scale: Critical/High → vulnerable red, Medium → weakened amber, Low/Info → muted.
 
@@ -74,7 +74,7 @@ Severity uses the same scale: Critical/High → vulnerable red, Medium → weake
 
 ## Accessibility
 
-- WCAG 2.2 AA contrast for all text and status colors on their backgrounds (verify in Week 3)
+- WCAG 2.2 AA contrast (4.5:1) for all text and status colors on every background they are used on (`--bg`, `--surface`, `--surface-2`, and a status pill's own 10% tint), in both themes. `internal/web/contrast_test.go` reads `tokens.css` and fails when a color falls below it. The Week 3 check darkened the five light-theme status colors, which were between 3.4:1 and 4.4:1 on some backgrounds
 - Status never conveyed by color alone (shape + label)
 - Keyboard navigable tables and filters; visible focus ring (`--accent`, 2 px)
 - Respect `prefers-color-scheme` and `prefers-reduced-motion`

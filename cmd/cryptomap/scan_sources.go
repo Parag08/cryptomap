@@ -227,7 +227,7 @@ type scanFile struct {
 // misspelt one does not silently scan less.
 func readScanFile(path string) (scanFile, error) {
 	var sf scanFile
-	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	raw, err := os.ReadFile(path) // #nosec G304 -- the operator names the file
 	if err != nil {
 		return sf, fmt.Errorf("--config: %w", err)
 	}

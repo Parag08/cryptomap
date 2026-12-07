@@ -43,7 +43,7 @@ const maxStderr = 2000
 // of a failed run quotes the end of its standard error, redacted: Semgrep and
 // git may quote what they read.
 func (c *Collector) run(ctx context.Context, dir string, env []string, bin string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // the binaries are the operator's configuration, the arguments are built here
+	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- the binaries are the operator's configuration, the arguments are built here
 	cmd.Dir = dir
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer

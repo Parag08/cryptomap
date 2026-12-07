@@ -40,6 +40,26 @@ jobs:
         run: make generate && test -z "$(git status --porcelain)" || (git status --short; exit 1)
       - run: ./bin/cryptomap version
 
+  # W3-10: gosec and govulncheck are clean.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make security
+
+  # W3-10: the PRD's target of 500 hosts in under ten minutes (docs/benchmarks.md).
+  load:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test-load
+
   # W2-02 "Done when": the SSH packet parser survives 30 s of fuzzing.
   fuzz:
     runs-on: ubuntu-latest

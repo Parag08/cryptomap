@@ -244,7 +244,7 @@ func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, prepare P
 	// self-signed certificate is exactly what an inventory must show), so the
 	// handshake itself accepts any certificate and verifyChain judges it
 	// afterwards. Nothing is sent over the connection.
-	cfg.InsecureSkipVerify = true //nolint:gosec // see above
+	cfg.InsecureSkipVerify = true // #nosec G402 -- see above
 	if net.ParseIP(e.Host) == nil {
 		cfg.ServerName = e.Host
 	}

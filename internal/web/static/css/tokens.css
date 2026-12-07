@@ -10,11 +10,11 @@
   --accent: #3B5BDB;
   --on-accent: #FFFFFF;
 
-  --st-vulnerable: #C92A2A;
-  --st-weakened: #B35C00;
-  --st-unknown: #6B6F78;
-  --st-hybrid: #1971C2;
-  --st-safe: #2B8A3E;
+  --st-vulnerable: #BB2727;
+  --st-weakened: #9A4F00;
+  --st-unknown: #5F636B;
+  --st-hybrid: #1663AB;
+  --st-safe: #237133;
 
   --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;

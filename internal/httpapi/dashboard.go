@@ -172,7 +172,7 @@ func seeOther(w http.ResponseWriter, r *http.Request, path, notice string) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	// Every caller builds path from a fixed prefix and a parsed UUID.
-	http.Redirect(w, r, path, http.StatusSeeOther) //nolint:gosec // G710: not taken from the request
+	http.Redirect(w, r, path, http.StatusSeeOther) // #nosec G710 -- not taken from the request
 }
 
 // notices are the confirmations a redirect can ask the next page to show.

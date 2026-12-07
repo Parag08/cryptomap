@@ -23,7 +23,7 @@ var (
 	hexRun    = regexp.MustCompile(`^(?:0[xX])?[0-9a-fA-F]+$`)
 )
 
-const secretValue = `("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;)]+)` //nolint:gosec // a pattern, not a credential
+const secretValue = `("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;)]+)` // #nosec G101 -- a pattern, not a credential
 
 // redactor removes secrets from code snippets.
 type redactor struct {

@@ -4,7 +4,7 @@ PKG     := github.com/Parag08/cryptomap/internal/version
 LDFLAGS := -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT)
 FIXTURES := test/fixtures/docker-compose.yml
 
-.PHONY: build test test-integration test-rules fuzz lint fmt generate migrate fixtures-up fixtures-verify fixtures-down
+.PHONY: build test test-integration test-rules test-load security fuzz lint fmt generate migrate fixtures-up fixtures-verify fixtures-down
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/cryptomap ./cmd/cryptomap
@@ -24,6 +24,19 @@ test-rules:
 	$(SEMGREP) --test --metrics=off --config rules/semgrep test/semgrep/testdata
 	CRYPTOMAP_SEMGREP_BIN=$(SEMGREP) go test -tags=semgrep -run 'TestSampleRepos' ./rules/
 	CRYPTOMAP_SEMGREP_BIN=$(SEMGREP) go test -tags=semgrep -run 'TestSampleRepos|TestIgnoredPathsAreScanned' ./internal/collector/code/
+
+# The PRD's 500-host external scan target, against local TLS servers at the
+# default scan settings; see docs/benchmarks.md. Linux only.
+test-load:
+	go test -tags=load -run TestLoadExternalScan -count=1 -timeout 20m -v ./cmd/cryptomap/
+
+# gosec on our own code (generated code and the deliberately weak samples under
+# test/ are left out) and govulncheck on the dependencies. Versions as in CI.
+GOSEC ?= go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
+security:
+	$(GOSEC) -quiet -exclude-generated -exclude-dir test ./...
+	$(GOVULNCHECK) ./...
 
 # Fuzzes the SSH packet parser; FUZZTIME=5m for a longer run.
 FUZZTIME ?= 30s
