@@ -31,8 +31,9 @@ var (
 		// 1.0.post1 and 1.0-1 come after the release.
 		PyPI: regexp.MustCompile(`^[-._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)`),
 		// Maven qualifiers that come before the release; any other
-		// (1.0-jre, 1.0.Final) is taken for the release.
-		Maven: regexp.MustCompile(`^[-._]?(?:alpha|beta|milestone|rc|cr|snapshot|[abm]\d)`),
+		// (1.0-jre, 1.0.Final) is taken for the release. Maven drops a zero
+		// in between: 1.0-0-SNAPSHOT is 1.0-SNAPSHOT.
+		Maven: regexp.MustCompile(`^(?:[-._]0+)*[-._]?(?:alpha|beta|milestone|rc|cr|snapshot|[abm]\d)`),
 	}
 )
 

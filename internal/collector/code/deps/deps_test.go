@@ -217,6 +217,8 @@ func TestVersions(t *testing.T) {
 		{Maven, "1.79-M1", "1.79", false},
 		{Maven, "1.79-RC2", "1.79", false},
 		{Maven, "1.79.Beta1", "1.79", false},
+		{Maven, "1.79-0-SNAPSHOT", "1.79", false},
+		{Maven, "1.79-1-SNAPSHOT", "1.79", true},
 		{Maven, "33.0.0-jre", "33.0.0", true},
 		{Maven, "5.3.0.Final", "5.3.0", true},
 		{NPM, "6.1.0", "6.1.0", true},
