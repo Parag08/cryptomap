@@ -347,6 +347,7 @@ There are still **no defaults in Go code**: a value is either in `defaults.env` 
 CRYPTOMAP_DATABASE_URL, CRYPTOMAP_SECRET_KEY, CRYPTOMAP_HTTP_ADDR
 # defaults in defaults.env, overridable
 CRYPTOMAP_ENV, CRYPTOMAP_LOG_LEVEL, CRYPTOMAP_SESSION_TTL, CRYPTOMAP_LOGIN_RATE_PER_MINUTE
+CRYPTOMAP_HTTP_{READ_HEADER,READ,WRITE,IDLE,REQUEST,SHUTDOWN}_TIMEOUT, CRYPTOMAP_HTTP_MAX_BODY_BYTES
 CRYPTOMAP_ORG_NAME
 CRYPTOMAP_USER_AGENT, CRYPTOMAP_SSH_CLIENT_BANNER
 CRYPTOMAP_SCAN_CONCURRENCY, CRYPTOMAP_SCAN_RATE_PER_HOST, CRYPTOMAP_SCAN_TIMEOUT
@@ -370,3 +371,6 @@ Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a 
 - Passwords hashed with argon2id; session and API tokens stored as SHA-256 hashes, never in clear. API tokens have scopes and an optional expiry.
 - Every query is scoped to the caller's organization.
 - CSRF protection on dashboard forms; secure, HTTP-only, SameSite cookies; strict CSP.
+  - CSRF is a signed double-submit token: a `__Host-` cookie whose value must come back in the `csrf_token` form field or the `X-CSRF-Token` header on every request that is not GET/HEAD/OPTIONS. The token is HMAC-signed with a key derived from `CRYPTOMAP_SECRET_KEY`, so a cookie planted from another subdomain is rejected.
+  - The CSP is same-origin only (`default-src 'self'`, no inline scripts or styles, `frame-ancestors 'none'`, `form-action 'self'`), set on every response together with `nosniff`, `X-Frame-Options: DENY`, HSTS and a same-origin referrer policy.
+  - Request logs carry method, path, matched route, status, size, duration and a server-generated request ID. Query strings, headers and cookies are never logged.

@@ -68,6 +68,10 @@ func TestMigrateRoundTrip(t *testing.T) {
 	}
 	defer pool.Close()
 
+	health := postgres.Health{Pool: pool, Migrator: m}
+	if err := health.Ready(ctx); !errors.Is(err, postgres.ErrMigrationsPending) {
+		t.Fatalf("unmigrated database: Ready = %v, want ErrMigrationsPending", err)
+	}
 	if pending, err := m.Pending(ctx); err != nil || !pending {
 		t.Fatalf("fresh database: pending=%v err=%v, want pending", pending, err)
 	}
@@ -82,6 +86,9 @@ func TestMigrateRoundTrip(t *testing.T) {
 	}
 	if pending, err := m.Pending(ctx); err != nil || pending {
 		t.Fatalf("after up: pending=%v err=%v", pending, err)
+	}
+	if err := health.Ready(ctx); err != nil {
+		t.Fatalf("migrated database: Ready = %v", err)
 	}
 	if again, err := m.Up(ctx); err != nil || again != 0 {
 		t.Fatalf("second up must be a no-op: applied %d, err %v", again, err)
@@ -112,6 +119,11 @@ func TestMigrateRoundTrip(t *testing.T) {
 	}
 	if n2, err := m.Up(ctx); err != nil || n2 != n {
 		t.Fatalf("up after down: applied %d, err %v", n2, err)
+	}
+
+	pool.Close()
+	if err := health.Ready(ctx); err == nil {
+		t.Fatal("Ready must fail when the database cannot be reached")
 	}
 }
 

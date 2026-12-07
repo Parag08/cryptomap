@@ -43,6 +43,13 @@ type Database struct {
 // Server is needed by `cryptomap serve`, together with Database.
 type Server struct {
 	HTTPAddr                 string    `env:"CRYPTOMAP_HTTP_ADDR" required:"true"`
+	ReadHeaderTimeout        Duration  `env:"CRYPTOMAP_HTTP_READ_HEADER_TIMEOUT" min:"1"`
+	ReadTimeout              Duration  `env:"CRYPTOMAP_HTTP_READ_TIMEOUT" min:"1"`
+	WriteTimeout             Duration  `env:"CRYPTOMAP_HTTP_WRITE_TIMEOUT" min:"1"`
+	IdleTimeout              Duration  `env:"CRYPTOMAP_HTTP_IDLE_TIMEOUT" min:"1"`
+	RequestTimeout           Duration  `env:"CRYPTOMAP_HTTP_REQUEST_TIMEOUT" min:"1"`
+	ShutdownTimeout          Duration  `env:"CRYPTOMAP_HTTP_SHUTDOWN_TIMEOUT" min:"1"`
+	MaxBodyBytes             int       `env:"CRYPTOMAP_HTTP_MAX_BODY_BYTES" min:"1"`
 	SecretKey                SecretKey `env:"CRYPTOMAP_SECRET_KEY" required:"true"`
 	SessionTTL               Duration  `env:"CRYPTOMAP_SESSION_TTL" min:"1"`
 	LoginRatePerMinute       int       `env:"CRYPTOMAP_LOGIN_RATE_PER_MINUTE" min:"1"`
