@@ -1,0 +1,13 @@
+{
+  "ServerCertificateMetadataList": [
+    {
+      "Arn": "arn:aws:iam::123456789012:server-certificate/cloudfront/broken",
+      "Path": "/cloudfront/",
+      "ServerCertificateName": "broken",
+      "ServerCertificateId": "ASCAEXAMPLEBROKEN",
+      "UploadDate": "2019-05-02T10:11:12Z",
+      "Expiration": "2020-01-01T00:00:00Z"
+    }
+  ],
+  "IsTruncated": false
+}

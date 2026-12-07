@@ -1,0 +1,16 @@
+{
+  "Listeners": [
+    {
+      "ListenerArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004",
+      "LoadBalancerArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/dns-over-tls/2f1e0d9c8b7a6f5e",
+      "Port": 853,
+      "Protocol": "TLS",
+      "SslPolicy": "ELBSecurityPolicy-2016-08",
+      "Certificates": [
+        {
+          "CertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666"
+        }
+      ]
+    }
+  ]
+}

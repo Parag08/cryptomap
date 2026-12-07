@@ -1,0 +1,17 @@
+{
+  "KeyMetadata": {
+    "AWSAccountId": "123456789012",
+    "KeyId": "00000004-1111-4222-8333-444455556666",
+    "Arn": "arn:aws:kms:us-east-1:123456789012:key/00000004-1111-4222-8333-444455556666",
+    "CreationDate": "2023-03-14T09:26:53Z",
+    "Enabled": false,
+    "Description": "Firmware signing trial",
+    "KeyUsage": "SIGN_VERIFY",
+    "KeyState": "PendingDeletion",
+    "Origin": "AWS_KMS",
+    "KeyManager": "CUSTOMER",
+    "CustomerMasterKeySpec": "ML_DSA_65",
+    "KeySpec": "ML_DSA_65",
+    "MultiRegion": false
+  }
+}

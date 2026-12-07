@@ -1,0 +1,30 @@
+{
+  "SslPolicies": [
+    {
+      "Name": "ELBSecurityPolicy-2016-08",
+      "SslProtocols": [
+        "TLSv1",
+        "TLSv1.1",
+        "TLSv1.2"
+      ],
+      "SupportedLoadBalancerTypes": [
+        "application",
+        "network"
+      ],
+      "Ciphers": [
+        {
+          "Name": "AES128-SHA",
+          "Priority": 3
+        },
+        {
+          "Name": "ECDHE-RSA-AES128-GCM-SHA256",
+          "Priority": 1
+        },
+        {
+          "Name": "ECDHE-RSA-AES128-SHA",
+          "Priority": 2
+        }
+      ]
+    }
+  ]
+}

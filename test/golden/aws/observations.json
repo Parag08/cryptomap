@@ -1,0 +1,381 @@
+{
+  "observations": [
+    {
+      "source": "aws.iam",
+      "kind": "IAMServerCert",
+      "arn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+        "name": "legacy-elb",
+        "not_after": "2036-12-04T15:16:58Z",
+        "key_algorithm": "RSA",
+        "key_bits": 2048,
+        "signature_algorithm": "SHA256-RSA",
+        "sha256_cert": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830",
+        "sha256_spki": "f622c8a6c069e40f996dcc443f77a737f44d0c76d76c2db04e837e20e85d8f64",
+        "owner": "infra"
+      }
+    },
+    {
+      "source": "aws.iam",
+      "kind": "IAMServerCert",
+      "arn": "arn:aws:iam::123456789012:server-certificate/cloudfront/broken",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:iam::123456789012:server-certificate/cloudfront/broken",
+        "name": "broken",
+        "not_after": "2020-01-01T00:00:00Z"
+      }
+    },
+    {
+      "source": "aws.cloudfront",
+      "kind": "CloudFrontDist",
+      "arn": "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE",
+      "payload_version": 1,
+      "payload": {
+        "id": "E2QWRUHEXAMPLE",
+        "arn": "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE",
+        "domain_name": "d111111abcdef8.cloudfront.net",
+        "aliases": [
+          "www.example.com",
+          "example.com"
+        ],
+        "enabled": true,
+        "min_protocol": "TLSv1.2_2021",
+        "cert_source": "acm",
+        "acm_arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+        "owner": "web"
+      }
+    },
+    {
+      "source": "aws.cloudfront",
+      "kind": "CloudFrontDist",
+      "arn": "arn:aws:cloudfront::123456789012:distribution/E1A2B3C4EXAMPLE",
+      "payload_version": 1,
+      "payload": {
+        "id": "E1A2B3C4EXAMPLE",
+        "arn": "arn:aws:cloudfront::123456789012:distribution/E1A2B3C4EXAMPLE",
+        "domain_name": "d222222abcdef8.cloudfront.net",
+        "aliases": [],
+        "enabled": false,
+        "min_protocol": "TLSv1",
+        "cert_source": "cloudfront"
+      }
+    },
+    {
+      "source": "aws.kms",
+      "kind": "KMSKey",
+      "arn": "arn:aws:kms:eu-west-1:123456789012:key/00000006-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:kms:eu-west-1:123456789012:key/00000006-1111-4222-8333-444455556666",
+        "region": "eu-west-1",
+        "key_spec": "HMAC_256",
+        "key_usage": "GENERATE_VERIFY_MAC",
+        "state": "Enabled",
+        "key_manager": "CUSTOMER",
+        "origin": "AWS_KMS",
+        "aliases": [],
+        "owner": "platform"
+      }
+    },
+    {
+      "source": "aws.kms",
+      "kind": "KMSKey",
+      "arn": "arn:aws:kms:us-east-1:123456789012:key/00000001-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:kms:us-east-1:123456789012:key/00000001-1111-4222-8333-444455556666",
+        "region": "us-east-1",
+        "key_spec": "SYMMETRIC_DEFAULT",
+        "key_usage": "ENCRYPT_DECRYPT",
+        "state": "Enabled",
+        "key_manager": "CUSTOMER",
+        "origin": "AWS_KMS",
+        "aliases": [
+          "alias/ledger",
+          "alias/payments"
+        ],
+        "rotation_enabled": true,
+        "owner": "payments"
+      }
+    },
+    {
+      "source": "aws.kms",
+      "kind": "KMSKey",
+      "arn": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666",
+        "region": "us-east-1",
+        "key_spec": "RSA_2048",
+        "key_usage": "SIGN_VERIFY",
+        "state": "Enabled",
+        "key_manager": "CUSTOMER",
+        "origin": "AWS_KMS",
+        "aliases": [],
+        "owner": "identity"
+      }
+    },
+    {
+      "source": "aws.kms",
+      "kind": "KMSKey",
+      "arn": "arn:aws:kms:us-east-1:123456789012:key/00000003-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:kms:us-east-1:123456789012:key/00000003-1111-4222-8333-444455556666",
+        "region": "us-east-1",
+        "key_spec": "SYMMETRIC_DEFAULT",
+        "key_usage": "ENCRYPT_DECRYPT",
+        "state": "Enabled",
+        "key_manager": "AWS",
+        "origin": "AWS_KMS",
+        "aliases": [
+          "alias/aws/rds"
+        ]
+      }
+    },
+    {
+      "source": "aws.kms",
+      "kind": "KMSKey",
+      "arn": "arn:aws:kms:us-east-1:123456789012:key/00000004-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:kms:us-east-1:123456789012:key/00000004-1111-4222-8333-444455556666",
+        "region": "us-east-1",
+        "key_spec": "ML_DSA_65",
+        "key_usage": "SIGN_VERIFY",
+        "state": "PendingDeletion",
+        "key_manager": "CUSTOMER",
+        "origin": "AWS_KMS",
+        "aliases": []
+      }
+    },
+    {
+      "source": "aws.acm",
+      "kind": "ACMCert",
+      "arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+        "region": "us-east-1",
+        "key_algorithm": "EC_secp384r1",
+        "signature_algorithm": "SHA384WITHECDSA",
+        "domains": [
+          "www.example.com",
+          "example.com"
+        ],
+        "in_use_by": [
+          "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE",
+          "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"
+        ],
+        "not_after": "2027-12-01T23:59:59Z",
+        "type": "AMAZON_ISSUED",
+        "status": "ISSUED",
+        "sha256_cert": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095",
+        "sha256_spki": "93eb459cb515d663513dc024d54a0d0a2d7716d65e33f686f2533e136182ef11",
+        "owner": "web"
+      }
+    },
+    {
+      "source": "aws.acm",
+      "kind": "ACMCert",
+      "arn": "arn:aws:acm:us-east-1:123456789012:certificate/9f8e7d6c-1111-4222-8333-444455556666",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:acm:us-east-1:123456789012:certificate/9f8e7d6c-1111-4222-8333-444455556666",
+        "region": "us-east-1",
+        "key_algorithm": "RSA_2048",
+        "domains": [
+          "new.example.com"
+        ],
+        "in_use_by": [],
+        "type": "AMAZON_ISSUED",
+        "status": "PENDING_VALIDATION"
+      }
+    },
+    {
+      "source": "aws.elbv2",
+      "kind": "LBPolicy",
+      "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000001",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000001",
+        "region": "us-east-1",
+        "load_balancer_arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+        "dns_name": "web-1234567890.us-east-1.elb.amazonaws.com",
+        "scheme": "internet-facing",
+        "listener_port": 443,
+        "listener_protocol": "HTTPS",
+        "policy_name": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+        "protocols": [
+          "TLSv1.2",
+          "TLSv1.3"
+        ],
+        "ciphers": [
+          "TLS_AES_128_GCM_SHA256",
+          "TLS_AES_256_GCM_SHA384",
+          "ECDHE-ECDSA-AES128-GCM-SHA256",
+          "ECDHE-RSA-AES128-GCM-SHA256",
+          "ECDHE-ECDSA-AES256-GCM-SHA384",
+          "ECDHE-RSA-AES256-GCM-SHA384"
+        ],
+        "pq_hybrid": true,
+        "certificate_arns": [
+          "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666"
+        ],
+        "owner": "web"
+      }
+    },
+    {
+      "source": "aws.elbv2",
+      "kind": "LBPolicy",
+      "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000003",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000003",
+        "region": "us-east-1",
+        "load_balancer_arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+        "dns_name": "web-1234567890.us-east-1.elb.amazonaws.com",
+        "scheme": "internet-facing",
+        "listener_port": 8443,
+        "listener_protocol": "HTTPS",
+        "policy_name": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+        "protocols": [
+          "TLSv1.2",
+          "TLSv1.3"
+        ],
+        "ciphers": [
+          "TLS_AES_128_GCM_SHA256",
+          "TLS_AES_256_GCM_SHA384",
+          "ECDHE-ECDSA-AES128-GCM-SHA256",
+          "ECDHE-RSA-AES128-GCM-SHA256",
+          "ECDHE-ECDSA-AES256-GCM-SHA384",
+          "ECDHE-RSA-AES256-GCM-SHA384"
+        ],
+        "pq_hybrid": true,
+        "certificate_arns": [
+          "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666"
+        ],
+        "owner": "web"
+      }
+    },
+    {
+      "source": "aws.elbv2",
+      "kind": "LBPolicy",
+      "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004",
+      "payload_version": 1,
+      "payload": {
+        "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004",
+        "region": "us-east-1",
+        "load_balancer_arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/dns-over-tls/2f1e0d9c8b7a6f5e",
+        "dns_name": "dns-over-tls-2f1e0d9c8b7a6f5e.elb.us-east-1.amazonaws.com",
+        "scheme": "internal",
+        "listener_port": 853,
+        "listener_protocol": "TLS",
+        "policy_name": "ELBSecurityPolicy-2016-08",
+        "protocols": [
+          "TLSv1",
+          "TLSv1.1",
+          "TLSv1.2"
+        ],
+        "ciphers": [
+          "ECDHE-RSA-AES128-GCM-SHA256",
+          "ECDHE-RSA-AES128-SHA",
+          "AES128-SHA"
+        ],
+        "pq_hybrid": false,
+        "certificate_arns": [
+          "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666"
+        ]
+      }
+    },
+    {
+      "source": "aws.apigateway",
+      "kind": "APIGWDomain",
+      "arn": "arn:aws:apigateway:us-east-1::/domainnames/api.example.com",
+      "payload_version": 1,
+      "payload": {
+        "name": "api.example.com",
+        "region": "us-east-1",
+        "arn": "arn:aws:apigateway:us-east-1::/domainnames/api.example.com",
+        "security_policy": "TLS_1_2",
+        "acm_arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+        "endpoint_types": [
+          "REGIONAL"
+        ],
+        "owner": "platform"
+      }
+    },
+    {
+      "source": "aws.apigateway",
+      "kind": "APIGWDomain",
+      "arn": "arn:aws:apigateway:us-east-1::/domainnames/legacy-api.example.com",
+      "payload_version": 1,
+      "payload": {
+        "name": "legacy-api.example.com",
+        "region": "us-east-1",
+        "arn": "arn:aws:apigateway:us-east-1::/domainnames/legacy-api.example.com",
+        "security_policy": "TLS_1_0",
+        "acm_arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+        "endpoint_types": [
+          "EDGE"
+        ]
+      }
+    },
+    {
+      "source": "aws.apigateway",
+      "kind": "APIGWDomain",
+      "arn": "arn:aws:apigateway:us-east-1::/domainnames/ws.example.com",
+      "payload_version": 1,
+      "payload": {
+        "name": "ws.example.com",
+        "region": "us-east-1",
+        "arn": "arn:aws:apigateway:us-east-1::/domainnames/ws.example.com",
+        "security_policy": "TLS_1_2",
+        "acm_arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+        "endpoint_types": [
+          "REGIONAL"
+        ],
+        "owner": "realtime"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "source": "aws.iam",
+      "arn": "arn:aws:iam::123456789012:server-certificate/cloudfront/broken",
+      "message": "parse the certificate: x509: malformed certificate"
+    },
+    {
+      "source": "aws.kms",
+      "message": "ap-south-1: list key aliases: api error AccessDeniedException: not authorized to perform kms.ListAliases"
+    },
+    {
+      "source": "aws.kms",
+      "message": "ap-south-1: list keys: api error AccessDeniedException: not authorized to perform kms.ListKeys"
+    },
+    {
+      "source": "aws.acm",
+      "message": "ap-south-1: list certificates: api error AccessDeniedException: not authorized to perform acm.ListCertificates"
+    },
+    {
+      "source": "aws.elbv2",
+      "message": "ap-south-1: list load balancers: api error AccessDeniedException: not authorized to perform elbv2.DescribeLoadBalancers"
+    },
+    {
+      "source": "aws.apigateway",
+      "message": "ap-south-1: list REST API domain names: api error AccessDeniedException: not authorized to perform apigateway.GetDomainNames"
+    },
+    {
+      "source": "aws.apigateway",
+      "message": "ap-south-1: list HTTP API domain names: api error AccessDeniedException: not authorized to perform apigatewayv2.GetDomainNames"
+    },
+    {
+      "source": "aws.kms",
+      "arn": "arn:aws:kms:eu-west-1:123456789012:key/00000005-1111-4222-8333-444455556666",
+      "message": "eu-west-1: describe key: api error AccessDeniedException: not authorized to perform kms.DescribeKey"
+    }
+  ]
+}

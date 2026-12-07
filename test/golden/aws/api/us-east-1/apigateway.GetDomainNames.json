@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "domainName": "api.example.com",
+      "domainNameArn": "arn:aws:apigateway:us-east-1::/domainnames/api.example.com",
+      "regionalCertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+      "regionalDomainName": "d-abcde12345.execute-api.us-east-1.amazonaws.com",
+      "endpointConfiguration": {
+        "types": [
+          "REGIONAL"
+        ]
+      },
+      "domainNameStatus": "AVAILABLE",
+      "securityPolicy": "TLS_1_2",
+      "tags": {
+        "owner": "platform"
+      }
+    }
+  ],
+  "position": "page2"
+}

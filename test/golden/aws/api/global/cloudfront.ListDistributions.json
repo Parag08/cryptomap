@@ -1,0 +1,34 @@
+{
+  "DistributionList": {
+    "IsTruncated": true,
+    "NextMarker": "page2",
+    "MaxItems": 1,
+    "Quantity": 1,
+    "Items": [
+      {
+        "ARN": "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE",
+        "Id": "E2QWRUHEXAMPLE",
+        "DomainName": "d111111abcdef8.cloudfront.net",
+        "Status": "Deployed",
+        "Enabled": true,
+        "Aliases": {
+          "Quantity": 2,
+          "Items": [
+            "www.example.com",
+            "example.com"
+          ]
+        },
+        "ViewerCertificate": {
+          "ACMCertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+          "Certificate": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+          "CertificateSource": "acm",
+          "CloudFrontDefaultCertificate": false,
+          "MinimumProtocolVersion": "TLSv1.2_2021",
+          "SSLSupportMethod": "sni-only"
+        },
+        "HttpVersion": "http2and3",
+        "PriceClass": "PriceClass_100"
+      }
+    ]
+  }
+}

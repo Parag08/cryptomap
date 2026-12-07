@@ -1,0 +1,14 @@
+{
+  "Certificate": {
+    "CertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/9f8e7d6c-1111-4222-8333-444455556666",
+    "DomainName": "new.example.com",
+    "SubjectAlternativeNames": [
+      "new.example.com"
+    ],
+    "Status": "PENDING_VALIDATION",
+    "Type": "AMAZON_ISSUED",
+    "KeyAlgorithm": "RSA_2048",
+    "InUseBy": [],
+    "RenewalEligibility": "INELIGIBLE"
+  }
+}

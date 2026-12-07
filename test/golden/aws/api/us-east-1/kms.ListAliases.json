@@ -1,0 +1,20 @@
+{
+  "Aliases": [
+    {
+      "AliasName": "alias/aws/rds",
+      "AliasArn": "arn:aws:kms:us-east-1:123456789012:alias/aws/rds",
+      "TargetKeyId": "00000003-1111-4222-8333-444455556666"
+    },
+    {
+      "AliasName": "alias/payments",
+      "AliasArn": "arn:aws:kms:us-east-1:123456789012:alias/payments",
+      "TargetKeyId": "00000001-1111-4222-8333-444455556666"
+    },
+    {
+      "AliasName": "alias/aws/ebs",
+      "AliasArn": "arn:aws:kms:us-east-1:123456789012:alias/aws/ebs"
+    }
+  ],
+  "Truncated": true,
+  "NextMarker": "page2"
+}

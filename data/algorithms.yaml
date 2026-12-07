@@ -269,8 +269,15 @@ algorithms:
     family: eddsa
     purpose: signature
     status: vulnerable
-    aliases: [ssh-ed25519, EdDSA, PureEd25519, "ssh-ed25519-cert-v01@openssh.com", "sk-ssh-ed25519@openssh.com", "sk-ssh-ed25519-cert-v01@openssh.com"]
+    aliases: [ssh-ed25519, EdDSA, PureEd25519, "ssh-ed25519-cert-v01@openssh.com", "sk-ssh-ed25519@openssh.com", "sk-ssh-ed25519-cert-v01@openssh.com", ECC_NIST_EDWARDS25519]
     recommendation: "Plan migration to ML-DSA."
+  - id: sm2
+    family: sm2
+    purpose: [signature, encryption, key-exchange]
+    status: vulnerable
+    aliases: [SM2DSA, SM2PKE]
+    standards: [GB/T-32918]
+    recommendation: "SM2 is elliptic-curve cryptography. Plan migration to ML-DSA (signatures) or ML-KEM (key establishment)."
   - id: ed448
     family: eddsa
     purpose: signature

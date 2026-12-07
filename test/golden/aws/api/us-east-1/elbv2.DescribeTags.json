@@ -1,0 +1,21 @@
+{
+  "TagDescriptions": [
+    {
+      "ResourceArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+      "Tags": [
+        {
+          "Key": "Team",
+          "Value": "web"
+        },
+        {
+          "Key": "Name",
+          "Value": "web"
+        }
+      ]
+    },
+    {
+      "ResourceArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/dns-over-tls/2f1e0d9c8b7a6f5e",
+      "Tags": []
+    }
+  ]
+}

@@ -122,8 +122,16 @@ type Jobs struct {
 
 // AWS configures the AWS connector.
 type AWS struct {
+	// Regions is "all" (every region enabled for the account) or a list.
 	Regions      []string `env:"CRYPTOMAP_AWS_REGIONS"`
 	OwnerTagKeys []string `env:"CRYPTOMAP_AWS_OWNER_TAG_KEYS"`
+	// HomeRegion is where the account-wide calls go: STS, the region list,
+	// IAM and CloudFront.
+	HomeRegion string `env:"CRYPTOMAP_AWS_HOME_REGION"`
+	// MaxAttempts and RetryMaxBackoff configure the SDK's retries of
+	// throttled and failed calls.
+	MaxAttempts     int      `env:"CRYPTOMAP_AWS_MAX_ATTEMPTS" min:"1"`
+	RetryMaxBackoff Duration `env:"CRYPTOMAP_AWS_RETRY_MAX_BACKOFF" min:"1"`
 }
 
 // Code configures the code scanner.

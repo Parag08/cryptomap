@@ -1,0 +1,28 @@
+{
+  "DistributionList": {
+    "IsTruncated": false,
+    "MaxItems": 1,
+    "Quantity": 1,
+    "Items": [
+      {
+        "ARN": "arn:aws:cloudfront::123456789012:distribution/E1A2B3C4EXAMPLE",
+        "Id": "E1A2B3C4EXAMPLE",
+        "DomainName": "d222222abcdef8.cloudfront.net",
+        "Status": "Deployed",
+        "Enabled": false,
+        "Aliases": {
+          "Quantity": 0,
+          "Items": []
+        },
+        "ViewerCertificate": {
+          "CloudFrontDefaultCertificate": true,
+          "CertificateSource": "cloudfront",
+          "MinimumProtocolVersion": "TLSv1",
+          "SSLSupportMethod": "vip"
+        },
+        "HttpVersion": "http2and3",
+        "PriceClass": "PriceClass_100"
+      }
+    ]
+  }
+}

@@ -72,6 +72,7 @@ type Collector interface {
 // Deps is what a collector may be built from.
 type Deps struct {
 	Scan       config.Scan
+	AWS        config.AWS
 	Algorithms *classify.Registry
 	Logger     *slog.Logger
 }

@@ -1,0 +1,23 @@
+{
+  "Certificate": {
+    "CertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+    "DomainName": "www.example.com",
+    "SubjectAlternativeNames": [
+      "www.example.com",
+      "example.com"
+    ],
+    "Subject": "CN=www.example.com",
+    "Issuer": "Amazon",
+    "Status": "ISSUED",
+    "Type": "AMAZON_ISSUED",
+    "KeyAlgorithm": "EC_secp384r1",
+    "SignatureAlgorithm": "SHA384WITHECDSA",
+    "InUseBy": [
+      "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE",
+      "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"
+    ],
+    "NotBefore": "2026-11-01T00:00:00Z",
+    "NotAfter": "2027-12-01T23:59:59Z",
+    "RenewalEligibility": "ELIGIBLE"
+  }
+}
