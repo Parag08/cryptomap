@@ -10,6 +10,14 @@ KexAlgorithms mlkem768x25519-sha256
 HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,ecdsa-sha2-nistp256
 # ruleid: cryptomap.config.sshd-hostkey-dsa
 HostKeyAlgorithms=ssh-dss
+# A leading "-" removes algorithms from the default set: none of these is offered.
+# ok: cryptomap.config.sshd-kex-ecdh-p256, cryptomap.config.sshd-kex-dh
+KexAlgorithms -ecdh-sha2-nistp256,diffie-hellman-group14-sha256
+# ok: cryptomap.config.sshd-hostkey-rsa, cryptomap.config.sshd-hostkey-dsa
+HostKeyAlgorithms -ssh-dss,ssh-rsa
+# A leading "+" appends to the default set.
+# ruleid: cryptomap.config.sshd-kex-dh
+KexAlgorithms +diffie-hellman-group1-sha1
 # ok: cryptomap.config.sshd-hostkey-rsa
 #HostKeyAlgorithms ssh-rsa
 # ok: cryptomap.config.sshd-hostkey-ed25519
