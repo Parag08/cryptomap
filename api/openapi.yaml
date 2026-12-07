@@ -20,11 +20,29 @@ servers:
 security:
   - session: []
 tags:
+  - name: summary
   - name: sources
   - name: scans
   - name: assets
   - name: findings
 paths:
+  /summary:
+    get:
+      tags: [summary]
+      operationId: getSummary
+      summary: Readiness scores and the numbers of the Overview
+      description: >-
+        Computed from the inventory as it is now. `score` is null until a scan
+        has found an asset that uses cryptography: an empty inventory has no
+        score, it is not 100% ready.
+      responses:
+        "200":
+          description: The summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /sources:
     get:
       tags: [sources]
@@ -610,3 +628,68 @@ components:
               actor_user_id: { type: string, format: uuid }
               expires_at: { type: string, format: date-time }
               created_at: { type: string, format: date-time }
+    Score:
+      type: object
+      description: The two readiness scores of one scope (docs/RISK_MODEL.md §5).
+      required: [readiness, readiness_achievable, assets, blocked_findings]
+      additionalProperties: false
+      properties:
+        readiness: { type: number, minimum: 0, maximum: 100, description: Counts every open post-quantum finding. }
+        readiness_achievable: { type: number, minimum: 0, maximum: 100, description: Counts only the findings in the Now and Next waves. }
+        assets: { type: integer, minimum: 1, description: "Assets with cryptography, the ones the score covers." }
+        blocked_findings: { type: integer, minimum: 0, description: Post-quantum findings the customer cannot fix yet. }
+    Summary:
+      type: object
+      required: [score, assets, open_findings, statuses, sources, surfaces, priorities, quick_wins, trend]
+      additionalProperties: false
+      properties:
+        score:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/Score" }]
+        assets: { type: integer, minimum: 0 }
+        open_findings: { type: integer, minimum: 0 }
+        statuses:
+          type: object
+          description: Crypto uses counted by quantum status.
+          additionalProperties: { type: integer, minimum: 1 }
+        sources:
+          type: array
+          description: Every source, oldest first, with the score of the assets it reported.
+          items:
+            type: object
+            required: [source, score]
+            additionalProperties: false
+            properties:
+              source: { $ref: "#/components/schemas/Source" }
+              score:
+                nullable: true
+                allOf: [{ $ref: "#/components/schemas/Score" }]
+        surfaces:
+          type: array
+          description: The surfaces that have a score.
+          items:
+            type: object
+            required: [surface, score]
+            additionalProperties: false
+            properties:
+              surface: { type: string, enum: [tls, ssh, smtp, certificates, other] }
+              score: { $ref: "#/components/schemas/Score" }
+        priorities:
+          type: array
+          description: Open post-quantum findings, highest risk first (CRYPTOMAP_OVERVIEW_TOP_FINDINGS at most).
+          items: { $ref: "#/components/schemas/FindingWithAsset" }
+        quick_wins:
+          type: array
+          description: Open hygiene findings, highest risk first (CRYPTOMAP_OVERVIEW_TOP_FINDINGS at most).
+          items: { $ref: "#/components/schemas/FindingWithAsset" }
+        trend:
+          type: array
+          description: The organization's scores after the last scan runs, oldest first (CRYPTOMAP_OVERVIEW_TREND_RUNS at most).
+          items:
+            type: object
+            required: [at, readiness, readiness_achievable]
+            additionalProperties: false
+            properties:
+              at: { type: string, format: date-time }
+              readiness: { type: number, minimum: 0, maximum: 100 }
+              readiness_achievable: { type: number, minimum: 0, maximum: 100 }

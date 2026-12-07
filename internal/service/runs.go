@@ -46,6 +46,21 @@ type ScanRuns struct {
 	log   *slog.Logger
 	cfg   RunsConfig
 	now   func() time.Time
+	snap  Snapshotter
+}
+
+// Snapshotter stores the readiness scores as they are after a scan run.
+// *Readiness implements it.
+type Snapshotter interface {
+	Snapshot(ctx context.Context, orgID, scanRunID uuid.UUID) error
+}
+
+// WithReadiness makes every run that completes (succeeded or partial) store
+// the readiness scores, which is what the trend reads. A failed run stores
+// none: it changed nothing.
+func (r *ScanRuns) WithReadiness(s Snapshotter) *ScanRuns {
+	r.snap = s
+	return r
 }
 
 // NewScanRuns returns the use case.
@@ -155,6 +170,13 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 	p := pipeline.Run{OrgID: orgID, ScanRunID: run.ID, SourceID: src.ID, SeenAt: seenAt}
 	if err := pipeline.Persist(ctx, r.store, p, res.Observations, res.Inventory); err != nil {
 		return run, fmt.Errorf("scan run %s: %w", runID, err)
+	}
+	// Before the run is finished, so that a failure here is retried with the
+	// run; the snapshot is keyed by the run, so the retry replaces it.
+	if r.snap != nil {
+		if err := r.snap.Snapshot(ctx, orgID, run.ID); err != nil {
+			return run, fmt.Errorf("scan run %s: %w", runID, err)
+		}
 	}
 	status := model.ScanSucceeded
 	if len(res.Errors) > 0 || res.Limited {

@@ -379,14 +379,14 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 | PATCH | `/api/v1/assets/{id}` | Set owner and secrecy lifetime |
 | POST | `/api/v1/findings/{id}/accept` | Accept a finding with a note and expiry |
 | GET | `/api/v1/findings` | Filterable, sortable by risk |
-| GET | `/api/v1/summary` | Readiness score and dashboard numbers (W2-07) |
+| GET | `/api/v1/summary` | Readiness scores, status breakdown, per-source and per-surface scores, top priorities, quick wins, trend |
 | GET | `/api/v1/export/cbom` | CycloneDX 1.6 JSON (W2-08) |
 | GET | `/api/v1/export/findings.csv` | CSV (W2-08) |
 
 Rules that hold for every `/api/` endpoint:
 
 - **Spec first.** `api/openapi.yaml` is the contract; a test sends real requests through the router and validates every response against it, and fails when an operation in the spec has no such test.
-- **Handlers call `internal/service`, never a store.** `service.Sources` and `service.Inventory` hold the use cases.
+- **Handlers call `internal/service`, never a store.** `service.Sources`, `service.Inventory` and `service.Readiness` hold the use cases.
 - **Organization scope.** The organization comes from the session. Another organization's resource answers 404 with the same body as one that does not exist.
 - **Errors are JSON**: `{"error": {"code", "message", "request_id"}}`, including 401, CSRF 403 and 404 raised by middleware. A 500 never carries the cause; it is logged with the request id.
 - **Writes need the CSRF token** in `X-CSRF-Token`, because the session cookie authenticates them.
@@ -398,6 +398,7 @@ Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) s
 
 | Path | Page |
 |---|---|
+| `/` | Overview: achievable readiness first, total and blocked count beside it, trend, status breakdown, per-source and per-surface tiles, top priorities, quick wins |
 | `/sources`, `/sources/{id}` | Add a domain, TXT record to publish, verify, scan now, scan history |
 | `/findings`, `/findings/{id}` | Filtered, risk-sorted table; one finding with its score factors, history, and the accept form |
 | `/assets`, `/assets/{id}` | Asset table; one asset with crypto uses, evidence, findings, and the owner and secrecy-lifetime form |
@@ -406,6 +407,8 @@ Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) s
 - **Forms are plain posts** answered with a redirect; a refused form is shown again with what was typed and the reason. Every page works without JavaScript.
 - **htmx only reloads the table** when a filter changes (`HX-Request` gets the `#results` fragment). The address bar keeps the filter, so a filtered view can be linked.
 - **Another organization's page is a 404**, as in the API.
+- **Readiness** (`service.Readiness`) is computed from the stored inventory with `core/readiness`, the same function a scan uses. The Overview and `/summary` compute it on request, so an accepted finding or a rule change shows at once. Every run that completes (succeeded or partial) stores the scores before it is marked finished: one `readiness_snapshots` row for the organization, one per source and one per surface. A scope with no asset that uses cryptography has no score and gets no row, so an empty inventory shows an empty state, not 100. The trend is the organization's last `CRYPTOMAP_OVERVIEW_TREND_RUNS` rows; the priority and quick-win lists hold `CRYPTOMAP_OVERVIEW_TOP_FINDINGS` rows each.
+- **Surfaces in Phase 1**: `tls`, `ssh` and `smtp` (an endpoint, by the protocol it speaks), `certificates` (certificates and their keys) and `other`. A source's score covers the assets that source reported.
 
 Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients (W3-08). Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
 
@@ -439,6 +442,7 @@ CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
 CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STORED_ERRORS
 CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+CRYPTOMAP_OVERVIEW_TOP_FINDINGS, CRYPTOMAP_OVERVIEW_TREND_RUNS
 # optional, no default
 CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES
 ```

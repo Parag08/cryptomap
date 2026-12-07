@@ -1,0 +1,179 @@
+package web
+
+import (
+	"github.com/Parag08/cryptomap/internal/service"
+	"strconv"
+)
+
+// scoreTile is the pair of scores of one source or surface.
+templ scoreTile(s service.Score) {
+	<p class="tile-score">
+		<span class="score-num">{ risk(s.Achievable) }</span>
+		<span class="muted">achievable</span>
+	</p>
+	<p class="muted">
+		{ risk(s.Readiness) } total · { plural(s.Assets, "asset", "assets") }
+		if s.Blocked > 0 {
+			· { strconv.Itoa(s.Blocked) } blocked
+		}
+	</p>
+}
+
+templ findingRows(id, caption string, items []service.FindingItem) {
+	<div class="table-wrap">
+		<table class="data" id={ id }>
+			<caption class="sr-only">{ caption }</caption>
+			<thead>
+				<tr>
+					<th scope="col" class="num">Risk</th>
+					<th scope="col">Severity</th>
+					<th scope="col">Finding</th>
+					<th scope="col">Asset</th>
+					<th scope="col">Wave</th>
+					<th scope="col">Owner</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, f := range items {
+					<tr>
+						<td class="num">{ risk(f.Finding.RiskScore) }</td>
+						<td>
+							@severityPill(f.Finding.Severity)
+						</td>
+						<th scope="row">
+							<a href={ templ.SafeURL("/findings/" + f.Finding.ID.String()) }>{ f.Finding.Title }</a>
+							<span class="mono muted">{ f.Finding.RuleID }</span>
+						</th>
+						<td><a class="mono" href={ templ.SafeURL("/assets/" + f.Asset.ID.String()) }>{ assetTitle(f.Asset) }</a></td>
+						<td>
+							@waveBadge(f.Finding.Wave)
+						</td>
+						<td>{ ownerName(f.Owner) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+// Overview is the first page after sign-in: how ready the organization is
+// and what to do next.
+templ Overview(v OverviewView) {
+	@Shell(v.Shell) {
+		if v.Summary.Score == nil {
+			<section class="empty" id="no-score">
+				if len(v.Summary.Sources) == 0 {
+					<p>No scans yet. Your readiness score and top priorities appear here after the first scan.</p>
+					<a class="btn btn-primary" href="/sources">Add a domain to start</a>
+				} else {
+					<p>No score yet. A score appears once a scan finds an asset that uses cryptography.</p>
+					<a class="btn btn-primary" href="/sources">Go to sources</a>
+				}
+			</section>
+		} else {
+			<section class="card score" id="score" aria-labelledby="score-h">
+				<div>
+					<h2 id="score-h">Achievable readiness</h2>
+					<p class="score-main"><span class="score-num" id="achievable">{ risk(v.Summary.Score.Achievable) }</span><span class="muted"> / 100</span></p>
+					<p class="muted">Counts the work you can do today: the Now and Next waves.</p>
+				</div>
+				<dl class="factors">
+					<div>
+						<dt>Total readiness</dt>
+						<dd id="readiness">{ risk(v.Summary.Score.Readiness) }</dd>
+					</div>
+					<div>
+						<dt>Blocked findings</dt>
+						<dd id="blocked">
+							if v.Summary.Score.Blocked > 0 {
+								<a href="/findings?wave=blocked">{ strconv.Itoa(v.Summary.Score.Blocked) }</a>
+							} else {
+								0
+							}
+						</dd>
+					</div>
+					<div>
+						<dt>Assets scored</dt>
+						<dd><a href="/assets">{ strconv.Itoa(v.Summary.Score.Assets) }</a></dd>
+					</div>
+					<div>
+						<dt>Open findings</dt>
+						<dd><a href="/findings">{ strconv.Itoa(v.Summary.OpenFindings) }</a></dd>
+					</div>
+				</dl>
+				<div class="trend" id="trend">
+					<h3>Trend</h3>
+					if len(v.Summary.Trend) < 2 {
+						<p class="muted">The trend appears after the second scan.</p>
+					} else {
+						<svg class="spark" viewBox={ sparkViewBox() } role="img" aria-labelledby="trend-text" preserveAspectRatio="none">
+							<polyline class="spark-total" points={ v.TotalLine() }></polyline>
+							<polyline class="spark-achievable" points={ v.AchievableLine() }></polyline>
+						</svg>
+						<p class="muted" id="trend-text">{ v.TrendText() }</p>
+					}
+				</div>
+			</section>
+			<section aria-labelledby="status-h" id="statuses">
+				<h2 id="status-h">Cryptography by quantum status</h2>
+				<svg class="status-bar" viewBox={ barViewBox() } preserveAspectRatio="none" aria-hidden="true">
+					for _, s := range v.Bar() {
+						<rect class={ statusSegmentClass(s.Status) } x={ s.X } y="0" width={ s.Width } height="10"></rect>
+					}
+				</svg>
+				<ul class="meta legend">
+					for _, s := range v.Statuses() {
+						<li>
+							@statusPill(s.Status)
+							<span class="count">{ strconv.Itoa(s.Count) }</span>
+						</li>
+					}
+				</ul>
+			</section>
+			<section aria-labelledby="sources-h" id="by-source">
+				<h2 id="sources-h">By source</h2>
+				<ul class="tiles">
+					for _, s := range v.Summary.Sources {
+						<li class="card">
+							<h3><a href={ templ.SafeURL("/sources/" + s.Source.ID.String()) }>{ s.Source.DisplayName }</a></h3>
+							if s.Score != nil {
+								@scoreTile(*s.Score)
+							} else {
+								<p class="muted">No score yet.</p>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+			<section aria-labelledby="surfaces-h" id="by-surface">
+				<h2 id="surfaces-h">By surface</h2>
+				<ul class="tiles">
+					for _, s := range v.Summary.Surfaces {
+						<li class="card">
+							<h3>{ surfaceLabel(s.Surface) }</h3>
+							@scoreTile(s.Score)
+						</li>
+					}
+				</ul>
+			</section>
+			<section aria-labelledby="priorities-h">
+				<h2 id="priorities-h">Top priorities</h2>
+				if len(v.Summary.Priorities) == 0 {
+					<div class="empty"><p>No open post-quantum findings.</p></div>
+				} else {
+					@findingRows("priorities", "Open post-quantum findings, highest risk first", v.Summary.Priorities)
+					<p class="pager"><a href="/findings">All findings</a> · <a href="/roadmap">Roadmap</a></p>
+				}
+			</section>
+			<section aria-labelledby="wins-h">
+				<h2 id="wins-h">Quick wins</h2>
+				<p class="muted">Classical problems you can fix today. They do not change the readiness score.</p>
+				if len(v.Summary.QuickWins) == 0 {
+					<div class="empty"><p>No open hygiene findings.</p></div>
+				} else {
+					@findingRows("quick-wins", "Open hygiene findings, highest risk first", v.Summary.QuickWins)
+				}
+			</section>
+		}
+	}
+}

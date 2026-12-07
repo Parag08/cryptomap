@@ -129,7 +129,7 @@ readiness = 100 × (1 − Σ(risk_i × w_i) / Σ(100 × w_i))   over all assets 
 w_i = 1.0 for Internet, 0.6 for Unknown, 0.4 for Internal
 ```
 
-Each asset contributes its **highest open PQ finding's risk** (0 if none). Accepted findings still count. The score is also shown per source (domain / AWS / code) and per surface. Each completed scan run stores the scores in `readiness_snapshots`; the trend reads from there.
+Each asset contributes its **highest open PQ finding's risk** (0 if none). Accepted findings still count. The score is also shown per source (domain / AWS / code) and per surface (in Phase 1: TLS, SSH, mail, certificates and keys). An inventory with no asset that uses cryptography has no score rather than 100. Each completed scan run stores the scores in `readiness_snapshots`; the trend reads from there.
 
 Two numbers are stored and shown:
 

@@ -43,6 +43,7 @@ type DashboardInventory interface {
 type Dashboard struct {
 	Sources   DashboardSources
 	Inventory DashboardInventory
+	Readiness ReadinessService
 	Logger    *slog.Logger
 	Now       func() time.Time
 }
@@ -523,6 +524,18 @@ func wholeYears(s string) (int, bool) {
 		return 0, false
 	}
 	return int(f), true
+}
+
+// Overview is the page at "/" for a signed-in user. The server registers it
+// (Options.Home), because the same path shows visitors the public homepage.
+func (d *Dashboard) Overview(w http.ResponseWriter, r *http.Request) {
+	shell, id := d.shell(r, homePath, "")
+	sum, err := d.Readiness.Summary(r.Context(), id.OrgID)
+	if err != nil {
+		d.userError(w, r, err)
+		return
+	}
+	d.render(w, r, http.StatusOK, web.Overview(web.OverviewView{Shell: shell, Summary: sum}))
 }
 
 func (d *Dashboard) roadmap(w http.ResponseWriter, r *http.Request) {

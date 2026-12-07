@@ -36,6 +36,10 @@ type Options struct {
 	Auth           Authenticator
 	TrustedProxies []netip.Prefix // reverse proxies whose X-Forwarded-For is believed
 
+	// Home is the page at "/" for a signed-in user. Without it the page
+	// shows its empty state.
+	Home http.HandlerFunc
+
 	// App registers further routes. They require a session and sit behind
 	// CSRF protection, like the dashboard pages.
 	App func(r chi.Router)
@@ -81,7 +85,11 @@ func New(o Options) http.Handler {
 	// signed-in user.
 	for _, p := range web.Pages() {
 		if p.Path == homePath {
-			r.Get(homePath, a.home(o.Static, csrf(a.requireSession(a.page(p)))))
+			overview := a.page(p)
+			if o.Home != nil {
+				overview = o.Home
+			}
+			r.Get(homePath, a.home(o.Static, csrf(a.requireSession(overview))))
 		}
 	}
 	r.Group(func(r chi.Router) {

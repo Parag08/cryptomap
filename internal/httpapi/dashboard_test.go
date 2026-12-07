@@ -151,8 +151,8 @@ func TestDashboardPagesRender(t *testing.T) {
 		if got := text(doc, "title"); got != heading+" · Cryptomap" {
 			t.Errorf("%s: title %q", path, got)
 		}
-		// Overview and Exports are still empty pages (W2-07, W2-08).
-		built := path != "/" && path != "/exports"
+		// Exports is still an empty page (W2-08).
+		built := path != "/exports"
 		if got := text(doc, ".topbar time"); built && !strings.Contains(got, "2026-05-01 12:00 UTC") {
 			t.Errorf("%s: top bar last scan %q", path, got)
 		}
@@ -172,6 +172,7 @@ func TestDashboardPagesRender(t *testing.T) {
 func TestDashboardEmptyStates(t *testing.T) {
 	a := newAPI(t)
 	for path, want := range map[string]string{
+		"/":         "No scans yet",
 		"/sources":  "No sources yet",
 		"/findings": "No findings match",
 		"/assets":   "No assets match",
