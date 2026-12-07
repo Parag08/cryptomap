@@ -98,7 +98,8 @@ make build
 ./bin/cryptomap scan domain example.com --i-own-this --out report.json   # no configuration needed
 
 cp .env.example .env          # set the three required values; everything else has a default
-docker compose up -d postgres
+export CRYPTOMAP_ENV=development   # makes the binary read .env
+docker compose up -d --wait postgres
 make migrate
 ./bin/cryptomap admin create-user --email you@example.com
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR

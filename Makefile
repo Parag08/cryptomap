@@ -22,11 +22,13 @@ lint:
 fmt:
 	golangci-lint fmt
 
-# Code generation (sqlc, templ) is added with the tasks that introduce it.
+# Regenerates internal/store/postgres/sqlcgen from migrations/ and queries/.
+# Needs sqlc (https://docs.sqlc.dev/en/stable/overview/install.html). Commit the result.
 generate:
-	go generate ./...
+	sqlc generate
 
-# Database migrations arrive with W1-03.
+# Applies migrations to the database in CRYPTOMAP_DATABASE_URL (see .env.example).
+# For local development: `docker compose up -d --wait postgres` first.
 migrate: build
 	./bin/cryptomap migrate up
 

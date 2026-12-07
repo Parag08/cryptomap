@@ -16,12 +16,13 @@ import (
 //	oneof:"a|b"      allowed values
 //	min:"1"          lowest allowed number
 type Config struct {
-	General General
-	Server  Server
-	Scan    Scan
-	AWS     AWS
-	Code    Code
-	Risk    Risk
+	General  General
+	Database Database
+	Server   Server
+	Scan     Scan
+	AWS      AWS
+	Code     Code
+	Risk     Risk
 }
 
 // General applies to every command.
@@ -32,10 +33,16 @@ type General struct {
 	RulesDir string `env:"CRYPTOMAP_RULES_DIR" optional:"true"`
 }
 
-// Server is needed by `cryptomap serve` and the database commands.
+// Database is needed by every command that talks to Postgres: `serve`,
+// `migrate` and `admin`.
+type Database struct {
+	URL     Secret `env:"CRYPTOMAP_DATABASE_URL" required:"true"`
+	OrgName string `env:"CRYPTOMAP_ORG_NAME"`
+}
+
+// Server is needed by `cryptomap serve`, together with Database.
 type Server struct {
 	HTTPAddr                 string    `env:"CRYPTOMAP_HTTP_ADDR" required:"true"`
-	DatabaseURL              Secret    `env:"CRYPTOMAP_DATABASE_URL" required:"true"`
 	SecretKey                SecretKey `env:"CRYPTOMAP_SECRET_KEY" required:"true"`
 	SessionTTL               Duration  `env:"CRYPTOMAP_SESSION_TTL" min:"1"`
 	LoginRatePerMinute       int       `env:"CRYPTOMAP_LOGIN_RATE_PER_MINUTE" min:"1"`

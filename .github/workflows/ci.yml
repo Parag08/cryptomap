@@ -32,6 +32,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make build test
+      - uses: sqlc-dev/setup-sqlc@v4
+        with:
+          sqlc-version: "1.31.1"
+      - name: Generated code is up to date
+        run: make generate && git diff --exit-code
       - run: ./bin/cryptomap version
 
   integration:
