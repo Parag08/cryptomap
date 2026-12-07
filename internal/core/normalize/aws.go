@@ -290,8 +290,8 @@ func lbPolicy(n *Normalizer, o model.Observation, index int) (inventory.Batch, e
 	return b, nil
 }
 
-// cloudFrontDist yields a CloudResource asset linked to its certificate. A
-// distribution is reached from the internet. The payload names no algorithm,
+// cloudFrontDist yields a CloudResource asset linked to its certificate. An
+// enabled distribution is reached from the internet. The payload names no algorithm,
 // so the asset has no crypto use of its own: its certificate has them.
 func cloudFrontDist(_ *Normalizer, o model.Observation, _ int) (inventory.Batch, error) {
 	var p payload.CloudFrontDist
@@ -311,8 +311,13 @@ func cloudFrontDist(_ *Normalizer, o model.Observation, _ int) (inventory.Batch,
 	if p.MinProtocol != "" {
 		labels[inventory.LabelTLSPolicy] = p.MinProtocol
 	}
+	// A disabled distribution serves nothing.
+	exposure := model.ExposureInternal
+	if p.Enabled {
+		exposure = model.ExposureInternet
+	}
 	return inventory.Batch{
-		Assets: []inventory.Asset{{Ref: ref, Name: name, Exposure: model.ExposureInternet, Labels: labels}},
+		Assets: []inventory.Asset{{Ref: ref, Name: name, Exposure: exposure, Labels: labels}},
 		Links:  terminates(ref, p.ACMARN),
 	}, nil
 }

@@ -67,7 +67,7 @@
       "type": "cloud-resource",
       "natural": "arn:aws:cloudfront::123456789012:distribution/E1A2B3C4EXAMPLE",
       "name": "d222222abcdef8.cloudfront.net",
-      "exposure": "internet",
+      "exposure": "internal",
       "labels": {
         "cloud.dns_name": "d222222abcdef8.cloudfront.net",
         "cloud.tls_policy": "TLSv1"

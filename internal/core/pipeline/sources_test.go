@@ -603,6 +603,23 @@ func TestCrossSourceCorrelation(t *testing.T) {
 	}
 }
 
+func TestDisabledDistribution(t *testing.T) {
+	leaf := cert("old.example.com", nil)
+	dist := payload.CloudFrontDist{ID: "E9", ARN: "arn:aws:cloudfront::" + account + ":distribution/E9", DomainName: "d999.cloudfront.net", ACMARN: acmARN}
+	inv := build(t, options(), awsObs(t, "aws.cloudfront", dist.ARN, model.ObsCloudFrontDist, dist),
+		awsObs(t, "aws.acm", acmARN, model.ObsACMCert, payload.ACMCert{
+			ARN: acmARN, KeyAlgorithm: "EC_prime256v1", Status: "ISSUED", SHA256Cert: leaf.SHA256Cert, SHA256SPKI: leaf.SHA256SPKI,
+		}))
+	for _, a := range inv.Assets {
+		if a.Exposure != model.ExposureInternal {
+			t.Errorf("%s %s exposure %s, want internal: the distribution is disabled", a.Type, a.Name, a.Exposure)
+		}
+	}
+	if len(inv.Links) != 2 {
+		t.Errorf("links %+v", inv.Links)
+	}
+}
+
 func TestAWSCertificates(t *testing.T) {
 	soon := now.AddDate(0, 0, 10)
 	iam := payload.IAMServerCert{
