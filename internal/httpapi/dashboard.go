@@ -515,10 +515,11 @@ func (d *Dashboard) updateAsset(w http.ResponseWriter, r *http.Request) {
 
 // wholeYears reads a number of years. A number field accepts "25.0" for a
 // step of one, so a decimal with nothing after the point counts as whole.
-// The range is left to the use case.
+// The range is left to the use case, within what the column can hold, so
+// any value the API saved can be sent back by the form.
 func wholeYears(s string) (int, bool) {
 	f, err := strconv.ParseFloat(s, 64)
-	if err != nil || f != math.Trunc(f) || math.Abs(f) > 1e6 {
+	if err != nil || f != math.Trunc(f) || math.Abs(f) > math.MaxInt32 {
 		return 0, false
 	}
 	return int(f), true

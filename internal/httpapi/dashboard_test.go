@@ -528,6 +528,16 @@ func TestDashboardAssets(t *testing.T) {
 	if got := text(a.page(path, 200), "#asset-header"); !strings.Contains(got, "Secrecy lifetime 30 years") {
 		t.Errorf("after 30.0: %q", got)
 	}
+	// Any lifetime the API accepts can be sent back, so an owner-only edit
+	// of such an asset saves.
+	a.want(200, "")(a.call("PATCH", "/api/v1/assets/"+s.shop.ID.String(), map[string]any{"secrecy_years": 2000000}))
+	years, _ := a.page(path, 200).Find("#secrecy").Attr("value")
+	if res := a.submit(path, url.Values{"owner": {"Archive"}, "secrecy_years": {years}}); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("owner edit with %s years saved: %d", years, res.StatusCode)
+	}
+	if got := text(a.page(path, 200), "#asset-header"); !strings.Contains(got, "Owner Archive") || !strings.Contains(got, "Secrecy lifetime 2000000 years") {
+		t.Errorf("after the owner edit: %q", got)
+	}
 	// Empty fields clear both.
 	a.submit(path, url.Values{"owner": {""}, "secrecy_years": {""}})
 	if got := text(a.page(path, 200), "#asset-header"); !strings.Contains(got, "Owner Unassigned") || !strings.Contains(got, "Secrecy lifetime Inherited") {
