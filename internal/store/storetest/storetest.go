@@ -1311,7 +1311,7 @@ func testAssetAttributes(t *testing.T, f fixture) {
 	asset := need(f.UpsertAsset(f.ctx, f.org, endpoint("shop.example.com:443"), t1))(t)
 	years := 25
 
-	set := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &owner.ID, SecrecyYears: &years}))(t)
+	set := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetOwner: true, OwnerID: &owner.ID, SetSecrecy: true, SecrecyYears: &years}))(t)
 	if set.ID != asset.ID || set.OwnerID == nil || *set.OwnerID != owner.ID || set.SecrecyYears == nil || *set.SecrecyYears != 25 {
 		t.Fatalf("set attributes: %+v", set)
 	}
@@ -1321,17 +1321,28 @@ func testAssetAttributes(t *testing.T, f fixture) {
 		t.Errorf("a re-scan undid the user's settings: %+v", again)
 	}
 	// Nil clears.
-	cleared := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{}))(t)
+	// A change to one field leaves the other alone.
+	ten := 10
+	if got := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetSecrecy: true, SecrecyYears: &ten}))(t); got.OwnerID == nil || *got.SecrecyYears != 10 {
+		t.Errorf("a secrecy change touched the owner: %+v", got)
+	}
+	if got := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetOwner: true}))(t); got.OwnerID != nil || got.SecrecyYears == nil || *got.SecrecyYears != 10 {
+		t.Errorf("an owner change touched the secrecy: %+v", got)
+	}
+	if got := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &owner.ID, SecrecyYears: &years}))(t); got.OwnerID != nil || *got.SecrecyYears != 10 {
+		t.Errorf("values without their Set flag were written: %+v", got)
+	}
+	cleared := need(f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetOwner: true, SetSecrecy: true}))(t)
 	if cleared.OwnerID != nil || cleared.SecrecyYears != nil {
 		t.Errorf("cleared attributes: %+v", cleared)
 	}
 
 	negative, unknown := -1, uuid.New()
-	_, err := f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SecrecyYears: &negative})
+	_, err := f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetSecrecy: true, SecrecyYears: &negative})
 	wantErr(t, "negative secrecy", err, store.ErrInvalid)
-	_, err = f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &theirs.ID})
+	_, err = f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetOwner: true, OwnerID: &theirs.ID})
 	wantErr(t, "another organization's owner", err, store.ErrNotFound)
-	_, err = f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{OwnerID: &unknown})
+	_, err = f.SetAssetAttributes(f.ctx, f.org, asset.ID, store.AssetAttributes{SetOwner: true, OwnerID: &unknown})
 	wantErr(t, "unknown owner", err, store.ErrNotFound)
 	_, err = f.SetAssetAttributes(f.ctx, f.other, asset.ID, store.AssetAttributes{})
 	wantErr(t, "another organization's asset", err, store.ErrNotFound)

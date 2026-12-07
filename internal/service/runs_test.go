@@ -255,7 +255,7 @@ func TestScanRunsPassOverrides(t *testing.T) {
 		if o == other {
 			years = 99
 		}
-		if _, err := st.SetAssetAttributes(ctx, o, a.ID, store.AssetAttributes{SecrecyYears: &years}); err != nil {
+		if _, err := st.SetAssetAttributes(ctx, o, a.ID, store.AssetAttributes{SetSecrecy: true, SecrecyYears: &years}); err != nil {
 			t.Fatal(err)
 		}
 	}

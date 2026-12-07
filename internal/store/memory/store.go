@@ -197,7 +197,7 @@ func (s *Store) UpsertAsset(_ context.Context, orgID uuid.UUID, a model.Asset, s
 
 // SetAssetAttributes implements store.Store.
 func (s *Store) SetAssetAttributes(_ context.Context, orgID, id uuid.UUID, a store.AssetAttributes) (model.Asset, error) {
-	if a.SecrecyYears != nil && *a.SecrecyYears < 0 {
+	if a.SetSecrecy && a.SecrecyYears != nil && *a.SecrecyYears < 0 {
 		return model.Asset{}, fmt.Errorf("%w: secrecy of %d years", store.ErrInvalid, *a.SecrecyYears)
 	}
 	s.mu.Lock()
@@ -207,10 +207,15 @@ func (s *Store) SetAssetAttributes(_ context.Context, orgID, id uuid.UUID, a sto
 	if !ok {
 		return model.Asset{}, notFound("asset", id)
 	}
-	if a.OwnerID != nil && !slices.ContainsFunc(slices.Collect(maps.Values(o.owners)), func(w *model.Owner) bool { return w.ID == *a.OwnerID }) {
+	if a.SetOwner && a.OwnerID != nil && !slices.ContainsFunc(slices.Collect(maps.Values(o.owners)), func(w *model.Owner) bool { return w.ID == *a.OwnerID }) {
 		return model.Asset{}, notFound("owner", *a.OwnerID)
 	}
-	asset.OwnerID, asset.SecrecyYears = ptr(a.OwnerID), ptr(a.SecrecyYears)
+	if a.SetOwner {
+		asset.OwnerID = ptr(a.OwnerID)
+	}
+	if a.SetSecrecy {
+		asset.SecrecyYears = ptr(a.SecrecyYears)
+	}
 	return copyAsset(asset), nil
 }
 

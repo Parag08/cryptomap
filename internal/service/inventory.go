@@ -466,27 +466,26 @@ type AssetUpdate struct {
 // UpdateAsset sets an asset's owner and secrecy lifetime. The new secrecy
 // lifetime changes risk scores from the asset's next scan.
 func (i *Inventory) UpdateAsset(ctx context.Context, orgID, id uuid.UUID, u AssetUpdate) (AssetDetail, error) {
-	a, err := i.store.Asset(ctx, orgID, id)
-	if err != nil {
-		return AssetDetail{}, err
-	}
-	attrs := store.AssetAttributes{OwnerID: a.OwnerID, SecrecyYears: a.SecrecyYears}
+	// Only the fields the caller named are written, in one statement.
+	var attrs store.AssetAttributes
 	switch {
 	case u.ClearSecrecy && u.SecrecyYears != nil:
 		return AssetDetail{}, invalid("secrecy years cannot be both set and cleared")
 	case u.ClearSecrecy:
-		attrs.SecrecyYears = nil
+		attrs.SetSecrecy = true
 	case u.SecrecyYears != nil:
 		if *u.SecrecyYears < 0 {
 			return AssetDetail{}, invalid("secrecy years cannot be negative")
 		}
-		attrs.SecrecyYears = u.SecrecyYears
+		attrs.SetSecrecy, attrs.SecrecyYears = true, u.SecrecyYears
 	}
 	if u.Owner != nil {
-		name := strings.TrimSpace(*u.Owner)
-		if name == "" {
-			attrs.OwnerID = nil
-		} else {
+		attrs.SetOwner = true
+		if name := strings.TrimSpace(*u.Owner); name != "" {
+			// Checked first so that an unknown asset does not create an owner.
+			if _, err := i.store.Asset(ctx, orgID, id); err != nil {
+				return AssetDetail{}, err
+			}
 			owner, err := i.ownerNamed(ctx, orgID, name)
 			if err != nil {
 				return AssetDetail{}, err

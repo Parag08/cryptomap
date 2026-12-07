@@ -782,15 +782,18 @@ func (q *Queries) RecordAssetSource(ctx context.Context, arg RecordAssetSourcePa
 
 const setAssetAttributes = `-- name: SetAssetAttributes :one
 UPDATE assets a
-SET owner_id = $1::uuid, secrecy_years = $2::int
-WHERE a.org_id = $3 AND a.id = $4
-  AND ($1::uuid IS NULL
-       OR EXISTS (SELECT 1 FROM owners o WHERE o.id = $1::uuid AND o.org_id = a.org_id))
+SET owner_id = CASE WHEN $1::bool THEN $2::uuid ELSE a.owner_id END,
+    secrecy_years = CASE WHEN $3::bool THEN $4::int ELSE a.secrecy_years END
+WHERE a.org_id = $5 AND a.id = $6
+  AND (NOT $1::bool OR $2::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM owners o WHERE o.id = $2::uuid AND o.org_id = a.org_id))
 RETURNING id, org_id, type, natural_key, name, exposure, owner_id, secrecy_years, labels, first_seen, last_seen, seq
 `
 
 type SetAssetAttributesParams struct {
+	SetOwner     bool
 	OwnerID      *uuid.UUID
+	SetSecrecy   bool
 	SecrecyYears *int32
 	OrgID        uuid.UUID
 	ID           uuid.UUID
@@ -799,7 +802,9 @@ type SetAssetAttributesParams struct {
 // Returns no row when the asset or the owner is not one of the organization's.
 func (q *Queries) SetAssetAttributes(ctx context.Context, arg SetAssetAttributesParams) (Asset, error) {
 	row := q.db.QueryRow(ctx, setAssetAttributes,
+		arg.SetOwner,
 		arg.OwnerID,
+		arg.SetSecrecy,
 		arg.SecrecyYears,
 		arg.OrgID,
 		arg.ID,

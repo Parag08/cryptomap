@@ -26,9 +26,13 @@ type Acceptance struct {
 	At        time.Time
 }
 
-// AssetAttributes is what a user sets on an asset.
+// AssetAttributes is a change to what a user sets on an asset. Only the
+// fields whose Set flag is true are written, so two changes to different
+// fields never undo each other; a nil value clears the field.
 type AssetAttributes struct {
+	SetOwner     bool
 	OwnerID      *uuid.UUID
+	SetSecrecy   bool
 	SecrecyYears *int
 }
 
@@ -63,8 +67,8 @@ type Store interface {
 	// VerifySource records that ownership of the source was proven at the
 	// given time. A source already verified keeps its first time.
 	VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error)
-	// SetAssetAttributes sets what a user decides about an asset: its owner
-	// and how long its data must stay secret. Nil clears a value.
+	// SetAssetAttributes changes what a user decides about an asset: its
+	// owner and how long its data must stay secret.
 	SetAssetAttributes(ctx context.Context, orgID, id uuid.UUID, a AssetAttributes) (model.Asset, error)
 
 	// UpsertAsset is keyed by (org, a.Type, a.Natural). a.ID and a.OrgID are

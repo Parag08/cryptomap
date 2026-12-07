@@ -401,14 +401,16 @@ func (s *Store) UpsertAsset(ctx context.Context, orgID uuid.UUID, a model.Asset,
 
 // SetAssetAttributes implements store.Store.
 func (s *Store) SetAssetAttributes(ctx context.Context, orgID, id uuid.UUID, a store.AssetAttributes) (model.Asset, error) {
-	if a.SecrecyYears != nil && *a.SecrecyYears < 0 {
+	if a.SetSecrecy && a.SecrecyYears != nil && *a.SecrecyYears < 0 {
 		return model.Asset{}, fmt.Errorf("%w: secrecy of %d years", store.ErrInvalid, *a.SecrecyYears)
 	}
 	years, err := int32Ptr("secrecy years", a.SecrecyYears)
 	if err != nil {
 		return model.Asset{}, err
 	}
-	row, err := s.q.SetAssetAttributes(ctx, sqlcgen.SetAssetAttributesParams{OrgID: orgID, ID: id, OwnerID: a.OwnerID, SecrecyYears: years})
+	row, err := s.q.SetAssetAttributes(ctx, sqlcgen.SetAssetAttributesParams{
+		OrgID: orgID, ID: id, SetOwner: a.SetOwner, OwnerID: a.OwnerID, SetSecrecy: a.SetSecrecy, SecrecyYears: years,
+	})
 	if err != nil {
 		return model.Asset{}, wrap(err, "set asset attributes", "asset "+id.String()+" or its owner")
 	}

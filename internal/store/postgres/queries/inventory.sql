@@ -71,9 +71,10 @@ SELECT * FROM assets WHERE org_id = $1 AND id = $2;
 -- name: SetAssetAttributes :one
 -- Returns no row when the asset or the owner is not one of the organization's.
 UPDATE assets a
-SET owner_id = sqlc.narg(owner_id)::uuid, secrecy_years = sqlc.narg(secrecy_years)::int
+SET owner_id = CASE WHEN sqlc.arg(set_owner)::bool THEN sqlc.narg(owner_id)::uuid ELSE a.owner_id END,
+    secrecy_years = CASE WHEN sqlc.arg(set_secrecy)::bool THEN sqlc.narg(secrecy_years)::int ELSE a.secrecy_years END
 WHERE a.org_id = sqlc.arg(org_id) AND a.id = sqlc.arg(id)
-  AND (sqlc.narg(owner_id)::uuid IS NULL
+  AND (NOT sqlc.arg(set_owner)::bool OR sqlc.narg(owner_id)::uuid IS NULL
        OR EXISTS (SELECT 1 FROM owners o WHERE o.id = sqlc.narg(owner_id)::uuid AND o.org_id = a.org_id))
 RETURNING *;
 
