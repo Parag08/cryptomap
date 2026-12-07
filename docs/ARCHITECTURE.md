@@ -84,7 +84,7 @@ cryptomap/
 └── AGENTS.md
 ```
 
-Dependency direction: `httpapi` and `web` → `service` → `core`, `store`, `auth`, `jobs`. `collector` imports only `model` and `config`. `core` never imports `collector`, `store/postgres` or `httpapi`.
+Dependency direction: `httpapi` and `web` → `service` → `core`, `store`, `auth`, `jobs`. `collector` imports only `model`, `config` and `core/classify` (to turn configured algorithm names into wire codepoints, never to classify). `core` never imports `collector`, `store/postgres` or `httpapi`.
 
 ## 3. Key libraries
 
