@@ -1,0 +1,123 @@
+# Release: a tag `v*` publishes the binaries as a GitHub release (goreleaser)
+# and a linux/amd64 + linux/arm64 image to GHCR. See docs/deploy.md.
+#
+# On a pull request, and when run by hand, the same steps run as a dry run:
+# everything is built, nothing is published.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The version goreleaser-action installs; `goreleaser check` fails on a
+  # config it no longer accepts.
+  GORELEASER_VERSION: v2.20.5
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  # W3-09 "Done when": the release dry run passes.
+  dry-run:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # goreleaser reads the tags
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: check
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --snapshot --clean
+      - name: Every platform has an archive, and the binary reports its version
+        run: |
+          for target in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do ls dist/cryptomap_*_"$target".tar.gz; done
+          for target in windows_amd64 windows_arm64; do ls dist/cryptomap_*_"$target".zip; done
+          (cd dist && sha256sum -c checksums.txt)
+          mkdir -p out && tar -xzf dist/cryptomap_*_linux_amd64.tar.gz -C out
+          ./out/cryptomap version | tee /dev/stderr | grep -q -- '-snapshot-'
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: The image builds for every platform
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ env.PLATFORMS }}
+          push: false
+          build-args: |
+            VERSION=dry-run
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,scope=release,mode=max
+
+  publish:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      packages: write # the GHCR image
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - id: meta
+        name: Image name and tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cryptomap"
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "version=${version}"
+            echo "commit=${GITHUB_SHA::7}"
+            echo "tags<<EOF"
+            echo "${image}:${version}"
+            # `latest` follows full releases only, not v1.0.0-rc.1.
+            case "$version" in *-*) ;; *) echo "${image}:latest" ;; esac
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # The image first: a release whose image failed to build must not exist.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ steps.meta.outputs.commit }}
+          cache-from: type=gha,scope=release
+
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,59 @@
+# Release binaries and the GitHub release (.github/workflows/release.yml).
+# The Docker image is built by the same workflow from deploy/docker/Dockerfile,
+# because it also carries Semgrep and git.
+#
+# Dry run: goreleaser release --snapshot --clean
+version: 2
+
+project_name: cryptomap
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: cryptomap
+    main: ./cmd/cryptomap
+    binary: cryptomap
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/Parag08/cryptomap/internal/version.Version={{ .Version }}
+      - -X github.com/Parag08/cryptomap/internal/version.Commit={{ .ShortCommit }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - id: cryptomap
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - .env.example
+      - docs/cli.md
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge "
+
+release:
+  # A tag with a pre-release part (v1.0.0-rc.1) is published as a pre-release.
+  prerelease: auto
+  footer: |
+    Docker image: `ghcr.io/parag08/cryptomap:{{ .Version }}` (linux/amd64, linux/arm64).
+    Deploying it: [docs/deploy.md](https://github.com/Parag08/cryptomap/blob/{{ .Tag }}/docs/deploy.md).
