@@ -258,6 +258,11 @@ func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, prepare P
 	return a
 }
 
+// Wait blocks until the host's rate limit allows one more connection. A
+// probe that opens connections of its own around Examine (SMTP's greeting)
+// waits here, so both share one limit.
+func (p *Prober) Wait(ctx context.Context, host string) error { return p.limiter(host).Wait(ctx) }
+
 func (p *Prober) limiter(host string) *rate.Limiter {
 	p.mu.Lock()
 	defer p.mu.Unlock()

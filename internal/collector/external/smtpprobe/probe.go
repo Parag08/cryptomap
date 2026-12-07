@@ -160,7 +160,7 @@ func (p *Prober) probe(ctx context.Context, e external.Endpoint) ([]model.Observ
 
 // greet opens a session to learn whether STARTTLS is offered, and ends it.
 func (p *Prober) greet(ctx context.Context, e external.Endpoint) (bool, error) {
-	if err := p.run.Wait(ctx, e.Host); err != nil {
+	if err := p.tls.Wait(ctx, e.Host); err != nil {
 		return false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.run.Timeout)
