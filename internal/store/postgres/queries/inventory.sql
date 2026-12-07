@@ -14,6 +14,13 @@ UPDATE sources SET verified_at = COALESCE(verified_at, sqlc.arg(at)::timestamptz
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
 RETURNING *;
 
+-- name: SetSourceConfig :execrows
+UPDATE sources SET config_encrypted = sqlc.narg(config_encrypted)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- name: GetSourceConfig :one
+SELECT config_encrypted FROM sources WHERE org_id = $1 AND id = $2;
+
 -- name: ListSources :many
 SELECT * FROM sources WHERE org_id = $1 ORDER BY seq;
 

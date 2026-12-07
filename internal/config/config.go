@@ -3,6 +3,8 @@ package config
 import (
 	"encoding/base64"
 	"fmt"
+
+	"github.com/Parag08/cryptomap/internal/secrets"
 )
 
 // Config is every setting. Commands normally load only the sections they need
@@ -157,7 +159,7 @@ func (Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 // SecretKey is the 32-byte server key, given as base64.
 type SecretKey struct{ b []byte }
 
-const secretKeyLen = 32
+const secretKeyLen = secrets.KeyLen
 
 // Bytes returns the key.
 func (k SecretKey) Bytes() []byte { return k.b }

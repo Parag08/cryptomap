@@ -69,6 +69,7 @@ type org struct {
 	observations []observation
 	srcs         map[uuid.UUID]*model.Source
 	srcOrder     []uuid.UUID
+	srcConfig    map[uuid.UUID][]byte // sealed connector credentials
 	runs         map[uuid.UUID]*model.ScanRun
 	runOrder     []uuid.UUID
 	owners       map[string]*model.Owner
@@ -102,7 +103,7 @@ func (s *Store) org(id uuid.UUID) *org {
 			uses: map[uuid.UUID]*model.CryptoUse{}, useByKey: map[useKey]uuid.UUID{},
 			evidence: map[evidenceKey]*model.Evidence{},
 			findings: map[uuid.UUID]*model.Finding{}, findingByKey: map[findingKey]uuid.UUID{},
-			srcs: map[uuid.UUID]*model.Source{}, runs: map[uuid.UUID]*model.ScanRun{}, owners: map[string]*model.Owner{},
+			srcs: map[uuid.UUID]*model.Source{}, srcConfig: map[uuid.UUID][]byte{}, runs: map[uuid.UUID]*model.ScanRun{}, owners: map[string]*model.Owner{},
 		}
 		s.orgs[id] = o
 	}

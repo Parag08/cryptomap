@@ -3,6 +3,7 @@
 package storetest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,6 +51,7 @@ func Run(t *testing.T, newStore func(t *testing.T) (s store.Store, orgA, orgB uu
 		"rows must point into the organization":     testReferences,
 		"a user's asset settings survive a scan":    testAssetAttributes,
 		"a source is verified once":                 testVerifySource,
+		"a source keeps its sealed config":          testSourceConfig,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, a, b := newStore(t)
@@ -1380,6 +1382,40 @@ func testAssetAttributes(t *testing.T, f fixture) {
 	}
 	if all := need(f.AssetSources(f.ctx, f.other, uuid.Nil))(t); len(all) != 0 {
 		t.Errorf("another organization sees %d asset sources", len(all))
+	}
+}
+
+func testSourceConfig(t *testing.T, f fixture) {
+	src, second := f.source(t, f.org), f.source(t, f.org)
+	if got := need(f.SourceConfig(f.ctx, f.org, src))(t); got != nil {
+		t.Fatalf("a new source has config %x", got)
+	}
+	sealed := []byte{1, 0, 0xff, 0, 2} // any bytes, NUL included
+	ok(t, f.SetSourceConfig(f.ctx, f.org, src, sealed))
+	if got := need(f.SourceConfig(f.ctx, f.org, src))(t); !bytes.Equal(got, sealed) {
+		t.Errorf("config %x, want %x", got, sealed)
+	}
+	if got := need(f.SourceConfig(f.ctx, f.org, second))(t); got != nil {
+		t.Errorf("another source got config %x", got)
+	}
+	ok(t, f.SetSourceConfig(f.ctx, f.org, src, []byte{9}))
+	if got := need(f.SourceConfig(f.ctx, f.org, src))(t); !bytes.Equal(got, []byte{9}) {
+		t.Errorf("replaced config %x", got)
+	}
+
+	wantErr(t, "set on another organization's source", f.SetSourceConfig(f.ctx, f.other, src, []byte{7}), store.ErrNotFound)
+	_, err := f.SourceConfig(f.ctx, f.other, src)
+	wantErr(t, "read of another organization's source", err, store.ErrNotFound)
+	wantErr(t, "set on an unknown source", f.SetSourceConfig(f.ctx, f.org, uuid.New(), []byte{7}), store.ErrNotFound)
+	_, err = f.SourceConfig(f.ctx, f.org, uuid.New())
+	wantErr(t, "read of an unknown source", err, store.ErrNotFound)
+	if got := need(f.SourceConfig(f.ctx, f.org, src))(t); !bytes.Equal(got, []byte{9}) {
+		t.Errorf("config after refused writes %x", got)
+	}
+
+	ok(t, f.SetSourceConfig(f.ctx, f.org, src, nil))
+	if got := need(f.SourceConfig(f.ctx, f.org, src))(t); got != nil {
+		t.Errorf("removed config is %x", got)
 	}
 }
 

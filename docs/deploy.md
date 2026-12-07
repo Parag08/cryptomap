@@ -37,6 +37,8 @@ POSTGRES_PASSWORD=<openssl rand -hex 24>
 CRYPTOMAP_SITE_ADDRESS=<hostname pointing at the VM, or its public IP>
 ```
 
+Keep `CRYPTOMAP_SECRET_KEY` for the life of the database: it encrypts the stored connector credentials, and a new key cannot read them.
+
 - With a hostname, Caddy gets a Let's Encrypt certificate. With an IP address it uses its own local CA, so browsers show a certificate warning.
 - `CRYPTOMAP_DATABASE_URL`, `CRYPTOMAP_HTTP_ADDR` and `CRYPTOMAP_HTTP_TRUSTED_PROXIES` are set by `docker-compose.yml` inside the containers; do not set them on the VM.
 - `POSTGRES_PASSWORD` takes effect only when the database volume is first created.

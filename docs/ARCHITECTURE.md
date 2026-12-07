@@ -456,6 +456,10 @@ Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a 
 
 - Metadata only. Never request private keys; never store secret values from code.
 - Connector credentials encrypted at rest with `CRYPTOMAP_SECRET_KEY`; never logged; never returned by the API.
+  - `internal/secrets` seals them with AES-256-GCM under a key derived from the server key with HKDF-SHA256, so the encryption key is not the key that signs CSRF tokens. Each value gets a random 96-bit nonce.
+  - A sealed value is `version (1 byte) | key id (4 bytes) | nonce (12 bytes) | ciphertext and tag`. The key id names the key that sealed it: a value sealed under another `CRYPTOMAP_SECRET_KEY` is reported as such instead of as corrupt, and rotation can later hold the old key beside the new one. **There is no rotation yet: changing `CRYPTOMAP_SECRET_KEY` makes stored credentials unreadable**, and they must be entered again.
+  - `service.Credentials` binds each value to its organization and source (GCM additional data), so a row copied to another source does not decrypt. It stores into `sources.config_encrypted`; the store never sees plaintext.
+  - Decrypted values travel as `secrets.Value`, which prints, logs and marshals as `[redacted]` under every `fmt` verb, `slog` and JSON. Errors from decryption carry neither the value nor the key.
 - AWS access via assumed role with external ID and the published read-only policy.
 - GitHub access: read-only contents scope; clones deleted after each scan.
 - Passwords hashed with argon2id; session and API tokens stored as SHA-256 hashes, never in clear. API tokens have scopes and an optional expiry.

@@ -87,6 +87,33 @@ func (s *Store) VerifySource(_ context.Context, orgID, id uuid.UUID, at time.Tim
 	return copySource(src), nil
 }
 
+// SetSourceConfig implements store.Store.
+func (s *Store) SetSourceConfig(_ context.Context, orgID, id uuid.UUID, sealed []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.org(orgID)
+	if _, ok := o.srcs[id]; !ok {
+		return notFound("source", id)
+	}
+	if sealed == nil {
+		delete(o.srcConfig, id)
+		return nil
+	}
+	o.srcConfig[id] = slices.Clone(sealed)
+	return nil
+}
+
+// SourceConfig implements store.Store.
+func (s *Store) SourceConfig(_ context.Context, orgID, id uuid.UUID) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.org(orgID)
+	if _, ok := o.srcs[id]; !ok {
+		return nil, notFound("source", id)
+	}
+	return slices.Clone(o.srcConfig[id]), nil
+}
+
 // Sources implements store.Store.
 func (s *Store) Sources(_ context.Context, orgID uuid.UUID) ([]model.Source, error) {
 	s.mu.Lock()

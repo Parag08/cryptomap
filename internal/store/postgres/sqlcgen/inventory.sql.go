@@ -337,6 +337,22 @@ func (q *Queries) GetSource(ctx context.Context, arg GetSourceParams) (Source, e
 	return i, err
 }
 
+const getSourceConfig = `-- name: GetSourceConfig :one
+SELECT config_encrypted FROM sources WHERE org_id = $1 AND id = $2
+`
+
+type GetSourceConfigParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) GetSourceConfig(ctx context.Context, arg GetSourceConfigParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getSourceConfig, arg.OrgID, arg.ID)
+	var config_encrypted []byte
+	err := row.Scan(&config_encrypted)
+	return config_encrypted, err
+}
+
 const linkAssets = `-- name: LinkAssets :execrows
 INSERT INTO asset_links (org_id, from_asset, to_asset, relation, first_seen, last_seen)
 SELECT f.org_id, f.id, t.id, $1::text, $2::timestamptz, $2::timestamptz
@@ -857,6 +873,25 @@ func (q *Queries) SetEvidence(ctx context.Context, arg SetEvidenceParams) (int64
 		arg.OrgID,
 		arg.CryptoUseID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setSourceConfig = `-- name: SetSourceConfig :execrows
+UPDATE sources SET config_encrypted = $1
+WHERE org_id = $2 AND id = $3
+`
+
+type SetSourceConfigParams struct {
+	ConfigEncrypted []byte
+	OrgID           uuid.UUID
+	ID              uuid.UUID
+}
+
+func (q *Queries) SetSourceConfig(ctx context.Context, arg SetSourceConfigParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSourceConfig, arg.ConfigEncrypted, arg.OrgID, arg.ID)
 	if err != nil {
 		return 0, err
 	}

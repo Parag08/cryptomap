@@ -230,6 +230,27 @@ func (s *Store) VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.T
 	return toSource(row), nil
 }
 
+// SetSourceConfig implements store.Store.
+func (s *Store) SetSourceConfig(ctx context.Context, orgID, id uuid.UUID, sealed []byte) error {
+	n, err := s.q.SetSourceConfig(ctx, sqlcgen.SetSourceConfigParams{OrgID: orgID, ID: id, ConfigEncrypted: sealed})
+	if err != nil {
+		return wrap(err, "set source config", "")
+	}
+	if n == 0 {
+		return fmt.Errorf("set source config: source %s: %w", id, store.ErrNotFound)
+	}
+	return nil
+}
+
+// SourceConfig implements store.Store.
+func (s *Store) SourceConfig(ctx context.Context, orgID, id uuid.UUID) ([]byte, error) {
+	sealed, err := s.q.GetSourceConfig(ctx, sqlcgen.GetSourceConfigParams{OrgID: orgID, ID: id})
+	if err != nil {
+		return nil, wrap(err, "get source config", "source "+id.String())
+	}
+	return sealed, nil
+}
+
 // Sources implements store.Store.
 func (s *Store) Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error) {
 	rows, err := s.q.ListSources(ctx, orgID)

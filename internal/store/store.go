@@ -67,6 +67,10 @@ type Store interface {
 	// VerifySource records that ownership of the source was proven at the
 	// given time. A source already verified keeps its first time.
 	VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error)
+	// SetSourceConfig stores the source's connector credentials, already
+	// encrypted (internal/secrets); nil removes them. The store never sees
+	// the plaintext.
+	SetSourceConfig(ctx context.Context, orgID, id uuid.UUID, sealed []byte) error
 	// SetAssetAttributes changes what a user decides about an asset: its
 	// owner and how long its data must stay secret.
 	SetAssetAttributes(ctx context.Context, orgID, id uuid.UUID, a AssetAttributes) (model.Asset, error)
@@ -110,6 +114,9 @@ type Store interface {
 
 	// Source returns one source.
 	Source(ctx context.Context, orgID, id uuid.UUID) (model.Source, error)
+	// SourceConfig returns what SetSourceConfig stored, nil when the source
+	// has none.
+	SourceConfig(ctx context.Context, orgID, id uuid.UUID) ([]byte, error)
 	// Sources lists sources, oldest first.
 	Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error)
 	// ScanRun returns one run.
