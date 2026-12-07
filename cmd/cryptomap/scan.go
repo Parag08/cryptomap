@@ -255,8 +255,14 @@ func writeReport(stdout io.Writer, f scanFlags, rep export.Report) error {
 
 // replaceFile writes data to path through a temporary file in the same
 // directory. The result is readable by the owner only, whatever the mode of a
-// file it replaces, and a failed write leaves the previous file untouched.
+// file it replaces, and a failed write leaves the previous file untouched. A
+// symbolic link is followed, so the file it points to is the one replaced.
 func replaceFile(path string, data []byte) (err error) {
+	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return err
+		}
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*") // created with mode 0600
 	if err != nil {
 		return err

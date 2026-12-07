@@ -167,6 +167,31 @@ func TestReplaceFile(t *testing.T) {
 		t.Errorf("content %q, mode %v, errors %v %v; want new, 0600", got, info.Mode().Perm(), err, statErr)
 	}
 
+	// Through a symbolic link, the file it points to is replaced and the link stays.
+	link := filepath.Join(t.TempDir(), "latest.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(link, []byte("newer")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced by a file (%v)", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "newer" { //nolint:gosec // as above
+		t.Errorf("the link's target holds %q, want newer", got)
+	}
+	if err := replaceFile(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(t.TempDir(), "dangling.json")
+	if err := os.Symlink(filepath.Join(dir, "gone", "x.json"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(dangling, []byte("x")); err == nil {
+		t.Error("want an error for a link that points nowhere")
+	}
+
 	// A write that cannot happen leaves the previous report and no debris.
 	if err := replaceFile(filepath.Join(dir, "missing", "report.json"), []byte("x")); err == nil {
 		t.Error("want an error for a directory that does not exist")
