@@ -64,6 +64,9 @@ type Auth struct {
 	Argon2MemoryKiB   int `env:"CRYPTOMAP_ARGON2_MEMORY_KIB" min:"8192"`
 	Argon2Time        int `env:"CRYPTOMAP_ARGON2_TIME" min:"1"`
 	Argon2Threads     int `env:"CRYPTOMAP_ARGON2_THREADS" min:"1"`
+	// MaxConcurrentHashes caps password checks running at once, which caps
+	// their memory at this many times Argon2MemoryKiB.
+	MaxConcurrentHashes int `env:"CRYPTOMAP_ARGON2_MAX_CONCURRENT" min:"1"`
 }
 
 // Scan configures the external collectors.

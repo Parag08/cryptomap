@@ -54,6 +54,10 @@ type AuthConfig struct {
 	LoginRatePerMinute int
 	PasswordMinLength  int
 	Hash               auth.Params
+	// MaxConcurrentHashes caps password checks running at once. Each one
+	// allocates Hash.MemoryKiB, so without a cap a burst of logins could
+	// exhaust memory. Must be at least 1.
+	MaxConcurrentHashes int
 }
 
 const (
@@ -72,6 +76,8 @@ type Auth struct {
 	// decoy is verified when the email is unknown, so that case costs the
 	// same time as a wrong password.
 	decoy string
+	// hashing holds one slot per password check in progress.
+	hashing chan struct{}
 }
 
 // NewAuth builds the auth service. now is the clock (time.Now in production).
@@ -81,6 +87,7 @@ func NewAuth(st AuthStore, log *slog.Logger, cfg AuthConfig, now func() time.Tim
 		store: st, log: log, cfg: cfg, now: now,
 		limiter: auth.NewLimiter(cfg.LoginRatePerMinute, time.Minute, now),
 		decoy:   auth.Hash(token, cfg.Hash),
+		hashing: make(chan struct{}, cfg.MaxConcurrentHashes),
 	}
 }
 
@@ -119,7 +126,14 @@ func (a *Auth) Login(ctx context.Context, email, password, ip, userAgent string)
 	if known {
 		hash = user.PasswordHash
 	}
+	// Wait for a hashing slot; give up if the request is cancelled or times out.
+	select {
+	case a.hashing <- struct{}{}:
+	case <-ctx.Done():
+		return auth.Session{}, fmt.Errorf("wait to verify password: %w", ctx.Err())
+	}
 	ok, err := auth.Verify(password, hash)
+	<-a.hashing
 	if err != nil {
 		return auth.Session{}, fmt.Errorf("verify password of user %s: %w", user.ID, err)
 	}

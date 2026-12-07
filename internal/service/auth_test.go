@@ -41,7 +41,7 @@ func newFixture(st authStore) fixture {
 	now := time.Now()
 	logs := &bytes.Buffer{}
 	cfg := service.AuthConfig{
-		SessionTTL: time.Hour, LoginRatePerMinute: rateLimit, PasswordMinLength: 12,
+		SessionTTL: time.Hour, LoginRatePerMinute: rateLimit, PasswordMinLength: 12, MaxConcurrentHashes: 2,
 		Hash: auth.Params{MemoryKiB: 64, Time: 1, Threads: 1}, // cheap, for test speed
 	}
 	svc := service.NewAuth(st, slog.New(slog.NewJSONHandler(logs, nil)), cfg, func() time.Time { return now })
@@ -127,7 +127,7 @@ func runAuthSuite(t *testing.T, newStore func(t *testing.T) authStore) {
 		st := newStore(t)
 		logs := &bytes.Buffer{}
 		cfg := service.AuthConfig{
-			SessionTTL: time.Hour, LoginRatePerMinute: 1000, PasswordMinLength: 12,
+			SessionTTL: time.Hour, LoginRatePerMinute: 1000, PasswordMinLength: 12, MaxConcurrentHashes: 2,
 			Hash: auth.Params{MemoryKiB: 16 * 1024, Time: 2, Threads: 1}, // slow enough to measure
 		}
 		svc := service.NewAuth(st, slog.New(slog.NewJSONHandler(logs, nil)), cfg, time.Now)
@@ -373,6 +373,46 @@ func TestAuthWithMemoryStore(t *testing.T) {
 		st.AddOrg(orgName)
 		return st
 	})
+}
+
+func TestPasswordChecksAreCapped(t *testing.T) {
+	st := memory.NewAuth(time.Now)
+	st.AddOrg(orgName)
+	cfg := service.AuthConfig{
+		SessionTTL: time.Hour, LoginRatePerMinute: 1000, PasswordMinLength: 12, MaxConcurrentHashes: 1,
+		Hash: auth.Params{MemoryKiB: 32 * 1024, Time: 3, Threads: 1}, // slow enough to overlap
+	}
+	svc := service.NewAuth(st, slog.New(slog.DiscardHandler), cfg, time.Now)
+	ctx := context.Background()
+
+	// One login holds the only slot...
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20 {
+			_, _ = svc.Login(ctx, "nobody@example.com", "x", "198.51.100.1", "ua")
+		}
+	}()
+	// ...so a login whose request is cancelled gives up instead of queueing a
+	// second hash, and is not reported as a credential failure.
+	sawWait := false
+	for range 200 {
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		_, err := svc.Login(cancelled, "nobody@example.com", "x", "198.51.100.2", "ua")
+		if errors.Is(err, context.Canceled) {
+			sawWait = true
+			if errors.Is(err, service.ErrInvalidCredentials) {
+				t.Fatalf("a cancelled wait reads as a credential failure: %v", err)
+			}
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	<-done
+	if !sawWait {
+		t.Error("no login ever waited for the single hashing slot")
+	}
 }
 
 func TestCreateUserNeedsAnOrganization(t *testing.T) {

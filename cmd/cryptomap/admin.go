@@ -111,7 +111,7 @@ func newAdminCmd() *cobra.Command {
 			}
 			defer pool.Close()
 			svc := service.NewAuth(postgres.NewAuthStore(pool), slog.New(slog.DiscardHandler),
-				service.AuthConfig{PasswordMinLength: ac.PasswordMinLength, Hash: params}, time.Now)
+				service.AuthConfig{PasswordMinLength: ac.PasswordMinLength, Hash: params, MaxConcurrentHashes: ac.MaxConcurrentHashes}, time.Now)
 			return run(cmd, svc, password)
 		}
 	}

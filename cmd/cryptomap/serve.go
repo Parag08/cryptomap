@@ -80,10 +80,11 @@ func newServeCmd() *cobra.Command {
 			defer func() { _ = migrator.Close() }()
 
 			authSvc := service.NewAuth(postgres.NewAuthStore(pool), log, service.AuthConfig{
-				SessionTTL:         srv.SessionTTL,
-				LoginRatePerMinute: srv.LoginRatePerMinute,
-				PasswordMinLength:  ac.PasswordMinLength,
-				Hash:               params,
+				SessionTTL:          srv.SessionTTL,
+				LoginRatePerMinute:  srv.LoginRatePerMinute,
+				PasswordMinLength:   ac.PasswordMinLength,
+				MaxConcurrentHashes: ac.MaxConcurrentHashes,
+				Hash:                params,
 			}, time.Now)
 			handler := httpapi.New(httpapi.Options{
 				Auth:           authSvc,

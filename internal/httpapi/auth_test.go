@@ -52,7 +52,7 @@ func newApp(t *testing.T, mod func(*httpapi.Options)) *app {
 	st := memory.NewAuth(func() time.Time { return now })
 	st.AddOrg("Acme Corp")
 	svc := service.NewAuth(st, log, service.AuthConfig{
-		SessionTTL: time.Hour, LoginRatePerMinute: loginLimit, PasswordMinLength: 12,
+		SessionTTL: time.Hour, LoginRatePerMinute: loginLimit, PasswordMinLength: 12, MaxConcurrentHashes: 2,
 		Hash: auth.Params{MemoryKiB: 64, Time: 1, Threads: 1},
 	}, func() time.Time { return now })
 	user, err := svc.CreateUser(context.Background(), testEmail, testPassword, auth.RoleAdmin)
