@@ -91,11 +91,13 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Semgrep** (invoked as an external binary) for code-pattern rules.
 - **Docker Compose** for local dev and integration-test fixtures.
 
-## Getting started (once Week 1 lands)
+## Getting started
 
 ```bash
 make build
-./bin/cryptomap scan domain example.com --i-own-this --out report.json   # no configuration needed
+./bin/cryptomap scan domain example.com --i-own-this            # no configuration needed; prints a summary and findings
+./bin/cryptomap scan domain example.com --i-own-this --hosts hosts.txt --format json --out report.json
+./bin/cryptomap scan domain example.com --i-own-this --fail-on high   # exit code 2 for CI when a high or critical finding exists
 
 cp .env.example .env          # set the three required values; everything else has a default
 export CRYPTOMAP_ENV=development   # makes the binary read .env
@@ -104,6 +106,8 @@ make migrate
 ./bin/cryptomap admin create-user --email you@example.com
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR
 ```
+
+`scan domain` probes the TLS endpoints you list (or the domain itself); subdomain discovery, SSH and mail arrive in Week 2. The JSON report is described in [docs/output-schema.md](docs/output-schema.md); `cryptomap scan domain --help` covers flags and exit codes.
 
 ## Responsible use
 

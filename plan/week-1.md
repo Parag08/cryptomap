@@ -133,9 +133,9 @@ Implement ARCHITECTURE §6.1:
 
 ### Week 1 exit checklist
 
-- [ ] CI green (lint, unit, integration)
-- [ ] Login demo works end to end; every route is behind auth
-- [ ] Fixture golden test passes
-- [ ] Public-site validation recorded
-- [ ] `defaults.env` and `.env.example` complete for all Week 1 variables
-- [ ] Docs updated, and a record added under `docs/decisions/`, if any design decision changed
+- [x] CI green (lint, unit, integration)
+- [x] Login demo works end to end; every route is behind auth
+- [x] Fixture golden test passes
+- [x] Public-site validation recorded
+- [x] `defaults.env` and `.env.example` complete for all Week 1 variables
+- [x] Docs updated, and a record added under `docs/decisions/`, if any design decision changed

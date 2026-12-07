@@ -1,0 +1,120 @@
+//go:build integration
+
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Parag08/cryptomap/internal/export"
+)
+
+func fixtureHosts(t *testing.T) (file, pq, classic, legacy string) {
+	t.Helper()
+	addr := func(portVar, port string) string {
+		return net.JoinHostPort("127.0.0.1", cmp.Or(os.Getenv(portVar), port))
+	}
+	pq = addr("FIXTURE_NGINX_PQ_PORT", "18443")
+	classic = addr("FIXTURE_NGINX_CLASSIC_PORT", "18444")
+	legacy = addr("FIXTURE_NGINX_LEGACY_PORT", "18445")
+	return hostsFile(t, "# the fixtures of test/fixtures\n"+pq+"\n"+classic+"\n\n"+legacy+"\n"), pq, classic, legacy
+}
+
+// The end-of-week demo: scan the three fixtures from the command line.
+func TestScanDomainFixturesJSON(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_SCAN_RATE_PER_HOST", "1000") // local fixtures; the default would take minutes
+	hosts, pq, classic, legacy := fixtureHosts(t)
+	out := filepath.Join(t.TempDir(), "report.json")
+	stdout, err := run(t, "scan", "domain", "fixtures.test", "--i-own-this", "--hosts", hosts, "--format", "json", "--out", out)
+	if err != nil {
+		t.Fatalf("scan (start the fixtures with `make fixtures-up`): %v", err)
+	}
+	if stdout != "" {
+		t.Errorf("with --out nothing goes to stdout, got %q", stdout)
+	}
+	raw, err := os.ReadFile(out) //nolint:gosec // a file this test wrote
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("report mode %v, want 0600 (%v)", info.Mode().Perm(), err)
+	}
+	var rep export.Report
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Scan.Target != "fixtures.test" || rep.Scan.Readiness == nil || len(rep.Errors) != 0 {
+		t.Fatalf("scan %+v, errors %+v", rep.Scan, rep.Errors)
+	}
+	if r := rep.Scan.Readiness; r.Readiness <= 0 || r.Readiness >= 100 || r.Achievable <= r.Readiness {
+		t.Errorf("readiness %+v: want a partial score and a higher achievable one", r)
+	}
+	rules := map[string][]string{}
+	for i, f := range rep.Findings {
+		rules[f.Asset.Natural] = append(rules[f.Asset.Natural], f.RuleID)
+		if i > 0 && f.RiskScore > rep.Findings[i-1].RiskScore {
+			t.Errorf("findings are not sorted by risk at %d", i)
+		}
+	}
+	has := func(host, rule string) bool {
+		for _, r := range rules[host] {
+			if r == rule {
+				return true
+			}
+		}
+		return false
+	}
+	if has(pq, "pq.kex.classical-only") || !has(classic, "pq.kex.classical-only") || !has(legacy, "pq.kex.classical-only") ||
+		!has(legacy, "hygiene.tls.legacy-version") {
+		t.Errorf("findings by endpoint: %v", rules)
+	}
+	if strings.Contains(string(raw), "PRIVATE KEY") {
+		t.Error("the report contains key material")
+	}
+}
+
+func TestScanDomainFixturesTableAndFailOn(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_SCAN_RATE_PER_HOST", "1000") // local fixtures; the default would take minutes
+	hosts, _, classic, _ := fixtureHosts(t)
+	tests := []struct {
+		name   string
+		failOn string
+		code   int // 0: no error
+	}{
+		{"no gate", "", 0},
+		{"severity present", "high", exitFindings},
+		{"severity absent", "critical", 0},
+		{"rule present", "pq.kex.classical-only", exitFindings},
+		{"rule absent", "pq.kex.draft-kyber", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := []string{"scan", "domain", "fixtures.test", "--i-own-this", "--hosts", hosts}
+			if tt.failOn != "" {
+				args = append(args, "--fail-on", tt.failOn)
+			}
+			out, err := run(t, args...)
+			// The report is written whether or not the gate fails.
+			for _, want := range []string{"Target      fixtures.test", "Readiness   ", "RISK  SEVERITY", classic} {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q in\n%s", want, out)
+				}
+			}
+			ec, isExit := errors.AsType[*exitCodeError](err)
+			switch {
+			case tt.code == 0 && err != nil:
+				t.Errorf("got %v, want success", err)
+			case tt.code != 0 && (!isExit || ec.code != tt.code):
+				t.Errorf("got %v, want exit code %d", err, tt.code)
+			}
+		})
+	}
+}
