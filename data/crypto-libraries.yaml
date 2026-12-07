@@ -1,0 +1,90 @@
+# Crypto libraries the dependency scanner looks for, and from which release
+# each supports the NIST post-quantum algorithms (ML-KEM, FIPS 203; ML-DSA,
+# FIPS 204). A dependency below that release is the finding
+# pq.dep.no-pq-support (docs/RISK_MODEL.md).
+#
+# ecosystem:   go | npm | pypi | maven
+# name:        the package; * stands for any run of characters. Maven names
+#              are group:artifact. The Go toolchain (go.mod's toolchain or go
+#              directive) is the package "go" of the ecosystem go.
+# support:     version  - from min_version on
+#              none     - in no release
+#              all      - in every release
+#              external - it depends on the library the package is built or
+#                         run against; its own version does not tell
+# min_version: the first release with ML-KEM, or with ML-DSA for a library
+#              that only signs. notes says which.
+# source:      where the support was read. All were checked on 2026-12-07.
+#
+# The first entry that matches a package wins.
+libraries:
+  - ecosystem: go
+    name: go
+    support: version
+    min_version: "1.24"
+    notes: crypto/mlkem and the X25519MLKEM768 TLS key exchange arrived in Go 1.24. The standard library has no public ML-DSA package as of Go 1.26.
+    source: https://go.dev/doc/go1.24
+
+  - ecosystem: go
+    name: github.com/open-quantum-safe/liboqs-go
+    support: all
+    notes: Go binding of liboqs, a post-quantum library. liboqs describes itself as a prototype; see its limitations before production use.
+    source: https://github.com/open-quantum-safe/liboqs-go
+
+  - ecosystem: maven
+    name: "org.bouncycastle:bcprov-*"
+    support: version
+    min_version: "1.79"
+    notes: ML-KEM, ML-DSA and SLH-DSA as standardized were added to the BC provider and the lightweight API in 1.79. Earlier releases have the draft Kyber and Dilithium only.
+    source: https://github.com/bcgit/bc-java/blob/r1rv79/docs/releasenotes.html
+
+  - ecosystem: pypi
+    name: cryptography
+    support: version
+    min_version: "48.0.0"
+    notes: ML-KEM and ML-DSA when cryptography uses OpenSSL 3.5.0 or later, since 48.0.0. 47.0.0 has them only when built against AWS-LC or BoringSSL.
+    source: https://cryptography.io/en/latest/changelog/
+
+  - ecosystem: pypi
+    name: pycryptodome
+    support: version
+    min_version: "4.2.0"
+    notes: Crypto.PublicKey.MLKEM since 4.2.0; Crypto.PublicKey.MLDSA since 4.1.0.
+    source: https://github.com/Legrandin/pycryptodome/blob/master/Changelog.rst
+
+  - ecosystem: pypi
+    name: pycryptodomex
+    support: none
+    notes: pycryptodome under the Cryptodome namespace. Its latest release, 3.24.2, is older than pycryptodome 4.1.0, where the post-quantum modules arrived.
+    source: https://pypi.org/project/pycryptodomex/
+
+  - ecosystem: pypi
+    name: liboqs-python
+    support: all
+    notes: Python binding of liboqs, a post-quantum library. liboqs describes itself as a prototype; see its limitations before production use.
+    source: https://github.com/open-quantum-safe/liboqs-python
+
+  - ecosystem: pypi
+    name: pyopenssl
+    support: external
+    notes: A binding of OpenSSL through cryptography; post-quantum support comes from OpenSSL 3.5 or later underneath. Its changelog names no ML-KEM or ML-DSA API.
+    source: https://github.com/pyca/pyopenssl/blob/main/CHANGELOG.rst
+
+  - ecosystem: npm
+    name: jose
+    support: version
+    min_version: "6.1.0"
+    notes: ML-DSA signature algorithm identifiers since 6.1.0. It signs only; its changelog names no ML-KEM.
+    source: https://github.com/panva/jose/blob/main/CHANGELOG.md
+
+  - ecosystem: npm
+    name: jsonwebtoken
+    support: none
+    notes: No post-quantum signature algorithm up to 9.0.3; its changelog names none.
+    source: https://github.com/auth0/node-jsonwebtoken/blob/master/CHANGELOG.md
+
+  - ecosystem: npm
+    name: node-forge
+    support: none
+    notes: No ML-KEM or ML-DSA up to 1.4.4; its changelog names none.
+    source: https://github.com/digitalbazaar/forge/blob/main/CHANGELOG.md

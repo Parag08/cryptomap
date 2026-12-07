@@ -1,5 +1,6 @@
 // Package code is the source code collector: it runs the Semgrep rule pack
-// over a repository and emits one CodeMatch per place a rule matched.
+// over a repository and emits one CodeMatch per place a rule matched, and one
+// Dependency per crypto library its manifests and lock files name.
 //
 // It reads only. A local directory is scanned in place; a GitHub repository is
 // cloned into a temporary directory that is always removed.
@@ -23,7 +24,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Parag08/cryptomap/data"
 	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/collector/code/deps"
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/model/payload"
@@ -54,6 +57,7 @@ type Collector struct {
 	userAgent string
 	low       globs
 	redactor  *redactor
+	libraries *deps.Libraries
 	log       *slog.Logger
 	http      *http.Client
 	now       func() time.Time
@@ -85,13 +89,20 @@ func New(d collector.Deps) (*Collector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("CRYPTOMAP_CODE_SECRET_MIN_LENGTH: %w", err)
 	}
+	if cfg.ManifestMaxBytes < 1 {
+		return nil, errors.New("CRYPTOMAP_CODE_MANIFEST_MAX_BYTES must be set")
+	}
+	libs, err := deps.LoadLibraries(data.FS(d.DataDir))
+	if err != nil {
+		return nil, err
+	}
 	log := d.Logger
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Collector{
 		cfg: cfg, rulesDir: d.RulesDir, host: cmp.Or(gh.Host, "github.com"), userAgent: d.Scan.UserAgent,
-		low: low, redactor: red, log: log, http: &http.Client{}, now: time.Now,
+		low: low, redactor: red, libraries: libs, log: log, http: &http.Client{}, now: time.Now,
 	}, nil
 }
 
@@ -205,17 +216,22 @@ type report struct {
 	} `json:"errors"`
 }
 
-// scan runs Semgrep over dir and emits its matches.
+// scan reads the dependency manifests of dir, then runs Semgrep over it and
+// emits its matches.
 func (c *Collector) scan(ctx context.Context, dir, name, rulesDir string, emit collector.Emitter) error {
-	rep, err := c.semgrep(ctx, dir, rulesDir)
-	if err != nil {
-		return fmt.Errorf("repository %s: %w", name, err)
-	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("repository %s: %w", name, err)
 	}
 	defer root.Close() //nolint:errcheck // read-only handle
+	commit := c.head(ctx, dir)
+	if err := c.dependencies(ctx, root, name, commit, emit); err != nil {
+		return fmt.Errorf("repository %s: %w", name, err)
+	}
+	rep, err := c.semgrep(ctx, dir, rulesDir)
+	if err != nil {
+		return fmt.Errorf("repository %s: %w", name, err)
+	}
 
 	for _, e := range rep.Errors {
 		msg := cmp.Or(e.Message, fmt.Sprint(e.Type))
@@ -226,7 +242,6 @@ func (c *Collector) scan(ctx context.Context, dir, name, rulesDir string, emit c
 		})
 	}
 
-	commit := c.head(ctx, dir)
 	files := map[string]*file{}
 	slices.SortStableFunc(rep.Results, func(a, b report1) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Start.Line, b.Start.Line), cmp.Compare(a.CheckID, b.CheckID))

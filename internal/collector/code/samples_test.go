@@ -85,6 +85,14 @@ func TestSampleRepos(t *testing.T) {
 				}
 			}
 			sortSamples(got)
+			// The Go sample has a go.mod; no other sample has a manifest.
+			if entry.Name() == "go" {
+				if len(r.deps) != 1 || r.deps[0].Name != "go" || r.deps[0].ManifestPath != "go.mod" || r.deps[0].MeetsPQMin == nil {
+					t.Errorf("dependencies: %+v", r.deps)
+				}
+			} else if len(r.deps) != 0 {
+				t.Errorf("dependencies: %+v", r.deps)
+			}
 			if !slices.Equal(got, want.Matches) {
 				t.Errorf("matches differ from expected.yaml\n got %v\nwant %v", got, want.Matches)
 			}

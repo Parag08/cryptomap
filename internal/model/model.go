@@ -27,7 +27,8 @@ const (
 	ObsAPIGWDomain    ObsKind = "APIGWDomain"
 	ObsIAMServerCert  ObsKind = "IAMServerCert"
 
-	ObsCodeMatch ObsKind = "CodeMatch"
+	ObsCodeMatch  ObsKind = "CodeMatch"
+	ObsDependency ObsKind = "Dependency"
 )
 
 // AssetType is the kind of thing that uses cryptography.

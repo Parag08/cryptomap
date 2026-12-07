@@ -1,0 +1,17 @@
+lockfileVersion: '6.0'
+
+dependencies:
+  jose:
+    specifier: ^5.0.0
+    version: 5.2.0
+
+packages:
+
+  /jose@5.2.0:
+    resolution: {integrity: sha512-fake}
+
+  /@scope/crypto-utils@2.0.0(react@18.2.0):
+    resolution: {integrity: sha512-fake}
+
+  /jsonwebtoken@9.0.2:
+    resolution: {integrity: sha512-fake}

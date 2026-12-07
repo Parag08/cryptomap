@@ -42,7 +42,7 @@ cryptomap/
 │   │   ├── registry.go       # collectors register by name; jobs and CLI look them up here
 │   │   ├── external/         # ctlog/, dns/, discover/, tlsprobe/, sshprobe/, smtpprobe/
 │   │   ├── aws/              # kms.go, acm.go, elbv2.go, cloudfront.go, apigw.go, iam.go
-│   │   └── code/             # semgrep.go, configfiles.go, deps/ (one parser per ecosystem)
+│   │   └── code/             # semgrep.go, dependencies.go, deps/ (manifest parsers, crypto-libraries.yaml loader)
 │   ├── core/
 │   │   ├── normalize/        # one file per observation kind: Observation -> assets + CryptoUse
 │   │   ├── classify/         # algorithm registry from data/algorithms.yaml
@@ -64,7 +64,7 @@ cryptomap/
 │   ├── algorithms.yaml       # algorithm taxonomy (see CLASSIFICATION.md)
 │   ├── rules.yaml            # finding rules: id, wave, difficulty, severity, texts (see RISK_MODEL.md)
 │   ├── risk.yaml             # scoring weights and thresholds
-│   ├── crypto-libraries.yaml # library -> min version with PQ support
+│   ├── crypto-libraries.yaml # crypto library -> PQ support and the first version with it
 │   └── aws-ssl-policies.yaml # optional cache of ELB policy -> groups
 ├── rules/semgrep/            # go.yaml, java.yaml, python.yaml, js.yaml, config.yaml
 ├── migrations/               # goose SQL migrations, embedded in the binary
@@ -304,7 +304,7 @@ Rules the schema must uphold:
 | `APIGWDomain` | name, region, security_policy, acm_arn |
 | `IAMServerCert` | arn, name, not_after, key_algorithm, sha256_cert, sha256_spki (all parsed from the public cert body) |
 | `CodeMatch` | repo, commit, path, line, end_line, rule_id, algorithm_hint, purpose_hint, finding_rule_hint, snippet (redacted), language, file_mtime, low_confidence |
-| `Dependency` | repo, ecosystem, name, version, manifest_path, meets_pq_min bool |
+| `Dependency` | repo, commit, ecosystem, name, version, manifest_path, meets_pq_min (true, false or null), pq_min_version, low_confidence |
 
 Each payload struct carries a version, stored in `observations.payload_version`. A normalizer must accept every version still inside the retention window.
 
@@ -365,7 +365,11 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 - Config-file rules (nginx, sshd, Terraform, JWT) live in `rules/semgrep/config.yaml` where Semgrep supports the format; otherwise small Go parsers in `collector/code/configfiles.go`.
 - Rule metadata: `algorithm` is a name the registry resolves (`unknown` when it depends on a key or value the rule cannot see; a protocol version such as `TLSv1.0` for `hygiene.tls.legacy-version`), `purpose` is a purpose of the model, and `cryptomap_rule` is the finding rule of RISK_MODEL.md the match is evidence for, or `none` for inventory only (safe and hybrid algorithms, and SSH host keys, which have no finding rule). A rule only hints: the core still classifies and decides the finding.
 - Rule tests: annotated cases per rule file in `test/semgrep/testdata/` (`semgrep --test`), and one sample repository per language in `test/repos/` with an `expected.yaml` of exact matches. `make test-rules` runs both; CI pins the Semgrep version.
-- Dependency parsers produce `Dependency` observations; `data/crypto-libraries.yaml` defines which packages are crypto libraries and the minimum version with ML-KEM/ML-DSA support.
+- **Dependencies.** Before Semgrep runs, the collector walks the repository (not into `.git`, not through symbolic links) and reads each manifest and lock file up to `CRYPTOMAP_CODE_MANIFEST_MAX_BYTES`: `go.mod`, `package-lock.json` (lockfileVersion 1 to 3), `pnpm-lock.yaml` (5, 6, 9), `yarn.lock` (Yarn 1 and berry), `requirements*.txt`, `poetry.lock`, `pom.xml`, `build.gradle` and `build.gradle.kts`. Nothing is resolved, downloaded or run. It emits one `Dependency` observation, source `code.deps`, per crypto library and version a manifest names; packages that `data/crypto-libraries.yaml` does not list are not reported. A manifest that cannot be read or parsed is a scan error and the others are still read.
+  - `version` is empty when the manifest does not fix one: a range in `requirements.txt` (only `==` pins), a Maven property that is not in the same `pom.xml`, a version from a parent POM or BOM, a Gradle variable or version catalog. The Gradle files are read with regular expressions, so only coordinates written as literals are found.
+  - The Go toolchain is the package `go`, with the version of the `toolchain` directive or else of the `go` directive.
+  - `data/crypto-libraries.yaml` gives each library its `support`: `version` (from `min_version` on), `none`, `all`, or `external` (it depends on the library the package is built against, as for OpenSSL bindings). `meets_pq_min` follows from it, and is null when it cannot be told: the version is unknown, or the support is `external`. A pre-release of `min_version` does not meet it. The comparison is the collector's only judgement; the finding `pq.dep.no-pq-support` is still the core's.
+  - `low_confidence` marks a manifest under a low-confidence path, as for a match.
 
 ## 8. HTTP API (excerpt; full spec in `api/openapi.yaml`)
 
@@ -448,7 +452,8 @@ CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS, CRYPTOMAP_AWS_HOME_REGION,
 CRYPTOMAP_AWS_MAX_ATTEMPTS, CRYPTOMAP_AWS_RETRY_MAX_BACKOFF
 CRYPTOMAP_GITHUB_URL, CRYPTOMAP_GITHUB_API_URL, CRYPTOMAP_GITHUB_API_TIMEOUT, CRYPTOMAP_GIT_BIN,
 CRYPTOMAP_CODE_CLONE_TIMEOUT, CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_SEMGREP_TIMEOUT, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS,
-CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES, CRYPTOMAP_CODE_SECRET_MIN_LENGTH
+CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES, CRYPTOMAP_CODE_SECRET_MIN_LENGTH,
+CRYPTOMAP_CODE_MANIFEST_MAX_BYTES
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
 CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STORED_ERRORS
 CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
