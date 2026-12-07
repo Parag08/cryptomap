@@ -43,7 +43,8 @@ type CrtSh struct {
 func NewCrtSh(cfg config.Scan) (*CrtSh, error) {
 	u, err := url.Parse(cfg.CTLogURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, fmt.Errorf("CRYPTOMAP_CTLOG_URL: %q is not an http(s) URL", cfg.CTLogURL)
+		// The value is not printed: it may carry credentials.
+		return nil, errors.New("CRYPTOMAP_CTLOG_URL is not an http(s) URL")
 	}
 	if cfg.CTLogTimeout <= 0 || cfg.CTLogRetries < 0 || cfg.CTLogBackoff <= 0 || cfg.CTLogMaxBytes < 1 {
 		return nil, errors.New("CRYPTOMAP_CTLOG_TIMEOUT, CRYPTOMAP_CTLOG_BACKOFF and CRYPTOMAP_CTLOG_MAX_BYTES must be positive, CRYPTOMAP_CTLOG_RETRIES zero or more")

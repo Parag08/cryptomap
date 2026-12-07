@@ -146,6 +146,7 @@ func TestNewCrtShRejectsBadConfig(t *testing.T) {
 	for name, change := range map[string]func(*config.Scan){
 		"not a URL":      func(c *config.Scan) { c.CTLogURL = "crt.sh" },
 		"file URL":       func(c *config.Scan) { c.CTLogURL = "file:///etc/passwd" },
+		"with a secret":  func(c *config.Scan) { c.CTLogURL = "ftp://user:hunter2@ct.example/" },
 		"no timeout":     func(c *config.Scan) { c.CTLogTimeout = 0 },
 		"negative retry": func(c *config.Scan) { c.CTLogRetries = -1 },
 		"no backoff":     func(c *config.Scan) { c.CTLogBackoff = 0 },
@@ -153,8 +154,8 @@ func TestNewCrtShRejectsBadConfig(t *testing.T) {
 	} {
 		c := cfg("https://crt.sh/")
 		change(&c)
-		if _, err := ctlog.NewCrtSh(c); err == nil || !strings.Contains(err.Error(), "CRYPTOMAP_CTLOG_") {
-			t.Errorf("%s: got %v, want an error naming the variable", name, err)
+		if _, err := ctlog.NewCrtSh(c); err == nil || !strings.Contains(err.Error(), "CRYPTOMAP_CTLOG_") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v, want an error naming the variable and not its value", name, err)
 		}
 	}
 }
