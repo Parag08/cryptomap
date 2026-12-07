@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -450,17 +451,17 @@ func (d *Dashboard) asset(w http.ResponseWriter, r *http.Request) {
 		d.userError(w, r, err)
 		return
 	}
-	d.assetPage(w, r, http.StatusOK, detail, "")
+	d.assetPage(w, r, http.StatusOK, detail, nil, "")
 }
 
-func (d *Dashboard) assetPage(w http.ResponseWriter, r *http.Request, status int, detail service.AssetDetail, errText string) {
+func (d *Dashboard) assetPage(w http.ResponseWriter, r *http.Request, status int, detail service.AssetDetail, edit *web.AssetEdit, errText string) {
 	shell, id := d.shell(r, assetsPath, cmp.Or(detail.Asset.Name, detail.Asset.Natural))
 	sources, err := d.Sources.List(r.Context(), id.OrgID)
 	if err != nil {
 		d.userError(w, r, err)
 		return
 	}
-	v := web.AssetView{Shell: shell, Detail: detail, Sources: map[uuid.UUID]model.Source{}, Error: errText}
+	v := web.AssetView{Shell: shell, Detail: detail, Sources: map[uuid.UUID]model.Source{}, Edit: edit, Error: errText}
 	for _, s := range sources {
 		v.Sources[s.ID] = s
 	}
@@ -478,37 +479,48 @@ func (d *Dashboard) updateAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := auth.FromContext(r.Context())
-	owner := r.PostFormValue("owner")
-	u := service.AssetUpdate{Owner: &owner}
+	edit := &web.AssetEdit{Owner: r.PostFormValue("owner"), SecrecyYears: strings.TrimSpace(r.PostFormValue("secrecy_years"))}
+	u := service.AssetUpdate{Owner: &edit.Owner}
 
 	var err error
-	if raw := strings.TrimSpace(r.PostFormValue("secrecy_years")); raw == "" {
+	badNumber := false
+	if edit.SecrecyYears == "" {
 		u.ClearSecrecy = true
-	} else if n, convErr := strconv.Atoi(raw); convErr != nil {
-		err = errors.Join(store.ErrInvalid, convErr)
-	} else {
+	} else if n, ok := wholeYears(edit.SecrecyYears); ok {
 		u.SecrecyYears = &n
+	} else {
+		badNumber = true
 	}
-	badNumber := err != nil
-	if err == nil {
-		_, err = d.Inventory.UpdateAsset(r.Context(), id.OrgID, assetID, u)
+	if !badNumber {
+		if _, err = d.Inventory.UpdateAsset(r.Context(), id.OrgID, assetID, u); err == nil {
+			seeOther(w, r, assetsPath+"/"+assetID.String(), "saved")
+			return
+		}
 	}
-	if err == nil {
-		seeOther(w, r, assetsPath+"/"+assetID.String(), "saved")
-		return
-	}
+	// Show the form again with what was typed and why it was refused.
 	detail, getErr := d.Inventory.Asset(r.Context(), id.OrgID, assetID)
 	if getErr != nil {
 		d.userError(w, r, getErr)
 		return
 	}
 	if badNumber {
-		d.assetPage(w, r, http.StatusBadRequest, detail, "The secrecy lifetime must be a whole number of years.")
+		d.assetPage(w, r, http.StatusBadRequest, detail, edit, "The secrecy lifetime must be a whole number of years.")
 		return
 	}
 	if status, text, ok := d.userError(w, r, err); ok {
-		d.assetPage(w, r, status, detail, text)
+		d.assetPage(w, r, status, detail, edit, text)
 	}
+}
+
+// wholeYears reads a number of years. A number field accepts "25.0" for a
+// step of one, so a decimal with nothing after the point counts as whole.
+// The range is left to the use case.
+func wholeYears(s string) (int, bool) {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f != math.Trunc(f) || math.Abs(f) > 1e6 {
+		return 0, false
+	}
+	return int(f), true
 }
 
 func (d *Dashboard) roadmap(w http.ResponseWriter, r *http.Request) {

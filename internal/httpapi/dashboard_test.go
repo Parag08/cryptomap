@@ -496,14 +496,28 @@ func TestDashboardAssets(t *testing.T) {
 	if v, _ := doc.Find("#secrecy").Attr("value"); v != "25" {
 		t.Errorf("secrecy field %q", v)
 	}
+	// A refused edit changes nothing and keeps what was typed in the form.
 	for name, form := range map[string]url.Values{
-		"negative":     {"owner": {"Platform"}, "secrecy_years": {"-1"}},
-		"not a number": {"owner": {"Platform"}, "secrecy_years": {"ten"}},
+		"negative":     {"owner": {"Typed owner"}, "secrecy_years": {"-1"}},
+		"not a number": {"owner": {"Typed owner"}, "secrecy_years": {"ten"}},
+		"a fraction":   {"owner": {"Typed owner"}, "secrecy_years": {"2.5"}},
+		"not finite":   {"owner": {"Typed owner"}, "secrecy_years": {"NaN"}},
+		"huge":         {"owner": {"Typed owner"}, "secrecy_years": {"1e30"}},
 	} {
 		doc := a.parse(a.submit(path, form), name, 400)
-		if text(doc, "[role='alert']") == "" || !strings.Contains(text(doc, "#asset-header"), "Secrecy lifetime 25 years") {
-			t.Errorf("%s: %q", name, text(doc, "[role='alert']"))
+		if got := text(doc, "#asset-header"); text(doc, "[role='alert']") == "" || !strings.Contains(got, "Secrecy lifetime 25 years") || !strings.Contains(got, "Owner Platform") {
+			t.Errorf("%s: %q, header %q", name, text(doc, "[role='alert']"), got)
 		}
+		owner, _ := doc.Find("#owner").Attr("value")
+		years, _ := doc.Find("#secrecy").Attr("value")
+		if owner != "Typed owner" || years != form.Get("secrecy_years") {
+			t.Errorf("%s: the form lost what was typed: %q, %q", name, owner, years)
+		}
+	}
+	// A number field submits "30.0" for a whole number; it is one.
+	a.submit(path, url.Values{"owner": {"Platform"}, "secrecy_years": {"30.0"}})
+	if got := text(a.page(path, 200), "#asset-header"); !strings.Contains(got, "Secrecy lifetime 30 years") {
+		t.Errorf("after 30.0: %q", got)
 	}
 	// Empty fields clear both.
 	a.submit(path, url.Values{"owner": {""}, "secrecy_years": {""}})

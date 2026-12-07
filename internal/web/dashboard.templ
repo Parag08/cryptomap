@@ -563,11 +563,11 @@ templ Asset(v AssetView) {
 				<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
 				<label for="owner">
 					<span>Owner</span>
-					<input id="owner" name="owner" type="text" value={ ownerName(v.Detail.Owner) }/>
+					<input id="owner" name="owner" type="text" value={ v.OwnerInput() }/>
 				</label>
 				<label for="secrecy">
 					<span>Secrecy lifetime (years)</span>
-					<input id="secrecy" name="secrecy_years" type="number" min="0" step="1" inputmode="numeric" value={ secrecyValue(v.Detail.Asset.SecrecyYears) }/>
+					<input id="secrecy" name="secrecy_years" type="number" min="0" step="1" inputmode="numeric" value={ v.SecrecyInput() }/>
 				</label>
 				<button class="btn btn-primary" type="submit">Save</button>
 			</form>

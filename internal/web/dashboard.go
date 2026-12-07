@@ -138,8 +138,30 @@ type AssetView struct {
 	Shell   ShellView
 	Detail  service.AssetDetail
 	Sources map[uuid.UUID]model.Source
-	Error   string
-	Notice  string
+	// Edit is what a refused form held, shown again instead of the saved
+	// values; nil shows the saved values.
+	Edit   *AssetEdit
+	Error  string
+	Notice string
+}
+
+// AssetEdit is the edit form as the user typed it.
+type AssetEdit struct{ Owner, SecrecyYears string }
+
+// OwnerInput is the value of the owner field.
+func (v AssetView) OwnerInput() string {
+	if v.Edit != nil {
+		return v.Edit.Owner
+	}
+	return ownerName(v.Detail.Owner)
+}
+
+// SecrecyInput is the value of the secrecy-lifetime field.
+func (v AssetView) SecrecyInput() string {
+	if v.Edit != nil {
+		return v.Edit.SecrecyYears
+	}
+	return secrecyValue(v.Detail.Asset.SecrecyYears)
 }
 
 // RoadmapView is the Roadmap page.
