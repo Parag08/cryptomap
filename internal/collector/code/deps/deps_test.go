@@ -64,10 +64,12 @@ func TestParsers(t *testing.T) {
 			{NPM, "node-forge", "1.3.1"}, // from a tarball: named in the entry
 		}},
 		{"yarn-v1/yarn.lock", []Package{
+			{NPM, "@scope/crypto-utils", "1.9.0"}, // installed under an alias
 			{NPM, "@scope/crypto-utils", "2.0.0"},
 			{NPM, "jose", "4.15.4"},
 			{NPM, "jose", "6.1.0"},
 			{NPM, "jsonwebtoken", "9.0.2"},
+			{NPM, "node-forge", "1.3.1"}, // installed under an alias
 		}},
 		{"yarn-berry/yarn.lock", []Package{
 			{NPM, "@scope/crypto-utils", "2.0.0"},

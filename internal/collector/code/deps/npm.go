@@ -153,7 +153,12 @@ func parseYarnLock(content []byte) ([]Package, error) {
 			name = ""
 			if header, ok := strings.CutSuffix(strings.TrimSpace(line), ":"); ok {
 				first, _, _ := strings.Cut(header, ",")
-				name = specName(strings.Trim(strings.TrimSpace(first), `"`))
+				spec := strings.Trim(strings.TrimSpace(first), `"`)
+				name = specName(spec)
+				// An alias, "alias@npm:real@^1.0.0", installs real.
+				if _, target, ok := strings.Cut(spec, "@npm:"); ok && len(name) < len(spec) && strings.HasPrefix(spec[len(name):], "@npm:") {
+					name = specName(target)
+				}
 			}
 		case name != "" && strings.HasPrefix(line, "  version "):
 			version := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "  version ")), `"`)
