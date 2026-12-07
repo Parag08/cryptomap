@@ -1,0 +1,123 @@
+package config
+
+import (
+	"encoding/base64"
+	"fmt"
+)
+
+// Config is every setting. Commands normally load only the sections they need
+// with Load; see ARCHITECTURE §9.
+//
+// Field tags:
+//
+//	env:"NAME"       the environment variable
+//	required:"true"  no default; must be set
+//	optional:"true"  no default; may be empty
+//	oneof:"a|b"      allowed values
+//	min:"1"          lowest allowed number
+type Config struct {
+	General General
+	Server  Server
+	Scan    Scan
+	AWS     AWS
+	Code    Code
+	Risk    Risk
+}
+
+// General applies to every command.
+type General struct {
+	Env      string `env:"CRYPTOMAP_ENV" oneof:"development|production"`
+	LogLevel string `env:"CRYPTOMAP_LOG_LEVEL" oneof:"debug|info|warn|error"`
+	DataDir  string `env:"CRYPTOMAP_DATA_DIR" optional:"true"`
+	RulesDir string `env:"CRYPTOMAP_RULES_DIR" optional:"true"`
+}
+
+// Server is needed by `cryptomap serve` and the database commands.
+type Server struct {
+	HTTPAddr                 string    `env:"CRYPTOMAP_HTTP_ADDR" required:"true"`
+	DatabaseURL              Secret    `env:"CRYPTOMAP_DATABASE_URL" required:"true"`
+	SecretKey                SecretKey `env:"CRYPTOMAP_SECRET_KEY" required:"true"`
+	SessionTTL               Duration  `env:"CRYPTOMAP_SESSION_TTL" min:"1"`
+	LoginRatePerMinute       int       `env:"CRYPTOMAP_LOGIN_RATE_PER_MINUTE" min:"1"`
+	ObservationRetentionDays int       `env:"CRYPTOMAP_OBSERVATION_RETENTION_DAYS" min:"1"`
+}
+
+// Scan configures the external collectors.
+type Scan struct {
+	UserAgent          string   `env:"CRYPTOMAP_USER_AGENT"`
+	SSHClientBanner    string   `env:"CRYPTOMAP_SSH_CLIENT_BANNER"`
+	Concurrency        int      `env:"CRYPTOMAP_SCAN_CONCURRENCY" min:"1"`
+	RatePerHost        float64  `env:"CRYPTOMAP_SCAN_RATE_PER_HOST" min:"0.01"`
+	Timeout            Duration `env:"CRYPTOMAP_SCAN_TIMEOUT" min:"1"`
+	Ports              []int    `env:"CRYPTOMAP_SCAN_PORTS" min:"1"`
+	TLSProbeGroups     []string `env:"CRYPTOMAP_TLS_PROBE_GROUPS"`
+	DNSResolvers       []string `env:"CRYPTOMAP_DNS_RESOLVERS"`
+	CTLogURL           string   `env:"CRYPTOMAP_CTLOG_URL"`
+	CTLogTimeout       Duration `env:"CRYPTOMAP_CTLOG_TIMEOUT" min:"1"`
+	CertExpiryWarnDays int      `env:"CRYPTOMAP_CERT_EXPIRY_WARN_DAYS" min:"0"`
+}
+
+// AWS configures the AWS connector.
+type AWS struct {
+	Regions      []string `env:"CRYPTOMAP_AWS_REGIONS"`
+	OwnerTagKeys []string `env:"CRYPTOMAP_AWS_OWNER_TAG_KEYS"`
+}
+
+// Code configures the code scanner.
+type Code struct {
+	GitHubToken        Secret   `env:"CRYPTOMAP_GITHUB_TOKEN" optional:"true"`
+	SemgrepBin         string   `env:"CRYPTOMAP_SEMGREP_BIN"`
+	LowConfidenceGlobs []string `env:"CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS"`
+}
+
+// Risk configures scoring inputs that are not in data/risk.yaml.
+type Risk struct {
+	DefaultSecrecyYears int `env:"CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS" min:"0"`
+}
+
+const redacted = "[redacted]"
+
+// Secret is a string that never prints its value, so it cannot leak through
+// logs or error messages. Call Reveal to use it.
+type Secret string
+
+// Reveal returns the secret value.
+func (s Secret) Reveal() string { return string(s) }
+
+// String hides the value.
+func (Secret) String() string { return redacted }
+
+// GoString hides the value under %#v.
+func (Secret) GoString() string { return redacted }
+
+// MarshalText hides the value in JSON and slog output.
+func (Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
+
+// SecretKey is the 32-byte server key, given as base64.
+type SecretKey struct{ b []byte }
+
+const secretKeyLen = 32
+
+// Bytes returns the key.
+func (k SecretKey) Bytes() []byte { return k.b }
+
+// String hides the value.
+func (SecretKey) String() string { return redacted }
+
+// GoString hides the value under %#v.
+func (SecretKey) GoString() string { return redacted }
+
+// MarshalText hides the value in JSON and slog output.
+func (SecretKey) MarshalText() ([]byte, error) { return []byte(redacted), nil }
+
+func parseSecretKey(raw string) (SecretKey, error) {
+	b, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		// The cause is dropped on purpose: it can quote part of the key.
+		return SecretKey{}, fmt.Errorf("must be base64 (openssl rand -base64 %d)", secretKeyLen)
+	}
+	if len(b) != secretKeyLen {
+		return SecretKey{}, fmt.Errorf("must decode to %d bytes, got %d", secretKeyLen, len(b))
+	}
+	return SecretKey{b: b}, nil
+}

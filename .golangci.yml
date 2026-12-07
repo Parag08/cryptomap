@@ -16,6 +16,11 @@ linters:
     - unused
   exclusions:
     generated: strict
+    rules:
+      # Tests use made-up credentials on purpose.
+      - path: _test\.go
+        linters: [gosec]
+        text: G101
 
 formatters:
   enable:
