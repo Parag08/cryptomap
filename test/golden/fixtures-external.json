@@ -529,6 +529,29 @@
         "type": "endpoint",
         "natural": "nginx-pq"
       },
+      "algorithm": "ecdhe-x25519",
+      "purpose": "key-exchange",
+      "context": "negotiated",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "external.tls",
+          "observed_at": "0001-01-01T00:00:00Z",
+          "excerpt": {
+            "cipher": "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+            "group": "X25519",
+            "version": "TLS1.2"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "endpoint",
+        "natural": "nginx-pq"
+      },
       "algorithm": "x25519mlkem768",
       "purpose": "key-exchange",
       "context": "negotiated",

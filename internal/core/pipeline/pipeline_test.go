@@ -200,6 +200,30 @@ func TestClassicalKeyExchange(t *testing.T) {
 			t.Errorf("uses %+v", inv.Uses)
 		}
 	})
+	t.Run("static RSA the default handshake cannot reach", func(t *testing.T) {
+		// Go's default client offers no static RSA: only the version probe gets through.
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported:   []string{"TLS1.2"}, GroupsSupported: []string{},
+			VersionNegotiations: []payload.Negotiation{{Version: "TLS1.2", Cipher: "TLS_RSA_WITH_AES_128_GCM_SHA256"}},
+		})
+		inv := build(t, options(), o)
+		if got, want := rules(inv, host), []string{"hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+		if inv.Readiness == nil || inv.Readiness.Readiness != 35 {
+			t.Errorf("readiness %+v, want 35", inv.Readiness)
+		}
+	})
+	t.Run("TLS 1.0 only, ECDHE", func(t *testing.T) {
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported:   []string{"TLS1.0"}, GroupsSupported: []string{},
+			VersionNegotiations: []payload.Negotiation{{Version: "TLS1.0", Cipher: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", Group: "P-256"}},
+		})
+		got := rules(build(t, options(), o), host)
+		if want := []string{"hygiene.tls.legacy-version", "hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+	})
 	t.Run("only draft Kyber besides classical", func(t *testing.T) {
 		inv := build(t, options(), handshake(t, "shop.example.com", "0x6399", "X25519"))
 		if got, want := rules(inv, host), []string{"pq.kex.draft-kyber"}; !slices.Equal(got, want) {

@@ -28,6 +28,10 @@ type TLSHandshake struct {
 	VersionsSupported  []string     `json:"versions_supported"`
 	DefaultNegotiation *Negotiation `json:"default_negotiation,omitempty"`
 	GroupsSupported    []string     `json:"groups_supported"` // from per-group probes
+	// VersionNegotiations is what each accepted version probe negotiated. A
+	// server the default handshake cannot reach (static RSA only, TLS 1.0
+	// only) shows its key exchange here and nowhere else.
+	VersionNegotiations []Negotiation `json:"version_negotiations,omitempty"`
 	ALPN               string       `json:"alpn,omitempty"`
 	// ChainError is why the presented chain does not verify for this host
 	// against the system roots; empty when it does. The chain is recorded

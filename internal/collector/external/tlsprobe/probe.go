@@ -438,6 +438,9 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 		switch {
 		case a.outcome == accepted:
 			out.VersionsSupported = append(out.VersionsSupported, v.name)
+			out.VersionNegotiations = append(out.VersionNegotiations, payload.Negotiation{
+				Version: v.name, Cipher: tls.CipherSuiteName(a.state.CipherSuite), Group: p.groupName(a.state.CurveID),
+			})
 		case a.outcome == inconclusive && ctx.Err() == nil:
 			errs = append(errs, fail("%s: no answer: %v", v.name, a.err)...)
 		}

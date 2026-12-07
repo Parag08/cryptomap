@@ -13,8 +13,9 @@ import (
 func init() { register(model.ObsTLSHandshake, payload.TLSHandshakeVersion, tlsHandshake) }
 
 // tlsHandshake yields the endpoint asset with one key-exchange use per
-// supported group (context "supported") and one for the group or key
-// transport the default handshake chose (context "negotiated").
+// supported group (context "supported") and one for each group or key
+// transport a handshake chose (context "negotiated"): the default handshake
+// and the per-version ones.
 func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batch, error) {
 	var p payload.TLSHandshake
 	if err := json.Unmarshal(o.Payload, &p); err != nil {
@@ -39,7 +40,11 @@ func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batc
 		a, _ := n.reg.Resolve(group, classify.Hints{})
 		b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextSupported, o, index, map[string]any{"group": group}))
 	}
-	if d := p.DefaultNegotiation; d != nil {
+	negotiations := p.VersionNegotiations
+	if p.DefaultNegotiation != nil {
+		negotiations = append([]payload.Negotiation{*p.DefaultNegotiation}, negotiations...)
+	}
+	for _, d := range negotiations {
 		excerpt := map[string]any{"version": d.Version, "cipher": d.Cipher, "group": d.Group}
 		switch {
 		case d.Group != "":

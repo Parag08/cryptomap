@@ -385,6 +385,11 @@ func TestStaticRSAKeyExchange(t *testing.T) {
 	if h.DefaultNegotiation != nil || !slices.Equal(h.VersionsSupported, []string{"TLS1.2"}) || len(h.GroupsSupported) != 0 {
 		t.Errorf("%+v", h)
 	}
+	// What that probe negotiated is the only record of the server's key exchange.
+	want := []payload.Negotiation{{Version: "TLS1.2", Cipher: "TLS_RSA_WITH_AES_128_GCM_SHA256"}}
+	if !slices.Equal(h.VersionNegotiations, want) {
+		t.Errorf("version negotiations %+v, want %+v", h.VersionNegotiations, want)
+	}
 }
 
 func TestCertificateChain(t *testing.T) {
