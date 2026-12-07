@@ -61,6 +61,7 @@ Rules the loader (`internal/core/classify`) applies:
 - A TLS codepoint is listed once, in hex. `0x11ec`, `0x11EC` and decimal `4588` all resolve to it.
 - `prefixes` match any spelling that starts with them (`TLS_RSA_WITH_`, `SLH-DSA-`). An exact alias wins over a prefix, and the longest prefix wins.
 - `parameterized: bits` or `curve` marks an entry whose key size or curve varies. The value comes from the collector's hint (a certificate's measured key size) or, failing that, from `alias_params`. Curve spellings are mapped to one name by the top-level `curves:` list.
+- The top-level `markers:` list names values that appear in a protocol's algorithm lists but are signalling, not algorithms (SSH `ext-info-s`, `kex-strict-s-v00@openssh.com`). Normalizers skip them, so they do not become `unknown` findings.
 - `hygiene: low | broken` marks classical weakness and `deprecated: true` marks a pre-standard draft; the finding rules use both.
 - Startup fails, listing every problem, on a duplicate id, a duplicate alias or prefix, or an unknown status, purpose or field.
 - `version` must be raised whenever a status changes; it is stored with every crypto use.
@@ -110,6 +111,9 @@ Rules the loader (`internal/core/classify`) applies:
 | `sha224` | weakened |
 | `sha256`, `sha384`, `sha512`, `sha3-*` | safe |
 | `hmac-sha1` | safe; hygiene: low |
+| `hmac-md5` | safe; hygiene: broken |
+| `umac-64` | weakened (64-bit tag); hygiene: low |
+| `umac-128` | safe |
 | `hmac-sha256+` | safe |
 
 ### AWS-specific values

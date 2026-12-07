@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,5 +148,53 @@ func TestScanDomainDiscoveryToFindings(t *testing.T) {
 	}
 	if len(classical) != 1 || classical[0] != "localhost:"+classicPort {
 		t.Errorf("classical-only findings on %v, want only localhost:%s", classical, classicPort)
+	}
+}
+
+// W2-02: the SSH and mail fixtures, from the command line. Which probe a port
+// gets comes from CRYPTOMAP_SCAN_SSH_PORTS and CRYPTOMAP_SCAN_SMTP_PORTS.
+func TestScanDomainSSHAndSMTPFixtures(t *testing.T) {
+	port := func(portVar, port string) string { return cmp.Or(os.Getenv(portVar), port) }
+	sshNew, sshOld := port("FIXTURE_OPENSSH_NEW_PORT", "18022"), port("FIXTURE_OPENSSH_OLD_PORT", "18023")
+	smtp, submission := port("FIXTURE_POSTFIX_SMTP_PORT", "18025"), port("FIXTURE_POSTFIX_SUBMISSION_PORT", "18587")
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_SCAN_RATE_PER_HOST", "1000")
+	t.Setenv("CRYPTOMAP_SCAN_SSH_PORTS", sshNew+","+sshOld)
+	t.Setenv("CRYPTOMAP_SCAN_SMTP_PORTS", smtp+","+submission)
+	hosts := hostsFile(t, "127.0.0.1\n")
+	stdout, err := run(t, "scan", "domain", "fixtures.test", "--i-own-this", "--hosts", hosts,
+		"--ports", strings.Join([]string{sshNew, sshOld, smtp, submission}, ","), "--format", "json")
+	if err != nil {
+		t.Fatalf("scan (start the fixtures with `make fixtures-up`): %v", err)
+	}
+	var rep export.Report
+	if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Errors) != 0 {
+		t.Fatalf("errors %+v", rep.Errors)
+	}
+	rules := map[string][]string{}
+	for _, f := range rep.Findings {
+		rules[f.Asset.Natural] = append(rules[f.Asset.Natural], f.RuleID)
+	}
+	at := func(port string) string { return "127.0.0.1:" + port }
+	if len(rules[at(sshNew)]) != 0 {
+		t.Errorf("openssh-new: %v, want no finding", rules[at(sshNew)])
+	}
+	if got, want := rules[at(sshOld)], []string{"pq.ssh.classical-kex", "hygiene.ssh.weak-algos"}; !slices.Equal(got, want) {
+		t.Errorf("openssh-old: %v, want %v", got, want)
+	}
+	for _, p := range []string{smtp, submission} {
+		if got, want := rules[at(p)], []string{"pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("postfix %s: %v, want %v", p, got, want)
+		}
+	}
+	hybrid := false
+	for _, u := range rep.Uses {
+		hybrid = hybrid || (u.Asset.Natural == at(sshNew) && u.Algorithm == "mlkem768x25519-sha256" && u.Status == "hybrid")
+	}
+	if !hybrid {
+		t.Error("openssh-new has no hybrid mlkem768x25519-sha256 use")
 	}
 }

@@ -40,6 +40,16 @@ jobs:
         run: make generate && test -z "$(git status --porcelain)" || (git status --short; exit 1)
       - run: ./bin/cryptomap version
 
+  # W2-02 "Done when": the SSH packet parser survives 30 s of fuzzing.
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make fuzz
+
   integration:
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +58,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: docker version
-      # The TLS probe's integration tests scan the fixtures (W1-09).
+      # The TLS, SSH and SMTP probes' integration tests scan the fixtures.
       - run: make fixtures-up
       - run: make test-integration
       - if: failure()
@@ -88,7 +98,12 @@ jobs:
         run: |
           for port in 18443 18444; do curl -fsSk "https://127.0.0.1:$port/" | grep -q 'cryptomap fixture'; done
       - name: No private key is in the image
-        run: test -z "$(docker run --rm --entrypoint sh cryptomap-fixture-nginx -c 'ls /etc/nginx/tls 2>/dev/null')"
+        run: |
+          test -z "$(docker run --rm --entrypoint sh cryptomap-fixture-nginx -c 'ls /etc/nginx/tls 2>/dev/null')"
+          test -z "$(docker run --rm --entrypoint sh cryptomap-fixture-postfix -c 'ls /etc/postfix/tls 2>/dev/null')"
+          for image in new old; do
+            test -z "$(docker run --rm --entrypoint sh cryptomap-fixture-openssh-$image -c 'ls /etc/ssh/ssh_host_*_key 2>/dev/null')"
+          done
       - if: failure()
         run: docker compose -f test/fixtures/docker-compose.yml ps -a && docker compose -f test/fixtures/docker-compose.yml logs --tail 100
       - if: always()

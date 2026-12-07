@@ -25,6 +25,12 @@ func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batc
 	if err := json.Unmarshal(o.Payload, &p); err != nil {
 		return inventory.Batch{}, err
 	}
+	return n.tlsEndpoint(o, index, p, inventory.ProtocolTLS)
+}
+
+// tlsEndpoint describes the TLS layer of an endpoint, whichever protocol
+// carries it.
+func (n *Normalizer) tlsEndpoint(o model.Observation, index int, p payload.TLSHandshake, protocol string) (inventory.Batch, error) {
 	ref, err := endpointRef(o.Subject)
 	if err != nil {
 		return inventory.Batch{}, err
@@ -41,7 +47,9 @@ func tlsHandshake(n *Normalizer, o model.Observation, index int) (inventory.Batc
 		Ref: ref, Name: ref.Natural,
 		// Reached from outside by the external scanner (ARCHITECTURE §5.4 rule 4).
 		Exposure: model.ExposureInternet,
-		Labels:   map[string]string{inventory.LabelTLSVersions: strings.Join(versions, ",")},
+		Labels: map[string]string{
+			inventory.LabelProtocol: protocol, inventory.LabelTLSVersions: strings.Join(versions, ","),
+		},
 	}
 	if len(unknown) > 0 {
 		asset.Labels[inventory.LabelTLSVersionsUnknown] = strings.Join(unknown, ",")

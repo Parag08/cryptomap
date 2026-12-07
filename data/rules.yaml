@@ -2,6 +2,7 @@
 #
 # kind:       pq (scored by the risk formula) or hygiene (fixed severity)
 # asset:      the asset type the rule looks at; omit for any
+# protocols:  for endpoints, the protocols the rule applies to (tls, ssh, smtp); omit for any
 # when:       a named predicate in internal/core/findings
 # params:     arguments of the predicate
 # wave:       now | next | blocked
@@ -12,6 +13,7 @@ rules:
   - id: pq.kex.classical-only
     kind: pq
     asset: endpoint
+    protocols: [tls, smtp]
     when: kex-classical-only
     wave: now
     difficulty: config
@@ -20,11 +22,21 @@ rules:
   - id: pq.kex.draft-kyber
     kind: pq
     asset: endpoint
+    protocols: [tls, smtp]
     when: kex-deprecated-only
     wave: now
     difficulty: config
     title: "Only a pre-standard post-quantum key exchange is offered"
     recommendation: "Replace draft Kyber with standardized X25519MLKEM768."
+  - id: pq.ssh.classical-kex
+    kind: pq
+    asset: endpoint
+    protocols: [ssh]
+    when: kex-classical-only
+    wave: now
+    difficulty: config
+    title: "SSH key exchange is not quantum-safe"
+    recommendation: "Upgrade to OpenSSH 9.9 or later and prefer `mlkem768x25519-sha256` (sshd_config: `KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256`)."
   - id: pq.cert.classical
     kind: pq
     asset: certificate
@@ -101,3 +113,23 @@ rules:
     severity: medium
     title: "Self-signed certificate on an internet endpoint"
     recommendation: "Use a certificate from a publicly trusted CA."
+  - id: hygiene.ssh.weak-algos
+    kind: hygiene
+    asset: endpoint
+    protocols: [ssh]
+    when: ssh-offers
+    # Names as SSH servers send them; * matches any run of characters.
+    params:
+      algorithms:
+        - ssh-dss
+        - "ssh-dss-cert-*"
+        - diffie-hellman-group1-sha1
+        - diffie-hellman-group-exchange-sha1
+        - "*-cbc"
+        - "*-cbc@*"
+        - "arcfour*"
+        - "hmac-md5*"
+    wave: now
+    severity: medium
+    title: "SSH server offers weak algorithms"
+    recommendation: "Remove ssh-dss, diffie-hellman-group1-sha1, CBC ciphers, arcfour and hmac-md5 from sshd_config (`HostKeyAlgorithms`, `KexAlgorithms`, `Ciphers`, `MACs`)."

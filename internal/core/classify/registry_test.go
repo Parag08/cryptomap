@@ -108,7 +108,10 @@ var registryTable = []struct {
 	{"sha3-256", safe, model.PurposeHash, []string{"sha3-256", "SHA3-256"}},
 	{"sha3-384", safe, model.PurposeHash, []string{"sha3-384"}},
 	{"sha3-512", safe, model.PurposeHash, []string{"sha3-512"}},
-	{"hmac-sha1", safe, model.PurposeMAC, []string{"hmac-sha1"}},
+	{"hmac-sha1", safe, model.PurposeMAC, []string{"hmac-sha1", "hmac-sha1-96", "hmac-sha1-etm@openssh.com"}},
+	{"hmac-md5", safe, model.PurposeMAC, []string{"hmac-md5", "hmac-md5-96", "hmac-md5-etm@openssh.com"}},
+	{"umac-64", model.StatusWeakened, model.PurposeMAC, []string{"umac-64@openssh.com", "umac-64-etm@openssh.com"}},
+	{"umac-128", safe, model.PurposeMAC, []string{"umac-128@openssh.com", "umac-128-etm@openssh.com"}},
 	{"hmac-sha224", safe, model.PurposeMAC, []string{"HMAC_224"}},
 	{"hmac-sha256", safe, model.PurposeMAC, []string{"hmac-sha256", "HMAC_256", "hmac-sha2-256"}},
 	{"hmac-sha384", safe, model.PurposeMAC, []string{"hmac-sha384", "HMAC_384"}},
@@ -219,7 +222,7 @@ func TestResolveDetails(t *testing.T) {
 	}
 	for raw, want := range map[string]classify.Hygiene{
 		"md5": classify.HygieneBroken, "sha1": classify.HygieneBroken, "3des": classify.HygieneBroken,
-		"des": classify.HygieneBroken, "rc4": classify.HygieneBroken, "hmac-sha1": classify.HygieneLow,
+		"des": classify.HygieneBroken, "rc4": classify.HygieneBroken, "hmac-sha1": classify.HygieneLow, "hmac-md5": classify.HygieneBroken,
 		"sha256": classify.HygieneNone, "aes-128-gcm": classify.HygieneNone,
 	} {
 		if got, _ := r.Resolve(raw, classify.Hints{}); got.Hygiene != want {
@@ -463,5 +466,23 @@ func TestLoadFromDataDir(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := classify.Load(data.FS(dir), nil); err == nil || !strings.Contains(err.Error(), "read algorithm registry") {
 		t.Errorf("a directory without the file: %v", err)
+	}
+}
+
+func TestMarkers(t *testing.T) {
+	r, err := classify.Load(data.FS(""), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{
+		"ext-info-s": true, "KEX-STRICT-S-V00@openssh.com": true, "curve25519-sha256": false, "": false,
+	} {
+		if r.Marker(name) != want {
+			t.Errorf("Marker(%q) = %v", name, !want)
+		}
+	}
+	bad := "version: 1\nmarkers: [a, A]\nalgorithms:\n  - {id: x, family: x, purpose: hash, status: safe}\n"
+	if _, err := classify.Parse([]byte(bad), nil); err == nil || !strings.Contains(err.Error(), "listed twice") {
+		t.Errorf("duplicate marker: got %v", err)
 	}
 }

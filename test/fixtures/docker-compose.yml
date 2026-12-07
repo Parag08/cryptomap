@@ -36,3 +36,48 @@ services:
       FIXTURE: legacy
     ports:
       - "127.0.0.1:${FIXTURE_NGINX_LEGACY_PORT:-18445}:443"
+
+  openssh-new:
+    build:
+      context: .
+      dockerfile: openssh/Dockerfile
+    image: cryptomap-fixture-openssh-new
+    restart: "no"
+    environment:
+      FIXTURE: new
+    ports:
+      - "127.0.0.1:${FIXTURE_OPENSSH_NEW_PORT:-18022}:22"
+    healthcheck: &listening-ssh
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 22"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  openssh-old:
+    build:
+      context: .
+      dockerfile: openssh/Dockerfile
+      args:
+        ALPINE: "3.8"
+    image: cryptomap-fixture-openssh-old
+    restart: "no"
+    environment:
+      FIXTURE: old
+    ports:
+      - "127.0.0.1:${FIXTURE_OPENSSH_OLD_PORT:-18023}:22"
+    healthcheck: *listening-ssh
+
+  postfix:
+    build:
+      context: .
+      dockerfile: postfix/Dockerfile
+    image: cryptomap-fixture-postfix
+    restart: "no"
+    ports:
+      - "127.0.0.1:${FIXTURE_POSTFIX_SMTP_PORT:-18025}:25"
+      - "127.0.0.1:${FIXTURE_POSTFIX_SUBMISSION_PORT:-18587}:587"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 25 && nc -z 127.0.0.1 587"]
+      interval: 2s
+      timeout: 2s
+      retries: 15

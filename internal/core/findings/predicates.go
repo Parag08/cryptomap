@@ -2,6 +2,8 @@ package findings
 
 import (
 	"errors"
+	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,6 +125,30 @@ var predicates = map[string]predicate{
 			hash := v.asset.Labels[inventory.LabelCertSigHash]
 			weak := hash != "" && slices.Contains(p.Hashes, hash) && v.asset.Labels[inventory.LabelCertPosition] != payload.PositionRoot
 			return v.inContext(model.ContextCertSig), weak
+		},
+	},
+	// The SSH server offers an algorithm whose name matches one of the
+	// listed patterns (path.Match syntax, lower case).
+	"ssh-offers": {
+		check: func(p Params) error {
+			if len(p.Algorithms) == 0 {
+				return errors.New("needs algorithms")
+			}
+			for _, pattern := range p.Algorithms {
+				if _, err := path.Match(pattern, ""); err != nil {
+					return fmt.Errorf("algorithms: bad pattern %q", pattern)
+				}
+			}
+			return nil
+		},
+		match: func(v view, p Params) ([]*inventory.Use, bool) {
+			offered := strings.Split(strings.ToLower(v.asset.Labels[inventory.LabelSSHAlgorithms]), ",")
+			return nil, slices.ContainsFunc(offered, func(name string) bool {
+				return slices.ContainsFunc(p.Algorithms, func(pattern string) bool {
+					ok, _ := path.Match(pattern, name)
+					return ok
+				})
+			})
 		},
 	},
 	// A self-signed leaf certificate on an internet-facing endpoint.

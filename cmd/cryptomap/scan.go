@@ -72,8 +72,8 @@ func newScanDomainCmd() *cobra.Command {
 	var f scanFlags
 	cmd := &cobra.Command{
 		Use:   "domain <root> --i-own-this [--hosts file] [--discover] [--ports 443,8443] [--format table|json] [--out file] [--fail-on high]",
-		Short: "Probe the TLS endpoints of a domain you own",
-		Long: `Connects to each endpoint, records the key exchange, TLS versions and
+		Short: "Probe the TLS, SSH and mail endpoints of a domain you own",
+		Long: `Connects to each endpoint, records the key exchange, protocol versions and
 certificate chain it offers, and reports what a quantum computer will break,
 with a risk score for each finding and two readiness scores for the whole.
 
@@ -87,7 +87,10 @@ Discovery asks the CT log and the DNS resolvers only, never the hosts. With
 "host:port" per line; blank lines and lines starting with # are skipped.
 --hosts with --discover scans both; --discover=false without --hosts scans
 <root> alone. A host without a port is probed on each port of --ports, or of
-CRYPTOMAP_SCAN_PORTS when the flag is absent.
+CRYPTOMAP_SCAN_PORTS when the flag is absent. A port listed in
+CRYPTOMAP_SCAN_SSH_PORTS is probed as SSH, one in CRYPTOMAP_SCAN_SMTP_PORTS as
+mail (STARTTLS), any other as TLS. With discovery, the domain's MX hosts are
+probed on the mail ports as well.
 
 Output. --format table (the default) prints a summary and the findings,
 highest risk first. --format json prints the full inventory; its schema is

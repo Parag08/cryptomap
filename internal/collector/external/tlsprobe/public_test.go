@@ -25,7 +25,7 @@ func TestPublicSites(t *testing.T) {
 	}
 	fmt.Println("| Host | Negotiated | Groups supported | Versions | Chain |")
 	fmt.Println("|---|---|---|---|---|")
-	for _, host := range splitList(hosts) {
+	for _, host := range strings.Split(hosts, ",") {
 		target := (&server{port: 443}).target(host)
 		r := collect(t, p, target)
 		if len(r.observations) == 0 {

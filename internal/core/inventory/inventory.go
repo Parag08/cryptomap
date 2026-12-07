@@ -14,6 +14,10 @@ import (
 
 // Labels the normalizers put on assets. Finding rules read them.
 const (
+	LabelProtocol           = "protocol"             // endpoint: tls, ssh or smtp (see Protocols)
+	LabelSSHBanner          = "ssh.banner"           // endpoint: the server's identification string
+	LabelSSHAlgorithms      = "ssh.algorithms"       // endpoint: every algorithm name the server offers, as sent, comma-separated
+	LabelSMTPStartTLS       = "smtp.starttls"        // endpoint: "true" or "false", whether STARTTLS is offered
 	LabelTLSVersions        = "tls.versions"         // endpoint: accepted versions, comma-separated, oldest first
 	LabelTLSVersionsUnknown = "tls.versions_unknown" // endpoint: versions whose probe got no answer
 	// LabelTLSKexIncomplete is "true" when the probe of a hybrid or
@@ -103,6 +107,17 @@ type Link struct {
 func (l Link) Compare(o Link) int {
 	return cmp.Or(l.From.Compare(o.From), cmp.Compare(l.Relation, o.Relation), l.To.Compare(o.To))
 }
+
+// Protocols an endpoint is observed speaking (LabelProtocol). SMTP is SMTP
+// with STARTTLS: its TLS layer is described like any other.
+const (
+	ProtocolTLS  = "tls"
+	ProtocolSSH  = "ssh"
+	ProtocolSMTP = "smtp"
+)
+
+// Protocols lists the values of LabelProtocol.
+var Protocols = []string{ProtocolTLS, ProtocolSSH, ProtocolSMTP}
 
 // Finding is an actionable item.
 type Finding struct {

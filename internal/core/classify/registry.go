@@ -83,6 +83,7 @@ type Registry struct {
 	codes    map[int][]uint16 // entry -> its TLS codepoint aliases
 	prefixes []prefix         // longest first
 	curves   map[string]string
+	markers  map[string]struct{}
 	log      *slog.Logger
 
 	mu     sync.Mutex
@@ -135,6 +136,7 @@ func (p *purposes) UnmarshalYAML(n *yaml.Node) error {
 type file struct {
 	Version    int                 `yaml:"version"`
 	Curves     map[string][]string `yaml:"curves"`
+	Markers    []string            `yaml:"markers"`
 	Algorithms []entry             `yaml:"algorithms"`
 }
 
@@ -161,7 +163,7 @@ func Parse(b []byte, log *slog.Logger) (*Registry, error) {
 	}
 	r := &Registry{
 		version: f.Version, entries: f.Algorithms, log: log,
-		exact: map[string]target{}, codes: map[int][]uint16{}, curves: map[string]string{}, logged: map[string]struct{}{},
+		exact: map[string]target{}, codes: map[int][]uint16{}, curves: map[string]string{}, markers: map[string]struct{}{}, logged: map[string]struct{}{},
 	}
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
@@ -172,6 +174,13 @@ func Parse(b []byte, log *slog.Logger) (*Registry, error) {
 		fail("no algorithms")
 	}
 
+	for _, m := range f.Markers {
+		k := key(m)
+		if _, dup := r.markers[k]; dup || k == "" {
+			fail("markers: %q is empty or listed twice", m)
+		}
+		r.markers[k] = struct{}{}
+	}
 	for _, canonical := range sortedKeys(f.Curves) {
 		for _, name := range append([]string{canonical}, f.Curves[canonical]...) {
 			k := strings.ToLower(strings.TrimSpace(name))
@@ -351,6 +360,13 @@ func (r *Registry) Resolve(raw string, h Hints) (Algorithm, bool) {
 		}
 	}
 	return a, true
+}
+
+// Marker reports whether a name that appears in a protocol's algorithm list
+// is a signalling value and not an algorithm (the `markers:` list).
+func (r *Registry) Marker(raw string) bool {
+	_, ok := r.markers[key(raw)]
+	return ok
 }
 
 // TLSGroup returns the TLS NamedGroup codepoint of a key-exchange group given

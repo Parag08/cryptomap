@@ -4,13 +4,15 @@
 # committed or baked into an image, and the short-lived certificate is fresh.
 set -eu
 
-profile=${1:?usage: generate.sh pq|classic|legacy <output dir>}
-out=${2:?usage: generate.sh pq|classic|legacy <output dir>}
+profile=${1:?usage: generate.sh pq|classic|legacy|mail <output dir>}
+out=${2:?usage: generate.sh pq|classic|legacy|mail <output dir>}
 mkdir -p "$out"
 cd "$out"
 umask 077
 
-san="subjectAltName=DNS:$profile.fixture.test,DNS:nginx-$profile,DNS:localhost,IP:127.0.0.1"
+service="nginx-$profile"
+[ "$profile" = mail ] && service=postfix
+san="subjectAltName=DNS:$profile.fixture.test,DNS:$service,DNS:localhost,IP:127.0.0.1"
 
 # signed_by_ca <days>: sign leaf.csr with a throwaway fixture CA, so the server
 # presents a two-certificate chain.
@@ -35,6 +37,12 @@ classic)
     # RSA-2048 leaf.
     openssl genrsa -out leaf.key 2048
     openssl req -new -key leaf.key -subj "/O=Cryptomap fixtures/CN=classic.fixture.test" -out leaf.csr
+    signed_by_ca 30
+    ;;
+mail)
+    # RSA-2048 leaf for the Postfix fixture.
+    openssl genrsa -out leaf.key 2048
+    openssl req -new -key leaf.key -subj "/O=Cryptomap fixtures/CN=mail.fixture.test" -out leaf.csr
     signed_by_ca 30
     ;;
 legacy)

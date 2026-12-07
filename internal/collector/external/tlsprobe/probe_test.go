@@ -594,14 +594,6 @@ func TestBadTargets(t *testing.T) {
 			}
 		})
 	}
-	got, err := endpoints(collector.Target{Ref: "Example.com", Params: map[string]string{"ports": "443, 8443"}})
-	if want := []endpoint{{"example.com", 443}, {"example.com", 8443}}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("endpoints %v (%v), want %v", got, err, want)
-	}
-	got, err = endpoints(collector.Target{Ref: "x", Params: map[string]string{"hosts": "[::1]:443\n[2001:db8::1]", "ports": "8443"}})
-	if want := []endpoint{{"::1", 443}, {"2001:db8::1", 8443}}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("endpoints %v (%v), want %v", got, err, want)
-	}
 }
 
 func TestCancellation(t *testing.T) {
@@ -791,12 +783,12 @@ func TestSubjectAlternativeNames(t *testing.T) {
 func TestHandshakeDialsPinnedAddress(t *testing.T) {
 	ca := newPKI(t)
 	srv := serveTLS(t, &tls.Config{Certificates: []tls.Certificate{ca.leaf(ecKey(t), time.Now().Add(time.Hour))}})
-	e := endpoint{host: "does-not-resolve.invalid", port: srv.port}
-	a := prober(t).handshake(context.Background(), e, "127.0.0.1", &tls.Config{})
+	e := endpoint{Host: "does-not-resolve.invalid", Port: srv.port}
+	a := prober(t).handshake(context.Background(), e, "127.0.0.1", nil, &tls.Config{})
 	if a.outcome != accepted || a.ip != "127.0.0.1" {
 		t.Errorf("outcome %v, ip %q, err %v", a.outcome, a.ip, a.err)
 	}
-	if a := prober(t).handshake(context.Background(), e, "", &tls.Config{}); a.outcome != inconclusive {
+	if a := prober(t).handshake(context.Background(), e, "", nil, &tls.Config{}); a.outcome != inconclusive {
 		t.Errorf("an unresolvable name: outcome %v", a.outcome)
 	}
 }

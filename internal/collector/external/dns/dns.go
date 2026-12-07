@@ -4,6 +4,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -173,4 +174,31 @@ func follow(name string, answer []mdns.RR) (chain, addrs []string) {
 		}
 	}
 	return chain, addrs
+}
+
+// MX returns the mail hosts of a domain, most preferred first. A domain
+// without MX records, or with a null MX (RFC 7505), has none.
+func (r *Resolver) MX(ctx context.Context, domain string) ([]string, error) {
+	answer, err := r.query(ctx, domain, mdns.TypeMX)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("MX of %s: %w", domain, err)
+	}
+	var records []*mdns.MX
+	for _, rr := range answer {
+		if mx, ok := rr.(*mdns.MX); ok {
+			records = append(records, mx)
+		}
+	}
+	slices.SortStableFunc(records, func(a, b *mdns.MX) int { return cmp.Compare(a.Preference, b.Preference) })
+	var hosts []string
+	for _, mx := range records {
+		host := strings.ToLower(strings.TrimSuffix(mx.Mx, "."))
+		if host != "" && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts, nil
 }

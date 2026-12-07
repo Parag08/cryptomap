@@ -3,5 +3,7 @@
 package all
 
 import (
-	_ "github.com/Parag08/cryptomap/internal/collector/external/tlsprobe" // external.tls
+	_ "github.com/Parag08/cryptomap/internal/collector/external/smtpprobe" // external.smtp
+	_ "github.com/Parag08/cryptomap/internal/collector/external/sshprobe"  // external.ssh
+	_ "github.com/Parag08/cryptomap/internal/collector/external/tlsprobe"  // external.tls
 )

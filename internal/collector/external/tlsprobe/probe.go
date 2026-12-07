@@ -30,6 +30,8 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/collector/external"
+	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/model/payload"
 )
@@ -91,6 +93,7 @@ type group struct {
 
 // Prober is the external.tls collector.
 type Prober struct {
+	scan        config.Scan
 	groups      []group
 	timeout     time.Duration
 	concurrency int
@@ -109,6 +112,7 @@ func New(d collector.Deps) (*Prober, error) {
 		return nil, errors.New("the algorithm registry is required to resolve CRYPTOMAP_TLS_PROBE_GROUPS")
 	}
 	p := &Prober{
+		scan:        d.Scan,
 		timeout:     d.Scan.Timeout,
 		concurrency: d.Scan.Concurrency,
 		perHost:     rate.Limit(d.Scan.RatePerHost),
@@ -142,15 +146,7 @@ func New(d collector.Deps) (*Prober, error) {
 // Name implements collector.Collector.
 func (p *Prober) Name() string { return Name }
 
-type endpoint struct {
-	host string
-	port int
-}
-
-func (e endpoint) addr() string { return net.JoinHostPort(e.host, strconv.Itoa(e.port)) }
-func (e endpoint) subject() model.SubjectRef {
-	return model.SubjectRef{Host: e.host, Port: e.port}
-}
+type endpoint = external.Endpoint
 
 // Collect probes every endpoint of the target. A host that is down or does
 // not speak TLS is reported through emit.Error and does not stop the others.
@@ -158,9 +154,9 @@ func (p *Prober) Collect(ctx context.Context, t collector.Target, emit collector
 	if !t.OwnershipProven {
 		return collector.ErrOwnershipNotProven
 	}
-	endpoints, err := endpoints(t)
+	endpoints, err := external.Endpoints(t, p.scan, external.TLS)
 	if err != nil {
-		return err
+		return fmt.Errorf("tls probe: %w", err)
 	}
 	var (
 		wg     sync.WaitGroup
@@ -191,67 +187,6 @@ func (p *Prober) Collect(ctx context.Context, t collector.Target, emit collector
 	return ctx.Err()
 }
 
-// endpoints reads the target's host and port lists.
-func endpoints(t collector.Target) ([]endpoint, error) {
-	hosts := splitList(t.Params[collector.ParamHosts])
-	if len(hosts) == 0 {
-		hosts = splitList(t.Ref)
-	}
-	if len(hosts) == 0 {
-		return nil, errors.New("tls probe: the target names no host")
-	}
-	var ports []int
-	for _, s := range splitList(t.Params[collector.ParamPorts]) {
-		n, err := parsePort(s)
-		if err != nil {
-			return nil, fmt.Errorf("tls probe: %w", err)
-		}
-		ports = append(ports, n)
-	}
-	var out []endpoint
-	seen := map[endpoint]bool{}
-	add := func(e endpoint) {
-		if !seen[e] {
-			seen[e] = true
-			out = append(out, e)
-		}
-	}
-	for _, h := range hosts {
-		host, portText, err := net.SplitHostPort(h)
-		if err != nil { // no port given
-			host = strings.Trim(h, "[]")
-			if host == "" || strings.ContainsAny(host, " /") {
-				return nil, fmt.Errorf("tls probe: %q is not a host or host:port", h)
-			}
-			if len(ports) == 0 {
-				return nil, fmt.Errorf("tls probe: %q has no port and the target lists none", h)
-			}
-			for _, port := range ports {
-				add(endpoint{strings.ToLower(host), port})
-			}
-			continue
-		}
-		port, err := parsePort(portText)
-		if err != nil || host == "" {
-			return nil, fmt.Errorf("tls probe: %q is not a host or host:port", h)
-		}
-		add(endpoint{strings.ToLower(host), port})
-	}
-	return out, nil
-}
-
-func splitList(s string) []string {
-	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '\n' || r == ' ' || r == '\t' })
-}
-
-func parsePort(s string) (int, error) {
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 1 || n > 65535 {
-		return 0, fmt.Errorf("%q is not a port", s)
-	}
-	return n, nil
-}
-
 // outcome of one handshake attempt.
 type outcome int
 
@@ -270,17 +205,17 @@ type attempt struct {
 
 // handshake waits for the host's rate limiter, connects and handshakes once.
 // A non-empty ip is dialled instead of resolving the host again.
-func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, cfg *tls.Config) attempt {
-	if err := p.limiter(e.host).Wait(ctx); err != nil {
+func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, prepare Prepare, cfg *tls.Config) attempt {
+	if err := p.limiter(e.Host).Wait(ctx); err != nil {
 		return attempt{outcome: inconclusive, err: err}
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	var d net.Dialer
-	addr := e.addr()
+	addr := e.Addr()
 	if ip != "" {
-		addr = net.JoinHostPort(ip, strconv.Itoa(e.port))
+		addr = net.JoinHostPort(ip, strconv.Itoa(e.Port))
 	}
 	raw, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -292,14 +227,22 @@ func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, cfg *tls.
 		a.ip = tcp.IP.String()
 	}
 
+	if prepare != nil {
+		if deadline, ok := ctx.Deadline(); ok {
+			_ = raw.SetDeadline(deadline)
+		}
+		if err := prepare(ctx, raw); err != nil {
+			return attempt{outcome: inconclusive, ip: a.ip, err: err}
+		}
+	}
 	cfg = cfg.Clone()
 	// The chain is recorded whether or not it verifies (an expired or
 	// self-signed certificate is exactly what an inventory must show), so the
 	// handshake itself accepts any certificate and verifyChain judges it
 	// afterwards. Nothing is sent over the connection.
 	cfg.InsecureSkipVerify = true //nolint:gosec // see above
-	if net.ParseIP(e.host) == nil {
-		cfg.ServerName = e.host
+	if net.ParseIP(e.Host) == nil {
+		cfg.ServerName = e.Host
 	}
 	conn := tls.Client(raw, cfg)
 	if err := conn.HandshakeContext(ctx); err != nil {
@@ -357,18 +300,47 @@ func ecdheCipherSuites() []uint16 {
 	return ids
 }
 
-// probe runs every handshake against one endpoint: 1 default + one per
-// configured group + one per TLS version.
+// Prepare readies a freshly opened connection for a TLS handshake, for a
+// protocol that starts in the clear (SMTP STARTTLS). It runs on every
+// connection the probe opens, under that connection's deadline.
+type Prepare func(ctx context.Context, conn net.Conn) error
+
+// Result is what the probe learned about an endpoint that speaks TLS.
+type Result struct {
+	Handshake    payload.TLSHandshake
+	Certificates []payload.Certificate // the presented chain, leaf first
+}
+
+// probe examines one endpoint and reports it as observations.
 func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []model.ScanError) {
-	fail := func(format string, args ...any) []model.ScanError {
-		return []model.ScanError{{Source: Name, Subject: e.subject(), At: p.now(), Message: fmt.Sprintf(format, args...)}}
+	res, problems := p.Examine(ctx, e, nil)
+	at := p.now()
+	var errs []model.ScanError
+	for _, msg := range problems {
+		errs = append(errs, model.ScanError{Source: Name, Subject: e.Subject(), At: at, Message: msg})
 	}
-	out := payload.TLSHandshake{Host: e.host, Port: e.port, VersionsSupported: []string{}, GroupsSupported: []string{}}
-	if net.ParseIP(e.host) == nil {
-		out.SNI = e.host
+	if res == nil {
+		return nil, errs
+	}
+	observations := []model.Observation{observation(e, at, model.ObsTLSHandshake, payload.TLSHandshakeVersion, res.Handshake)}
+	for _, body := range res.Certificates {
+		observations = append(observations, observation(e, at, model.ObsCertificate, payload.CertificateVersion, body))
+	}
+	return observations, errs
+}
+
+// Examine runs every handshake against one endpoint: 1 default + one per
+// configured group + one per TLS version. It returns nil when no handshake
+// completed, and what went wrong either way. A cancelled examination returns
+// nothing at all.
+func (p *Prober) Examine(ctx context.Context, e external.Endpoint, prepare Prepare) (*Result, []string) {
+	fail := func(format string, args ...any) []string { return []string{fmt.Sprintf(format, args...)} }
+	out := payload.TLSHandshake{Host: e.Host, Port: e.Port, VersionsSupported: []string{}, GroupsSupported: []string{}}
+	if net.ParseIP(e.Host) == nil {
+		out.SNI = e.Host
 	}
 	var chain []*x509.Certificate
-	var errs []model.ScanError
+	var errs []string
 	answered := false
 	keep := func(a attempt) {
 		if a.ip != "" {
@@ -384,11 +356,14 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 
 	// 1. Default handshake: the Go client's own preferences.
 	alpn := httpALPN
-	first := p.handshake(ctx, e, "", &tls.Config{NextProtos: alpn})
-	if first.outcome == refused {
+	if prepare != nil {
+		alpn = nil // not an HTTP service
+	}
+	first := p.handshake(ctx, e, "", prepare, &tls.Config{NextProtos: alpn})
+	if first.outcome == refused && alpn != nil {
 		// crypto/tls does not expose which alert the server sent, so any
 		// refusal is retried once without ALPN.
-		if bare := p.handshake(ctx, e, first.ip, &tls.Config{}); bare.outcome == accepted {
+		if bare := p.handshake(ctx, e, first.ip, prepare, &tls.Config{}); bare.outcome == accepted {
 			alpn, first = nil, bare
 		}
 	}
@@ -419,7 +394,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	// 2. Which key-exchange groups the server accepts. TLS 1.2 is allowed
 	// too, so a server without TLS 1.3 still reports its classical groups.
 	for _, g := range p.groups {
-		a := p.handshake(ctx, e, out.IP, &tls.Config{
+		a := p.handshake(ctx, e, out.IP, prepare, &tls.Config{
 			NextProtos: alpn, MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{g.id}, CipherSuites: ecdheCipherSuites(),
 		})
 		keep(a)
@@ -434,7 +409,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 
 	// 3. Which TLS versions the server accepts.
 	for _, v := range versions {
-		a := p.handshake(ctx, e, out.IP, &tls.Config{NextProtos: alpn, MinVersion: v.id, MaxVersion: v.id, CipherSuites: allCipherSuites()})
+		a := p.handshake(ctx, e, out.IP, prepare, &tls.Config{NextProtos: alpn, MinVersion: v.id, MaxVersion: v.id, CipherSuites: allCipherSuites()})
 		keep(a)
 		switch {
 		case a.outcome == accepted:
@@ -457,27 +432,26 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 		}
 		return nil, fail("no TLS handshake completed: %v", first.err)
 	}
-	out.ChainError = p.verifyChain(chain, out.SNI, e.host)
+	out.ChainError = p.verifyChain(chain, out.SNI, e.Host)
 
-	at := p.now()
-	observations := []model.Observation{p.observation(e, at, model.ObsTLSHandshake, payload.TLSHandshakeVersion, out)}
+	res := &Result{Handshake: out}
 	for i, cert := range chain {
 		body := certificate(cert, i)
 		if issuer := issuerOf(cert, chain); issuer != nil {
 			body.IssuerSHA256Cert = fingerprint(issuer.Raw)
 		}
-		observations = append(observations, p.observation(e, at, model.ObsCertificate, payload.CertificateVersion, body))
+		res.Certificates = append(res.Certificates, body)
 	}
-	return observations, errs
+	return res, errs
 }
 
-func (p *Prober) observation(e endpoint, at time.Time, kind model.ObsKind, version int, body any) model.Observation {
+func observation(e endpoint, at time.Time, kind model.ObsKind, version int, body any) model.Observation {
 	raw, err := json.Marshal(body)
 	if err != nil { // unreachable: the payload structs hold only strings, numbers and times
 		raw = []byte("{}")
 	}
 	return model.Observation{
-		Source: Name, ObservedAt: at, Subject: e.subject(), Kind: kind, PayloadVersion: version, Payload: raw,
+		Source: Name, ObservedAt: at, Subject: e.Subject(), Kind: kind, PayloadVersion: version, Payload: raw,
 	}
 }
 
