@@ -1,0 +1,8 @@
+{
+  "Certificates": [
+    {
+      "CertificateArn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+      "IsDefault": false
+    }
+  ]
+}

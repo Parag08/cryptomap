@@ -12,6 +12,7 @@
         "cloudfront:ListDistributions",
         "cloudfront:ListTagsForResource",
         "ec2:DescribeRegions",
+        "elasticloadbalancing:DescribeListenerCertificates",
         "elasticloadbalancing:DescribeListeners",
         "elasticloadbalancing:DescribeLoadBalancers",
         "elasticloadbalancing:DescribeSSLPolicies",

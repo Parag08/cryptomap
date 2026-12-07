@@ -212,6 +212,11 @@ func (c fakeELB) DescribeListeners(ctx context.Context, in *elbv2.DescribeListen
 	return out, c.f.call(ctx, c.region, "elbv2.DescribeListeners", last(in.LoadBalancerArn), sdk.ToString(in.Marker), out)
 }
 
+func (c fakeELB) DescribeListenerCertificates(ctx context.Context, in *elbv2.DescribeListenerCertificatesInput, _ ...func(*elbv2.Options)) (*elbv2.DescribeListenerCertificatesOutput, error) {
+	out := &elbv2.DescribeListenerCertificatesOutput{}
+	return out, c.f.call(ctx, c.region, "elbv2.DescribeListenerCertificates", last(in.ListenerArn), sdk.ToString(in.Marker), out)
+}
+
 func (c fakeELB) DescribeSSLPolicies(ctx context.Context, in *elbv2.DescribeSSLPoliciesInput, _ ...func(*elbv2.Options)) (*elbv2.DescribeSSLPoliciesOutput, error) {
 	if len(in.Names) != 1 {
 		c.f.t.Errorf("DescribeSSLPolicies for %v, want one name", in.Names)

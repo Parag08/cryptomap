@@ -84,8 +84,14 @@ func (s *scan) listener(api ELBv2API, region string, lb elbtypes.LoadBalancer, l
 			s.fail(SourceELBv2, region, listenerARN, fmt.Errorf("resolve TLS policy %s: %w", name, pol.err))
 		}
 	}
+	// The listener itself carries its default certificate only; the ones
+	// added for SNI are listed apart.
+	all, err := listenerCerts(s, api, listenerARN)
+	if err != nil {
+		s.fail(SourceELBv2, region, listenerARN, fmt.Errorf("list listener certificates: %w", err))
+	}
 	var certs []string
-	for _, c := range l.Certificates {
+	for _, c := range append(slices.Clone(l.Certificates), all...) {
 		if a := sdk.ToString(c.CertificateArn); a != "" && !slices.Contains(certs, a) {
 			certs = append(certs, a)
 		}
@@ -99,6 +105,22 @@ func (s *scan) listener(api ELBv2API, region string, lb elbtypes.LoadBalancer, l
 		PolicyName: name, Protocols: orEmpty(pol.protocols), Ciphers: orEmpty(pol.ciphers),
 		PQHybrid: strings.Contains(name, pqPolicyMarker), CertificateARNs: orEmpty(certs), Owner: owner,
 	})
+}
+
+func listenerCerts(s *scan, api ELBv2API, listenerARN string) ([]elbtypes.Certificate, error) {
+	var certs []elbtypes.Certificate
+	in := &elbv2.DescribeListenerCertificatesInput{ListenerArn: sdk.String(listenerARN)}
+	for {
+		out, err := api.DescribeListenerCertificates(s.ctx, in)
+		if err != nil {
+			return certs, err
+		}
+		certs = append(certs, out.Certificates...)
+		if sdk.ToString(out.NextMarker) == "" {
+			return certs, nil
+		}
+		in.Marker = out.NextMarker
+	}
 }
 
 func resolvePolicy(s *scan, api ELBv2API, name string) sslPolicy {

@@ -277,12 +277,16 @@ func TestELBv2(t *testing.T) {
 	for _, l := range ls[:2] {
 		if !l.PQHybrid || l.PolicyName != "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09" || l.Scheme != "internet-facing" || l.Owner != "web" ||
 			!slices.Equal(l.Protocols, []string{"TLSv1.2", "TLSv1.3"}) || len(l.Ciphers) != 6 || l.ListenerProtocol != "HTTPS" ||
-			len(l.CertificateARNs) != 1 || !strings.HasSuffix(l.DNSName, ".elb.amazonaws.com") {
+			!strings.HasSuffix(l.DNSName, ".elb.amazonaws.com") {
 			t.Errorf("ALB listener %+v", l)
 		}
 	}
 	if ls[0].ListenerPort != 443 || ls[1].ListenerPort != 8443 {
 		t.Errorf("ports %d %d", ls[0].ListenerPort, ls[1].ListenerPort)
+	}
+	// The default certificate first, then the SNI ones of both pages, each once.
+	if c := ls[0].CertificateARNs; len(c) != 3 || !strings.Contains(c[0], ":acm:") || !strings.Contains(c[2], ":server-certificate/legacy-elb") || len(ls[1].CertificateARNs) != 1 {
+		t.Errorf("listener certificates %v, %v", c, ls[1].CertificateARNs)
 	}
 	// Ciphers come in the policy's priority order.
 	if nlb := ls[2]; nlb.PQHybrid || nlb.Scheme != "internal" || nlb.ListenerProtocol != "TLS" || nlb.ListenerPort != 853 || nlb.Owner != "" ||
@@ -301,11 +305,16 @@ func TestELBv2Failures(t *testing.T) {
 	f.fail["us-east-1/elbv2.DescribeSSLPolicies.ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"] = denied
 	f.fail["us-east-1/elbv2.DescribeListeners.2f1e0d9c8b7a6f5e"] = denied
 	f.fail["us-east-1/elbv2.DescribeTags"] = denied
+	f.fail["us-east-1/elbv2.DescribeListenerCertificates.0000000000000001"] = denied
 	r := run(t, f, awsConfig("us-east-1"))
 	ls := of[payload.LBPolicy](t, r, model.ObsLBPolicy)
 	// The listeners are reported with the policy's name, without its contents.
 	if len(ls) != 2 || !ls[0].PQHybrid || len(ls[0].Protocols) != 0 || ls[0].Protocols == nil || ls[0].Owner != "" {
 		t.Fatalf("listeners %+v", ls)
+	}
+	// Without the certificate list the default certificate is still reported.
+	if len(ls[0].CertificateARNs) != 1 || r.errorsWith(SourceELBv2, "list listener certificates") != 1 {
+		t.Errorf("certificates %v, errors %+v", ls[0].CertificateARNs, r.Errors)
 	}
 	// The failed policy is tried and reported once, not per listener.
 	if f.count("us-east-1/elbv2.DescribeSSLPolicies.ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09") != 1 || r.errorsWith(SourceELBv2, "resolve TLS policy") != 1 {

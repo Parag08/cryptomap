@@ -109,7 +109,8 @@ func TestPolicyMatchesCalls(t *testing.T) {
 		switch a := st.Action.(type) {
 		case string:
 			granted = append(granted, a)
-			// apigateway:GET on "*" would read every API definition.
+			// apigateway:GET on "*" would read every API definition. IAM
+			// takes no wildcard in the partition.
 			if a == "apigateway:GET" && st.Resource != "arn:*:apigateway:*::/domainnames" {
 				t.Errorf("apigateway:GET on %v, want the domain names only", st.Resource)
 			}
