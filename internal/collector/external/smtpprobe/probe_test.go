@@ -91,6 +91,7 @@ type mailServer struct {
 	sessions atomic.Int32
 	upgrades atomic.Int32
 	afterTLS atomic.Int32 // commands received inside TLS
+	hangFrom int32        // when > 0, sessions from this one on say nothing
 	port     int
 }
 
@@ -116,8 +117,12 @@ func (s *mailServer) start(t *testing.T) *mailServer {
 
 func (s *mailServer) session(c net.Conn) {
 	defer func() { _ = c.Close() }()
-	s.sessions.Add(1)
+	n := s.sessions.Add(1)
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if s.hangFrom > 0 && n >= s.hangFrom {
+		_, _ = c.Read(make([]byte, 1)) // until the client hangs up
+		return
+	}
 	say := func(line string) { _, _ = c.Write([]byte(line + "\r\n")) }
 	greeting := s.greeting
 	if greeting == "" {
@@ -435,6 +440,44 @@ func TestCancellation(t *testing.T) {
 	}
 	if time.Since(start) > time.Second || len(r.errors)+len(r.observations) != 0 {
 		t.Errorf("took %s, emitted %+v", time.Since(start), r.errors)
+	}
+}
+
+// A server that stalls in the dialogue before STARTTLS must not hold a
+// cancelled scan until the connection times out.
+func TestCancellationBeforeStartTLS(t *testing.T) {
+	srv := (&mailServer{hangFrom: 2}).start(t)
+	d := deps(t, srv.port)
+	d.Scan.Timeout = config.Duration(4 * time.Second)
+	p, err := New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	var r recorder
+	start := time.Now()
+	if err := p.Collect(ctx, srv.target(), &r); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want context.Canceled", err)
+	}
+	if time.Since(start) > 2*time.Second || srv.sessions.Load() < 2 || len(r.errors)+len(r.observations) != 0 {
+		t.Errorf("took %s over %d sessions, emitted %+v", time.Since(start), srv.sessions.Load(), r.errors)
+	}
+}
+
+// The greeting session and the handshakes that follow count against the same
+// per-host rate limit.
+func TestOneRateLimitPerHost(t *testing.T) {
+	srv := (&mailServer{tls: &tls.Config{Certificates: []tls.Certificate{certificate(t)}, MinVersion: tls.VersionTLS12}}).start(t)
+	d := deps(t, srv.port)
+	d.Scan.RatePerHost = 20 // one connection every 50 ms
+	start := time.Now()
+	r := collect(t, d, srv.target())
+	if len(r.errors) != 0 {
+		t.Fatalf("errors %+v", r.errors)
+	}
+	if n, took := srv.sessions.Load(), time.Since(start); n < 3 || took < time.Duration(n-1)*50*time.Millisecond {
+		t.Errorf("%d connections in %s: closer together than the limit allows", n, took)
 	}
 }
 

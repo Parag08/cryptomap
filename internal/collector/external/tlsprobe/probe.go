@@ -228,6 +228,10 @@ func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, prepare P
 	}
 
 	if prepare != nil {
+		// prepare reads and writes the bare connection; closing it is what
+		// ends a stalled dialogue when the scan is cancelled.
+		stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
+		defer stop()
 		if deadline, ok := ctx.Deadline(); ok {
 			_ = raw.SetDeadline(deadline)
 		}
