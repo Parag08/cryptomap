@@ -25,7 +25,8 @@ var ErrInvalidURL = errors.New("CRYPTOMAP_DATABASE_URL is not a valid Postgres c
 // as pool_max_conns.
 func parseURL(url string) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
+	// The pool's health-check ticker panics on a zero or negative period.
+	if err != nil || cfg.HealthCheckPeriod <= 0 {
 		return nil, ErrInvalidURL
 	}
 	return cfg, nil
