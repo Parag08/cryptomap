@@ -263,6 +263,29 @@ func TestConcurrentBootstrapCreatesOneOrg(t *testing.T) {
 	}
 }
 
+// Pool settings in the URL are for the pool only; the migrator must not send
+// them to the server, which rejects unknown parameters.
+func TestPoolSettingsInURL(t *testing.T) {
+	ctx := context.Background()
+	url := startPostgres(t) + "&pool_max_conns=3"
+	m, err := postgres.NewMigrator(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	if _, err := m.Up(ctx); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	pool, err := postgres.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if got := pool.Config().MaxConns; got != 3 {
+		t.Errorf("pool_max_conns not applied: %d", got)
+	}
+}
+
 func TestOpenFailsOnUnreachableDatabase(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
