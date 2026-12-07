@@ -66,7 +66,8 @@ func TestScanRuns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if again, err := runs.EnsureSource(ctx, org, "domain", "example.com"); err != nil || again.ID != src.ID || src.VerifiedAt != nil {
+		if again, err := runs.EnsureSource(ctx, org, "domain", "example.com"); err != nil || again.ID != src.ID || src.VerifiedAt != nil ||
+			len(src.VerifyToken) != 32 || again.VerifyToken != src.VerifyToken {
 			t.Fatalf("second EnsureSource: %+v, %v", again, err)
 		}
 		run, err := runs.Create(ctx, org, src.ID)

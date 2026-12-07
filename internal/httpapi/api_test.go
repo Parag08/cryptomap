@@ -369,7 +369,7 @@ func TestAPISourcesAndScans(t *testing.T) {
 		t.Errorf("finished scan: %v", done)
 	}
 
-	// A source added from the command line has no token to verify with.
+	// A source without a token cannot be verified.
 	cli, err := a.store.CreateSource(context.Background(), a.org, model.Source{Kind: "domain", Ref: "cli.example"}, time.Now())
 	if err != nil {
 		t.Fatal(err)

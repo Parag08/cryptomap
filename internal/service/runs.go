@@ -71,7 +71,12 @@ func (r *ScanRuns) EnsureSource(ctx context.Context, orgID uuid.UUID, kind, ref 
 	if s, ok, err := find(); err != nil || ok {
 		return s, err
 	}
-	s, err := r.store.CreateSource(ctx, orgID, model.Source{Kind: kind, Ref: ref, DisplayName: ref}, r.now())
+	// The token lets the source be verified later from the dashboard or API.
+	token, err := newVerifyToken()
+	if err != nil {
+		return model.Source{}, err
+	}
+	s, err := r.store.CreateSource(ctx, orgID, model.Source{Kind: kind, Ref: ref, DisplayName: ref, VerifyToken: token}, r.now())
 	if errors.Is(err, store.ErrConflict) { // created meanwhile by someone else
 		if s, ok, err := find(); err != nil || ok {
 			return s, err

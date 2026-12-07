@@ -89,6 +89,15 @@ func normalizeDomain(name string) (string, error) {
 	return d, nil
 }
 
+// newVerifyToken returns a random token for a source's TXT record.
+func newVerifyToken() (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("make a verification token: %w", err)
+	}
+	return hex.EncodeToString(raw), nil
+}
+
 // CreateDomain adds a domain to scan. It is not verified yet: the answer
 // carries the token for the TXT record. A domain the organization already
 // has is store.ErrConflict.
@@ -97,16 +106,16 @@ func (s *Sources) CreateDomain(ctx context.Context, orgID uuid.UUID, domain, dis
 	if err != nil {
 		return model.Source{}, err
 	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return model.Source{}, fmt.Errorf("make a verification token: %w", err)
+	token, err := newVerifyToken()
+	if err != nil {
+		return model.Source{}, err
 	}
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" {
 		displayName = ref
 	}
 	src, err := s.store.CreateSource(ctx, orgID, model.Source{
-		Kind: KindDomain, Ref: ref, DisplayName: displayName, VerifyToken: hex.EncodeToString(raw),
+		Kind: KindDomain, Ref: ref, DisplayName: displayName, VerifyToken: token,
 	}, s.now())
 	if err != nil {
 		return model.Source{}, fmt.Errorf("add domain %s: %w", ref, err)
@@ -126,8 +135,8 @@ func (s *Sources) Get(ctx context.Context, orgID, id uuid.UUID) (model.Source, e
 }
 
 // Verify checks the domain's TXT records for the source's token and marks
-// the source verified. A missing record is ErrNotVerified; a source created
-// without a token (from the command line) cannot be verified and is too.
+// the source verified. A missing record is ErrNotVerified, as is a source
+// that has no token.
 func (s *Sources) Verify(ctx context.Context, orgID, id uuid.UUID) (model.Source, error) {
 	src, err := s.store.Source(ctx, orgID, id)
 	if err != nil {
