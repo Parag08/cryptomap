@@ -24,7 +24,7 @@ func result() service.ScanResult {
 		StartedAt: at, FinishedAt: at.Add(time.Second), Collectors: []string{"external.tls"},
 		Inventory: inventory.Inventory{
 			Assets: []inventory.Asset{{Ref: ep, Name: "shop.example.com:443", Exposure: model.ExposureInternet}},
-			Uses:   []inventory.Use{{UseKey: use, Status: model.StatusVulnerable, Confidence: 1, Evidence: []inventory.Evidence{}}},
+			Uses:   []inventory.Use{{UseKey: use, Status: model.StatusVulnerable, Confidence: 1, Evidence: []inventory.Evidence{{Source: "external.tls", ObservedAt: at}}}},
 			Links:  nil,
 			Findings: []inventory.Finding{{
 				Asset: ep, RuleID: "pq.kex.classical-only", Kind: inventory.KindPQ, Severity: model.SeverityHigh, RiskScore: 65,
@@ -85,6 +85,9 @@ func TestJSONReport(t *testing.T) {
 	}
 	if len(got.Assets) != 1 || len(got.Uses) != 1 || got.Links == nil || len(got.Findings) != 1 {
 		t.Errorf("lists: %d assets, %d uses, links %v, %d findings", len(got.Assets), len(got.Uses), got.Links, len(got.Findings))
+	}
+	if ev := got.Uses[0]["evidence"].([]any)[0].(map[string]any); ev["observed_at"] != "2026-01-02T02:04:05Z" {
+		t.Errorf("evidence observed_at %v, want UTC", ev["observed_at"])
 	}
 	var order []string
 	for _, e := range got.Errors {

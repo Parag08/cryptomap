@@ -91,7 +91,7 @@ func NewReport(r service.ScanResult) Report {
 			StartedAt: r.StartedAt.UTC(), FinishedAt: r.FinishedAt.UTC(),
 			StatusCounts: map[model.QuantumStatus]int{}, SeverityCounts: map[model.Severity]int{},
 		},
-		Assets: emptyIfNil(inv.Assets), Uses: emptyIfNil(inv.Uses), Links: emptyIfNil(inv.Links),
+		Assets: emptyIfNil(inv.Assets), Uses: usesUTC(inv.Uses), Links: emptyIfNil(inv.Links),
 		Findings: emptyIfNil(inv.Findings), Errors: []Error{},
 	}
 	if inv.Readiness != nil {
@@ -122,6 +122,20 @@ func NewReport(r service.ScanResult) Report {
 			cmp.Compare(a.Source, b.Source), cmp.Compare(a.Message, b.Message))
 	})
 	return rep
+}
+
+// usesUTC copies the uses with their evidence times in UTC, like every other
+// time in the report. The scan result is left as it was.
+func usesUTC(uses []inventory.Use) []inventory.Use {
+	out := make([]inventory.Use, len(uses))
+	for i, u := range uses {
+		u.Evidence = slices.Clone(emptyIfNil(u.Evidence))
+		for j := range u.Evidence {
+			u.Evidence[j].ObservedAt = u.Evidence[j].ObservedAt.UTC()
+		}
+		out[i] = u
+	}
+	return out
 }
 
 func emptyIfNil[T any](s []T) []T {
