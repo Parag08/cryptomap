@@ -52,9 +52,7 @@ func New(o Options) http.Handler {
 		middleware.Compress(5),
 	)
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "not found", http.StatusNotFound) })
-	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	})
+	// chi's default 405 handler is kept: it sets the Allow header.
 
 	r.Get("/healthz", healthz)
 	r.Get("/readyz", readyz(o.Ready, o.Logger))

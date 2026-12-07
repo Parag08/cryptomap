@@ -369,8 +369,12 @@ func TestUnknownRoutesAndMethods(t *testing.T) {
 		t.Errorf("unknown route: %d", got)
 	}
 	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
-		if got := h.do(httptest.NewRequest(http.MethodPost, path, nil)).StatusCode; got != http.StatusMethodNotAllowed {
-			t.Errorf("POST %s: %d", path, got)
+		res := h.do(httptest.NewRequest(http.MethodPost, path, nil))
+		if res.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s: %d", path, res.StatusCode)
+		}
+		if allow := strings.Join(res.Header.Values("Allow"), ","); !strings.Contains(allow, http.MethodGet) {
+			t.Errorf("POST %s: Allow = %q, want it to list GET", path, allow)
 		}
 	}
 }
