@@ -22,8 +22,41 @@ tabs.forEach(tab => {
   });
 });
 
-// ---------- CLI copy button ----------
+// ---------- CLI target switcher & copy button ----------
+const CLI_TARGETS = {
+  domain: {
+    display: 'cryptomap scan domain example.com --i-own-this \\\n  --format cbom --out cbom.cdx.json',
+    copy: 'cryptomap scan domain example.com --i-own-this --format cbom --out cbom.cdx.json',
+  },
+  aws: {
+    display: 'cryptomap scan aws \\\n  --role-arn arn:aws:iam::123456789012:role/CryptomapReadOnly --format cbom',
+    copy: 'cryptomap scan aws --role-arn arn:aws:iam::123456789012:role/CryptomapReadOnly --format cbom',
+  },
+  repo: {
+    display: 'cryptomap scan repo https://github.com/org/payments \\\n  --format cbom --fail-on high',
+    copy: 'cryptomap scan repo https://github.com/org/payments --format cbom --fail-on high',
+  },
+};
+const cliTabs = [...document.querySelectorAll('.ctab')];
+const cliCode = document.getElementById('cli-code');
 const copyBtn = document.getElementById('copy-cli');
+cliTabs.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const spec = CLI_TARGETS[btn.dataset.cli];
+    if (!spec) return;
+    cliTabs.forEach(b => {
+      const on = b === btn;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (cliCode) cliCode.textContent = spec.display;
+    if (copyBtn) {
+      copyBtn.dataset.copy = spec.copy;
+      copyBtn.textContent = 'Copy command';
+    }
+  });
+});
+
 if (copyBtn) {
   copyBtn.addEventListener('click', async () => {
     const text = copyBtn.dataset.copy || '';
@@ -35,6 +68,67 @@ if (copyBtn) {
       copyBtn.textContent = 'Select & copy';
       setTimeout(() => { copyBtn.textContent = 'Copy command'; }, 1800);
     }
+  });
+}
+
+// ---------- animated report counters & Before/After remediation toggle ----------
+function animateNum(el, from, to, ms) {
+  if (!el) return;
+  if (still) { el.textContent = String(to); return; }
+  const start = performance.now();
+  const step = now => {
+    const u = Math.min(1, (now - start) / ms);
+    const eased = 1 - Math.pow(1 - u, 3);
+    el.textContent = String(Math.round(from + (to - from) * eased));
+    if (u < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const reportShell = document.getElementById('report-shell');
+const simToggle = document.getElementById('sim-toggle');
+const scoreVal = document.getElementById('score-val');
+const scoreNote = document.getElementById('score-note');
+const mAssets = document.getElementById('m-assets');
+const mCrit = document.getElementById('m-crit');
+const mCritHint = document.getElementById('m-crit-hint');
+const mWins = document.getElementById('m-wins');
+const mWinsHint = document.getElementById('m-wins-hint');
+const legV = document.getElementById('leg-v');
+const legW = document.getElementById('leg-w');
+const legH = document.getElementById('leg-h');
+const legS = document.getElementById('leg-s');
+
+let simulated = false;
+let reportAnimated = false;
+let focusAsset = -1;
+
+document.querySelectorAll('.ftable tbody tr[data-asset]').forEach(row => {
+  const n = Number(row.dataset.asset);
+  row.addEventListener('pointerenter', () => { focusAsset = n; });
+  row.addEventListener('pointerleave', () => { focusAsset = -1; });
+});
+
+if (simToggle && reportShell) {
+  simToggle.addEventListener('click', () => {
+    simulated = !simulated;
+    simToggle.setAttribute('aria-pressed', simulated ? 'true' : 'false');
+    simToggle.textContent = simulated ? 'Showing Wave 1 fixed' : 'Simulate Wave 1 fix';
+    reportShell.classList.toggle('remediated', simulated);
+    animateNum(scoreVal, simulated ? 42 : 84, simulated ? 84 : 42, 650);
+    animateNum(mCrit, simulated ? 19 : 3, simulated ? 3 : 19, 550);
+    animateNum(mWins, simulated ? 6 : 0, simulated ? 0 : 6, 450);
+    if (scoreNote) {
+      scoreNote.innerHTML = simulated
+        ? 'Wave 1 hybrid TLS &amp; KMS rotation applied: <strong>+42 pts</strong>'
+        : 'Achievable with current standards: <strong>84 / 100</strong>';
+    }
+    if (mCritHint) mCritHint.textContent = simulated ? 'Blocked on vendor HSMs' : 'Harvest-now exposed';
+    if (mWinsHint) mWinsHint.textContent = simulated ? 'All quick wins applied' : 'Config-only upgrades';
+    if (legV) legV.textContent = simulated ? 'Vulnerable 12%' : 'Vulnerable 58%';
+    if (legW) legW.textContent = simulated ? 'Weakened 4%' : 'Weakened 12%';
+    if (legH) legH.textContent = simulated ? 'Hybrid 56%' : 'Hybrid 14%';
+    if (legS) legS.textContent = simulated ? 'Safe 28%' : 'Safe 16%';
   });
 }
 
@@ -60,6 +154,13 @@ function setPage(p) {
   tChange = performance.now();
   pages.forEach((e, i) => e.classList.toggle('on', i === p));
   dots.forEach((e, i) => e.classList.toggle('on', i === p));
+  if (p === 2 && !reportAnimated) {
+    reportAnimated = true;
+    animateNum(scoreVal, 0, simulated ? 84 : 42, 800);
+    animateNum(mAssets, 0, 284, 750);
+    animateNum(mCrit, 0, simulated ? 3 : 19, 650);
+    animateNum(mWins, 0, simulated ? 0 : 6, 550);
+  }
 }
 
 dots[0]?.classList.add('on');
@@ -277,7 +378,7 @@ function camera() {
 
   let op = 0.92;
   if (page === 1) op = narrow ? 0.28 : 0.52;
-  else if (page === 2) op = narrow ? 0.18 : 0.34;
+  else if (page === 2) op = narrow ? 0.2 : (simulated || focusAsset >= 0 ? 0.54 : 0.36);
   else if (page === 3 || page === 4) op = narrow ? 0.22 : 0.42;
   else if (page === 5) op = narrow ? 0.28 : 0.58;
   canvas.style.opacity = op;
@@ -320,12 +421,17 @@ function loop(t) {
     if (over) {
       const d2 = (X[i] - cx) ** 2 + (Z[i] - cz) ** 2;
       if (d2 < 9) want = Math.exp(-d2 / 1.1);
+    } else if (focusAsset >= 0 && page === 2) {
+      const fa = A[focusAsset];
+      const d2 = (X[i] - px(fa)) ** 2 + (Z[i] - pz(fa)) ** 2;
+      if (d2 < 9) want = Math.exp(-d2 / 0.9) * 1.15;
     }
     lift[i] += (want - lift[i]) * (want > lift[i] ? kup : kdn);
 
     if (p >= 0) {
+      const fixed = p === 4 || (p === 2 && simulated);
       let T = (p === 1 || p === 3) ? HA[i] : HF[i];
-      if (p === 4) T = Math.max(0.03, Math.round((T * 0.34) / CUBE) * CUBE);
+      if (fixed) T = Math.max(0.03, Math.round((T * 0.34) / CUBE) * CUBE);
       let band = 0;
       if (p === 1 && !still) {
         if (X[i] < sweep) {
@@ -338,7 +444,6 @@ function loop(t) {
       hNow[i] += (T - hNow[i]) * (band ? kup : k);
       const r = hNow[i] / HS;
       col.copy(lo).lerp(hi, Math.min(1, r / 72));
-      const fixed = p === 4;
       const hidden = p === 1 && !still && !seen[i];
       if (!fixed && r > 60) col.lerp(hot, Math.min(1, (r - 60) / 60));
       if (own[i] >= 0) col.lerp(fixed ? SAFE : SC[ST.indexOf(A[own[i]].st)], ownK[i]);

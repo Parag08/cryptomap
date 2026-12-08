@@ -176,18 +176,19 @@
           </div>
           <div class="export-badges" aria-label="Supported report formats">
             <span class="badge">Executive Report</span>
-            <span class="badge">CycloneDX 1.6 CBOM</span>
+            <a class="badge badge-dl" href="/static/sample-cbom.cdx.json" download="northwind-sample.cdx.json">↓ Sample CycloneDX 1.6 CBOM</a>
             <span class="badge">JSON</span>
             <span class="badge">CSV</span>
           </div>
         </div>
 
-        <div class="report-shell">
+        <div class="report-shell" id="report-shell">
           <div class="report-bar">
             <div class="report-target">
               <span class="status-dot" aria-hidden="true"></span>
               <span class="mono">northwind.example</span>
-              <span class="report-meta">Full Estate Report · Sample Data</span>
+              <span class="report-meta">Full Estate Report · Sample</span>
+              <button class="sim-btn" type="button" id="sim-toggle" aria-pressed="false">Simulate Wave 1 fix</button>
             </div>
             <div class="report-tabs" role="tablist" aria-label="Report preview views">
               <button class="rtab on" type="button" role="tab" aria-selected="true" aria-controls="panel-summary" id="tab-summary" data-tab="summary">Executive Summary</button>
@@ -201,21 +202,21 @@
               <div class="score-card">
                 <span class="kicker">Post-Quantum Readiness</span>
                 <div class="score-row">
-                  <span class="score-val">42</span>
+                  <span class="score-val" id="score-val">42</span>
                   <span class="score-max">/ 100</span>
                 </div>
-                <p class="score-note">Achievable with current standards: <strong>84 / 100</strong></p>
+                <p class="score-note" id="score-note">Achievable with current standards: <strong>84 / 100</strong></p>
                 <div class="seg-bar" aria-label="Quantum status breakdown">
-                  <span class="seg seg-v" title="Vulnerable 58%"></span>
-                  <span class="seg seg-w" title="Weakened 12%"></span>
-                  <span class="seg seg-h" title="Hybrid 14%"></span>
-                  <span class="seg seg-s" title="Safe 16%"></span>
+                  <span class="seg seg-v" title="Vulnerable"></span>
+                  <span class="seg seg-w" title="Weakened"></span>
+                  <span class="seg seg-h" title="Hybrid"></span>
+                  <span class="seg seg-s" title="Safe"></span>
                 </div>
                 <div class="legend">
-                  <span><i class="dot-v"></i>Vulnerable 58%</span>
-                  <span><i class="dot-w"></i>Weakened 12%</span>
-                  <span><i class="dot-h"></i>Hybrid 14%</span>
-                  <span><i class="dot-s"></i>Safe 16%</span>
+                  <span><i class="dot-v"></i><b id="leg-v">Vulnerable 58%</b></span>
+                  <span><i class="dot-w"></i><b id="leg-w">Weakened 12%</b></span>
+                  <span><i class="dot-h"></i><b id="leg-h">Hybrid 14%</b></span>
+                  <span><i class="dot-s"></i><b id="leg-s">Safe 16%</b></span>
                 </div>
               </div>
 
@@ -223,18 +224,18 @@
                 <div class="metric-tiles">
                   <div class="mtile">
                     <span class="kicker">Assets Mapped</span>
-                    <strong>284</strong>
+                    <strong id="m-assets">284</strong>
                     <span class="mhint">Web, SSH, AWS &amp; Git</span>
                   </div>
                   <div class="mtile">
                     <span class="kicker">Critical / High</span>
-                    <strong class="txt-v">19</strong>
-                    <span class="mhint">Harvest-now exposed</span>
+                    <strong class="txt-v" id="m-crit">19</strong>
+                    <span class="mhint" id="m-crit-hint">Harvest-now exposed</span>
                   </div>
                   <div class="mtile">
                     <span class="kicker">Quick Wins</span>
-                    <strong class="txt-h">6</strong>
-                    <span class="mhint">Config-only upgrades</span>
+                    <strong class="txt-h" id="m-wins">6</strong>
+                    <span class="mhint" id="m-wins-hint">Config-only upgrades</span>
                   </div>
                 </div>
 
@@ -275,35 +276,35 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
+                  <tr data-asset="0">
                     <td class="mono">payments.northwind.example:443</td>
                     <td class="mono">TLS 1.3 · X25519 key exchange</td>
                     <td><span class="pill pill-v">● Vulnerable</span></td>
                     <td class="mono num txt-v">91</td>
                     <td>Now</td>
                   </tr>
-                  <tr>
+                  <tr data-asset="1">
                     <td class="mono">vpn.northwind.example:443</td>
                     <td class="mono">TLS 1.2 · ECDHE P-256</td>
                     <td><span class="pill pill-v">● Vulnerable</span></td>
                     <td class="mono num txt-v">84</td>
                     <td>Now</td>
                   </tr>
-                  <tr>
+                  <tr data-asset="2">
                     <td class="mono">kms/alias/ledger-signing</td>
                     <td class="mono">AWS KMS · RSA-2048 signing</td>
                     <td><span class="pill pill-v">● Vulnerable</span></td>
                     <td class="mono num txt-v">72</td>
                     <td>Next</td>
                   </tr>
-                  <tr>
+                  <tr data-asset="8">
                     <td class="mono">mobile-app/net/pin.kt:41</td>
                     <td class="mono">Cipher · AES-128-GCM</td>
                     <td><span class="pill pill-w">◐ Weakened</span></td>
                     <td class="mono num txt-w">38</td>
                     <td>Next</td>
                   </tr>
-                  <tr>
+                  <tr data-asset="7">
                     <td class="mono">api.northwind.example:443</td>
                     <td class="mono">TLS 1.3 · X25519MLKEM768</td>
                     <td><span class="pill pill-h">◆ Hybrid</span></td>
@@ -512,10 +513,14 @@
             <p class="sub">Run the single Go binary locally with zero database setup, or sign in to the enterprise dashboard for scheduled scans, team reports, and continuous history.</p>
             <div class="cli-box">
               <div class="cli-head">
-                <span class="mono">Terminal · CLI</span>
+                <div class="cli-tabs" role="tablist" aria-label="Scan target">
+                  <button class="ctab on" type="button" role="tab" aria-selected="true" data-cli="domain">Website</button>
+                  <button class="ctab" type="button" role="tab" aria-selected="false" data-cli="aws">AWS</button>
+                  <button class="ctab" type="button" role="tab" aria-selected="false" data-cli="repo">Git Repo</button>
+                </div>
                 <button class="copy-btn" type="button" id="copy-cli" data-copy="cryptomap scan domain example.com --i-own-this --format cbom --out cbom.cdx.json">Copy command</button>
               </div>
-              <pre><code>cryptomap scan domain example.com --i-own-this \
+              <pre><code id="cli-code">cryptomap scan domain example.com --i-own-this \
   --format cbom --out cbom.cdx.json</code></pre>
             </div>
             <div class="cta-row">
