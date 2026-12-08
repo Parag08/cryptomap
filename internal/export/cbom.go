@@ -103,14 +103,18 @@ func WriteCBOM(w io.Writer, rep Report, algs Algorithms) error {
 		c, dependsOn := b.asset(a)
 		components = append(components, c)
 		// CycloneDX reads a component missing from the graph as one whose
-		// dependencies are unknown, so one without any is listed too.
+		// dependencies are unknown, so a cryptographic asset without any is
+		// listed too. A library or a repository without any stays out: a scan
+		// sees the cryptography it uses, not everything it depends on.
 		d := cdx.Dependency{Ref: c.BOMRef}
 		if len(dependsOn) > 0 {
 			slices.Sort(dependsOn)
 			dependsOn = slices.Compact(dependsOn)
 			d.Dependencies = &dependsOn
 		}
-		deps = append(deps, d)
+		if len(dependsOn) > 0 || c.Type == cdx.ComponentTypeCryptographicAsset {
+			deps = append(deps, d)
+		}
 	}
 	for _, c := range b.algorithms(rep.Uses) {
 		components = append(components, c)

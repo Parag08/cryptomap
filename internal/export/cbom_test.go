@@ -158,9 +158,9 @@ func writeCBOM(t *testing.T, rep export.Report) bom {
 	for _, d := range b.Dependencies {
 		inGraph[d.Ref] = true
 	}
-	for ref := range refs {
-		if !inGraph[ref] {
-			t.Errorf("component %q is missing from the dependency graph", ref)
+	for _, c := range b.Components {
+		if c.Type == "cryptographic-asset" && !inGraph[c.Ref] {
+			t.Errorf("component %q is missing from the dependency graph", c.Ref)
 		}
 	}
 	for _, d := range b.Dependencies {
@@ -375,6 +375,24 @@ func TestCBOM(t *testing.T) {
 
 // Every algorithm of the registry, and the full fixture scan, export as a
 // valid CBOM.
+// A scan sees which libraries a repository names, not what they depend on, so
+// a library is not listed in the graph as having no dependencies.
+func TestCBOMLibraryDependenciesUnknown(t *testing.T) {
+	lib := inventory.Ref{Type: model.AssetDependency, Natural: "github.com/acme/shop:npm:node-forge"}
+	b := writeCBOM(t, export.NewReport(service.ScanResult{
+		Inventory: inventory.Inventory{Assets: []inventory.Asset{{Ref: lib, Name: "node-forge"}}},
+	}))
+	i := b.component(t, "asset:dependency:"+lib.Natural)
+	if b.Components[i].Type != "library" {
+		t.Fatalf("library: %+v", b.Components[i])
+	}
+	for _, d := range b.Dependencies {
+		if d.Ref == b.Components[i].Ref {
+			t.Errorf("library is listed in the graph: %+v", d)
+		}
+	}
+}
+
 func TestCBOMValidates(t *testing.T) {
 	t.Run("empty report", func(t *testing.T) {
 		if b := writeCBOM(t, export.NewReport(service.ScanResult{})); len(b.Components) != 0 || len(b.Dependencies) != 0 {
