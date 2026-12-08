@@ -154,6 +154,15 @@ func writeCBOM(t *testing.T, rep export.Report) bom {
 			}
 		}
 	}
+	inGraph := map[string]bool{}
+	for _, d := range b.Dependencies {
+		inGraph[d.Ref] = true
+	}
+	for ref := range refs {
+		if !inGraph[ref] {
+			t.Errorf("component %q is missing from the dependency graph", ref)
+		}
+	}
 	for _, d := range b.Dependencies {
 		check("dependencies", d.Ref)
 		for _, on := range d.DependsOn {
