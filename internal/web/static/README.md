@@ -4,9 +4,9 @@
 
 | File | What it is |
 |---|---|
-| `home.html` | Six full-screen pages: headline, how a scan works, Phases 1 to 3, how to start |
-| `css/home.css` | All styling. Colours are the variables at the top of the file |
-| `js/home.js` | The cube terrain (three.js), page snapping and the four-step sequence |
+| `home.html` | Six full-viewport scroll-snapping sections: hero + security trust strip, how a scan works, interactive final report preview, website & enterprise coverage, enterprise roadmap, and CLI/sign-in CTA |
+| `css/home.css` | All homepage styling. Obsidian-navy and royal/cyan security palette defined as CSS custom properties at the top of the file |
+| `js/home.js` | The cube terrain (three.js), section tracking, four-step sequence, report preview tabs, and CLI copy button |
 | `css/tokens.css` | Dashboard design tokens from `docs/DESIGN.md`, light and dark. The only place dashboard colours, type and spacing are set |
 | `css/app.css` | Sign-in page, app shell and dashboard pages (tables, filters, pills, evidence blocks, roadmap). Uses the tokens only |
 | `js/app.js` | Dashboard script: sends the CSRF token with htmx requests and runs the copy buttons. Every page works without it |
@@ -18,5 +18,4 @@ All assets and findings shown are sample data. The page runs under the server's 
 
 Not final:
 
-- **Colours.** The dark palette and the pink accent (`--overprint`) are provisional; see the open question in `docs/decisions/README.md`.
 - "Scan a domain" points at the CLI instructions until the public scanner question is decided.

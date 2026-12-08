@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -194,7 +195,8 @@ func (a *authHandlers) logout(w http.ResponseWriter, r *http.Request) {
 // number of scans finished on this server, the one figure shown to a visitor.
 // Without the number (no counter, or the count failed) the marker is removed
 // and the page is served as it is.
-func (a *authHandlers) home(static fs.FS, scans func(context.Context) (int64, error), overview http.Handler) http.HandlerFunc {
+func (a *authHandlers) home(static fs.FS, scans func(context.Context) (int64, error), analyticsID string, overview http.Handler) http.HandlerFunc {
+	snippet := analyticsSnippet(analyticsID)
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, err := a.auth.Authenticate(r.Context(), sessionToken(r))
 		switch {
@@ -217,8 +219,13 @@ func (a *authHandlers) home(static fs.FS, scans func(context.Context) (int64, er
 					count = scansLine(n)
 				}
 			}
+			if snippet != "" {
+				w.Header().Set("Content-Security-Policy", homeAnalyticsCSP)
+			}
+			page = bytes.Replace(page, []byte(scansMarker), []byte(count), 1)
+			page = bytes.Replace(page, []byte(analyticsMarker), []byte(snippet), 1)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write(bytes.Replace(page, []byte(scansMarker), []byte(count), 1))
+			_, _ = w.Write(page)
 		default:
 			a.serverError(w, r, "authenticate", err)
 		}
@@ -295,6 +302,28 @@ func ParseTrustedProxies(items []string) ([]netip.Prefix, error) {
 
 // scansMarker is where home.html shows the number of finished scans.
 const scansMarker = "<!-- cryptomap:scans-done -->"
+
+// analyticsMarker is where home.html injects optional Google Analytics / GTM tags.
+const analyticsMarker = "<!-- cryptomap:analytics -->"
+
+var validAnalyticsID = regexp.MustCompile(`^(?:G|GTM)-[A-Z0-9]+$`)
+
+// analyticsSnippet returns the CSP-safe tags for a valid GA4 or GTM ID, or ""
+// when unset or invalid. Initialization runs from /static/js/analytics.js so
+// no inline script is required.
+func analyticsSnippet(id string) string {
+	id = strings.TrimSpace(id)
+	if !validAnalyticsID.MatchString(id) {
+		return ""
+	}
+	scriptURL := "https://www.googletagmanager.com/gtag/js?id=" + id
+	if strings.HasPrefix(id, "GTM-") {
+		scriptURL = "https://www.googletagmanager.com/gtm.js?id=" + id
+	}
+	return `<meta name="cryptomap-analytics" content="` + id + `">` +
+		`<script async src="` + scriptURL + `"></script>` +
+		`<script defer src="/static/js/analytics.js"></script>`
+}
 
 // scansLine is the homepage's line for n finished scans; nothing before the
 // first one.

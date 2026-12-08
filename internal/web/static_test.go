@@ -37,7 +37,7 @@ func TestHomepageWorksUnderTheCSP(t *testing.T) {
 		"inline <style>":         regexp.MustCompile(`<style`),
 		"inline script":          regexp.MustCompile(`<script(>|[^>]*[^"]>)[^<]`),
 		"event handler":          regexp.MustCompile(`\son[a-z]+=`),
-		"other origin":           regexp.MustCompile(`(src|href)="(https?:)?//`),
+		"other origin asset":     regexp.MustCompile(`(?:src=|<link[^>]*href=)"(https?:)?//`),
 	} {
 		if m := banned.Find(page); m != nil {
 			t.Errorf("%s in home.html: %q", name, m)

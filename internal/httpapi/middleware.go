@@ -110,6 +110,14 @@ func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
 	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
+// homeAnalyticsCSP is applied only to the unauthenticated public homepage when
+// CRYPTOMAP_HOME_ANALYTICS_ID is configured. No inline scripts are allowed:
+// initialization runs from the same-origin /static/js/analytics.js file.
+const homeAnalyticsCSP = "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; " +
+	"img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; " +
+	"font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; " +
+	"object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
 func secureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

@@ -41,6 +41,10 @@ type Options struct {
 	// scans finished on this server.
 	ScansDone func(ctx context.Context) (int64, error)
 
+	// HomeAnalyticsID, when set to a valid GA4 (G-...) or GTM (GTM-...) ID,
+	// enables analytics on the public homepage only.
+	HomeAnalyticsID string
+
 	// Home is the page at "/" for a signed-in user. Without it the page
 	// shows its empty state.
 	Home http.HandlerFunc
@@ -95,7 +99,7 @@ func New(o Options) http.Handler {
 			if o.Home != nil {
 				overview = o.Home
 			}
-			r.Get(homePath, a.home(o.Static, o.ScansDone, csrf(a.requireSession(overview))))
+			r.Get(homePath, a.home(o.Static, o.ScansDone, o.HomeAnalyticsID, csrf(a.requireSession(overview))))
 		}
 	}
 	r.Group(func(r chi.Router) {

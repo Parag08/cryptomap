@@ -3,55 +3,566 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cryptomap: find vulnerabilities in your technology now</title>
+<title>Cryptomap — Enterprise Cryptographic Discovery &amp; Security Reports</title>
+<meta name="description" content="Scan websites, cloud infrastructure, and enterprise codebases to map cryptographic risk, classify exposure, and generate an audit-ready final report.">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/css/home.css">
+<!-- cryptomap:analytics -->
 </head>
 <body>
 <canvas id="relief" aria-hidden="true"></canvas>
-<div class="tip" id="tip"></div>
+<div class="vignette" aria-hidden="true"></div>
+<div class="tip" id="tip" role="status" aria-live="polite"></div>
 
-<header class="mast"><div class="wrap">
-  <a class="brand" href="#p0">Cryptomap</a>
-  <a class="in" href="/login">Sign in</a>
-</div></header>
+<header class="mast" id="mast">
+  <div class="wrap mast-inner">
+    <a class="brand" href="#p0">
+      <svg class="brand-mark" viewBox="0 0 28 28" width="26" height="26" fill="none" aria-hidden="true">
+        <path d="M14 2.2L24.2 6.6V13.8C24.2 19.8 19.9 24.4 14 26C8.1 24.4 3.8 19.8 3.8 13.8V6.6L14 2.2Z" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M14 6.5L19.8 9.2V14C19.8 17.6 17.3 20.5 14 21.7C10.7 20.5 8.2 17.6 8.2 14V9.2L14 6.5Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.2"/>
+        <circle cx="14" cy="13.8" r="2.2" fill="currentColor"/>
+      </svg>
+      <span>Cryptomap</span>
+    </a>
+    <nav class="mast-nav" aria-label="Primary">
+      <a href="#p1">How it works</a>
+      <a href="#p2">Final report</a>
+      <a href="#p3">Coverage</a>
+      <a href="#p4">Enterprise</a>
+    </nav>
+    <div class="mast-actions">
+      <a class="btn-ghost" href="/login">Sign in</a>
+      <a class="btn-primary btn-sm" href="#p5">Start scan</a>
+    </div>
+  </div>
+</header>
 
-<nav class="dots" aria-label="Pages">
-  <a href="#p0" aria-label="Start"></a><a href="#p1" aria-label="How a scan works"></a><a href="#p2" aria-label="Phase 1"></a>
-  <a href="#p3" aria-label="Phase 2"></a><a href="#p4" aria-label="Phase 3"></a><a href="#p5" aria-label="Scan a domain"></a>
+<nav class="dots" aria-label="Sections">
+  <a href="#p0" aria-label="Overview" data-label="Overview"></a>
+  <a href="#p1" aria-label="How a scan works" data-label="Process"></a>
+  <a href="#p2" aria-label="Final report" data-label="Report"></a>
+  <a href="#p3" aria-label="Website and enterprise coverage" data-label="Coverage"></a>
+  <a href="#p4" aria-label="Enterprise roadmap" data-label="Roadmap"></a>
+  <a href="#p5" aria-label="Start a scan" data-label="Start"></a>
 </nav>
 
 <main>
-<section class="pg on" id="p0"><div class="wrap"><div class="box">
-  <h1>Find vulnerabilities in your technology now.</h1>
-  <a class="go" href="#p5">Scan a domain</a>
-  <!-- cryptomap:scans-done -->
-</div><p class="more wrap">Scroll to see how it works</p></div></section>
+  <!-- 00: HERO -->
+  <section class="pg hero on" id="p0">
+    <div class="wrap hero-grid">
+      <div class="box hero-copy">
+        <h1>Map every cryptographic risk. Deliver an audit-ready report.</h1>
+        <p class="lead">Agentless cryptographic scanning for public websites, cloud estates, and enterprise codebases. Find quantum-vulnerable keys, rank what breaks first, and export a board-ready report and CBOM the same day.</p>
+        <div class="cta-row">
+          <a class="btn-primary" href="#p5">Scan a domain</a>
+          <a class="btn-secondary" href="#p2">Inspect sample report</a>
+        </div>
+        <!-- cryptomap:scans-done -->
+      </div>
 
-<section class="pg" id="p1"><div class="wrap"><div class="wide">
-  <div class="head"><p class="tag">How a scan works</p><h2>Four steps, the same day</h2></div>
-  <div class="grid g4 seq"><span class="run"></span><div class="step"><span class="no">01</span><div class="card"><div class="il" aria-hidden="true"><span class="ln ">_cryptomap.example.com</span><span class="ln ">TXT &nbsp;"cm-verify=8f3a…"</span><span class="ln s"><i></i>verified</span></div><h3>Prove it is yours</h3><p>Add one DNS record.</p></div></div><div class="step"><span class="no">02</span><div class="card"><div class="il" aria-hidden="true"><span class="ln "><i></i>payments :443<em>TLS</em></span><span class="ln "><i></i>bastion :22<em>SSH</em></span><span class="ln "><i></i>mail :25<em>SMTP</em></span></div><h3>We read it</h3><p>From outside. Nothing is installed.</p></div></div><div class="step"><span class="no">03</span><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>X25519<em>breaks</em></span><span class="ln w"><i></i>AES-128<em>weakened</em></span><span class="ln h"><i></i>X25519MLKEM768<em>holds</em></span></div><h3>We check it</h3><p>Every key and algorithm found.</p></div></div><div class="step"><span class="no">04</span><div class="card"><div class="il" aria-hidden="true"><span class="ln v">1&nbsp;payments<u class="w78"></u></span><span class="ln v">2&nbsp;vpn&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u class="w66"></u></span><span class="ln w">3&nbsp;kms&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u class="w48"></u></span></div><h3>You get a list</h3><p>What to replace first.</p></div></div></div>
-</div></div></section>
+      <aside class="hero-aside" aria-label="Interactive risk map guide">
+        <div class="telemetry-pill">
+          <span class="tp-dot" aria-hidden="true"></span>
+          <span>Live 3D Risk Terrain — hover peaks to inspect asset telemetry</span>
+        </div>
+      </aside>
+    </div>
 
-<section class="pg" id="p2"><div class="wrap"><div class="wide">
-  <div class="head"><p class="tag">Phase 1, in development</p><h2>Everything visible from outside</h2></div>
-  <div class="grid g3"><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>payments.example.com</span><span class="ln h"><i></i>api.example.com</span><span class="ln v"><i></i>mail.example.com</span></div><h3>Domains</h3><p>Web, SSH and mail servers on every subdomain.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>kms/ledger-signing<em>RSA 2048</em></span><span class="ln v"><i></i>acm/*.example.com<em>P-256</em></span><span class="ln s"><i></i>s3/archive<em>AES-256</em></span></div><h3>AWS</h3><p>Keys, certificates and load balancers, read-only.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln ">sign.go:88</span><span class="ln del">rsa.SignPKCS1v15(…)</span><span class="ln warn">openssl 1.1.1 in lockfile</span></div><h3>Code</h3><p>Cryptography calls and library versions.</p></div></div>
-</div></div></section>
+    <div class="wrap trust-strip">
+      <div class="trust-item">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M10 2.5L16.5 5.3V10C16.5 14 13.7 17 10 18.2C6.3 17 3.5 14 3.5 10V5.3L10 2.5Z" stroke="currentColor" stroke-width="1.5"/><path d="M7.3 10.1L9.2 12L13 8.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div>
+          <strong>Zero private keys</strong>
+          <span>Metadata-only inspection</span>
+        </div>
+      </div>
+      <div class="trust-item">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="1.8" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 9V6.6C6.8 4.8 8.2 3.4 10 3.4C11.8 3.4 13.2 4.8 13.2 6.6V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <div>
+          <strong>Ownership verified</strong>
+          <span>DNS TXT or host-file proof</span>
+        </div>
+      </div>
+      <div class="trust-item">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="6.8" stroke="currentColor" stroke-width="1.5"/><path d="M10 6.5V10L12.5 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <div>
+          <strong>Read-only &amp; agentless</strong>
+          <span>No production changes</span>
+        </div>
+      </div>
+      <div class="trust-item">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.5 4.5H12.5L15.5 7.5V15.5H4.5V4.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.5 10.2H12.5M7.5 13H11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <div>
+          <strong>Standards-native</strong>
+          <span>CycloneDX 1.6 CBOM &amp; CSV</span>
+        </div>
+      </div>
+    </div>
+  </section>
 
-<section class="pg" id="p3"><div class="wrap"><div class="wide">
-  <div class="head"><p class="tag">Phase 2</p><h2>Then inside the company</h2></div>
-  <div class="grid g4"><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>SAML signing cert<em>RSA</em></span><span class="ln v"><i></i>OIDC tokens<em>RS256</em></span></div><h3>Sign-in</h3><p>Okta and Microsoft Entra.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>Root CA</span><span class="ln ">&nbsp;└ Issuing CA</span><span class="ln ">&nbsp;&nbsp;&nbsp;└ 214 certificates</span></div><h3>Internal certificates</h3><p>Your own certificate authorities.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>db-01 &nbsp;keystore.jks</span><span class="ln w"><i></i>web-03 nginx.conf</span><span class="ln s"><i></i>app-12 sshd_config</span></div><h3>Servers</h3><p>A small agent on each host.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln "><i></i>Azure Key Vault<em>12 keys</em></span><span class="ln "><i></i>Google Cloud KMS<em>7 keys</em></span></div><h3>More clouds</h3><p>Azure and Google Cloud.</p></div></div>
-</div></div></section>
+  <!-- 01: HOW A SCAN WORKS -->
+  <section class="pg" id="p1">
+    <div class="wrap">
+      <div class="wide">
+        <div class="head">
+          <p class="tag">01 · How a scan works</p>
+          <h2>Four verified steps from discovery to report</h2>
+          <p class="sub">Every active scan is authorized, rate-limited, and idempotent — producing reproducible evidence without touching secret material.</p>
+        </div>
+        <div class="grid g4 seq">
+          <span class="run" aria-hidden="true"></span>
+          <div class="step">
+            <span class="no">01</span>
+            <div class="card">
+              <div class="il" aria-hidden="true">
+                <span class="ln">_cryptomap.example.com</span>
+                <span class="ln">TXT &nbsp;"cm-verify=8f3a…"</span>
+                <span class="ln s"><i></i>ownership verified</span>
+              </div>
+              <h3>Prove ownership</h3>
+              <p>Authorize the target with a single DNS TXT record or host verification file.</p>
+            </div>
+          </div>
+          <div class="step">
+            <span class="no">02</span>
+            <div class="card">
+              <div class="il" aria-hidden="true">
+                <span class="ln"><i></i>payments :443<em>TLS 1.3</em></span>
+                <span class="ln"><i></i>bastion :22<em>SSH</em></span>
+                <span class="ln"><i></i>mail :25<em>STARTTLS</em></span>
+              </div>
+              <h3>Probe &amp; collect</h3>
+              <p>Agentless discovery across websites, ports, cloud APIs, and code repositories.</p>
+            </div>
+          </div>
+          <div class="step">
+            <span class="no">03</span>
+            <div class="card">
+              <div class="il" aria-hidden="true">
+                <span class="ln v"><i></i>X25519<em>vulnerable</em></span>
+                <span class="ln w"><i></i>AES-128<em>weakened</em></span>
+                <span class="ln h"><i></i>X25519MLKEM768<em>hybrid</em></span>
+              </div>
+              <h3>Classify &amp; correlate</h3>
+              <p>Deduplicate certificates and keys, then classify every algorithm against NIST PQC rules.</p>
+            </div>
+          </div>
+          <div class="step">
+            <span class="no">04</span>
+            <div class="card">
+              <div class="il" aria-hidden="true">
+                <span class="ln v">1&nbsp;payments<u class="w78"></u></span>
+                <span class="ln v">2&nbsp;vpn&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u class="w66"></u></span>
+                <span class="ln w">3&nbsp;kms&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u class="w48"></u></span>
+              </div>
+              <h3>Deliver final report</h3>
+              <p>Get a readiness score, ranked remediation waves, and CycloneDX 1.6 CBOM.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 
-<section class="pg" id="p4"><div class="wrap"><div class="wide">
-  <div class="head"><p class="tag">Phase 3</p><h2>Then it fixes what it finds</h2></div>
-  <div class="grid g4"><div class="card"><div class="il" aria-hidden="true"><span class="ln ">nginx.conf</span><span class="ln del">- ssl_ecdh_curve X25519;</span><span class="ln add">+ X25519MLKEM768:X25519;</span></div><h3>Fixes</h3><p>Pull requests for configs and libraries.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>New RSA-1024 key in prod</span><span class="ln w"><i></i>api lost hybrid support</span></div><h3>Alerts</h3><p>When something gets worse.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>payroll provider</span><span class="ln h"><i></i>card processor</span><span class="ln "><i></i>HSM vendor<em>asked</em></span></div><h3>Vendors</h3><p>Their side of the connection too.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v">ECDHE&nbsp;<u class="w70"></u></span><span class="ln v">RSA&nbsp;&nbsp;&nbsp;<u class="w22"></u></span><span class="ln h">hybrid<u class="w8"></u></span></div><h3>Network</h3><p>What internal traffic really uses.</p></div></div>
-</div></div></section>
+  <!-- 02: FINAL REPORT SHOWCASE -->
+  <section class="pg" id="p2">
+    <div class="wrap">
+      <div class="wide">
+        <div class="head head-split">
+          <div>
+            <p class="tag">02 · The final deliverable</p>
+            <h2>A cryptographic report built for both engineers and auditors</h2>
+            <p class="sub">Every scan compiles raw TLS handshakes, cloud metadata, and code findings into one defensible security report with exact evidence and exportable artifacts.</p>
+          </div>
+          <div class="export-badges" aria-label="Supported report formats">
+            <span class="badge">Executive Report</span>
+            <span class="badge">CycloneDX 1.6 CBOM</span>
+            <span class="badge">JSON</span>
+            <span class="badge">CSV</span>
+          </div>
+        </div>
 
-<section class="pg" id="p5"><div class="wrap"><div class="box">
-  <h2>Scan a domain you own</h2>
-  <pre>cryptomap scan domain example.com --i-own-this</pre>
-  <a class="go" href="/login">Sign in</a>
-</div></div></section>
+        <div class="report-shell">
+          <div class="report-bar">
+            <div class="report-target">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span class="mono">northwind.example</span>
+              <span class="report-meta">Full Estate Report · Sample Data</span>
+            </div>
+            <div class="report-tabs" role="tablist" aria-label="Report preview views">
+              <button class="rtab on" type="button" role="tab" aria-selected="true" aria-controls="panel-summary" id="tab-summary" data-tab="summary">Executive Summary</button>
+              <button class="rtab" type="button" role="tab" aria-selected="false" aria-controls="panel-findings" id="tab-findings" data-tab="findings">Prioritized Findings</button>
+              <button class="rtab" type="button" role="tab" aria-selected="false" aria-controls="panel-cbom" id="tab-cbom" data-tab="cbom">CycloneDX CBOM</button>
+            </div>
+          </div>
+
+          <div class="rpanel on" id="panel-summary" role="tabpanel" aria-labelledby="tab-summary">
+            <div class="summary-grid">
+              <div class="score-card">
+                <span class="kicker">Post-Quantum Readiness</span>
+                <div class="score-row">
+                  <span class="score-val">42</span>
+                  <span class="score-max">/ 100</span>
+                </div>
+                <p class="score-note">Achievable with current standards: <strong>84 / 100</strong></p>
+                <div class="seg-bar" aria-label="Quantum status breakdown">
+                  <span class="seg seg-v" title="Vulnerable 58%"></span>
+                  <span class="seg seg-w" title="Weakened 12%"></span>
+                  <span class="seg seg-h" title="Hybrid 14%"></span>
+                  <span class="seg seg-s" title="Safe 16%"></span>
+                </div>
+                <div class="legend">
+                  <span><i class="dot-v"></i>Vulnerable 58%</span>
+                  <span><i class="dot-w"></i>Weakened 12%</span>
+                  <span><i class="dot-h"></i>Hybrid 14%</span>
+                  <span><i class="dot-s"></i>Safe 16%</span>
+                </div>
+              </div>
+
+              <div class="metrics-col">
+                <div class="metric-tiles">
+                  <div class="mtile">
+                    <span class="kicker">Assets Mapped</span>
+                    <strong>284</strong>
+                    <span class="mhint">Web, SSH, AWS &amp; Git</span>
+                  </div>
+                  <div class="mtile">
+                    <span class="kicker">Critical / High</span>
+                    <strong class="txt-v">19</strong>
+                    <span class="mhint">Harvest-now exposed</span>
+                  </div>
+                  <div class="mtile">
+                    <span class="kicker">Quick Wins</span>
+                    <strong class="txt-h">6</strong>
+                    <span class="mhint">Config-only upgrades</span>
+                  </div>
+                </div>
+
+                <div class="compliance-box">
+                  <div class="comp-head">
+                    <span class="kicker">Migration Priority Waves</span>
+                    <span class="mono muted">NIST IR 8547 · 2030 / 2035</span>
+                  </div>
+                  <div class="wave-list">
+                    <div class="wave-item">
+                      <span class="pill pill-v">● Wave 1 · Now</span>
+                      <span class="wave-desc">Enable <code>X25519MLKEM768</code> hybrid key exchange on 11 public TLS gateways</span>
+                    </div>
+                    <div class="wave-item">
+                      <span class="pill pill-w">◐ Wave 2 · Next</span>
+                      <span class="wave-desc">Rotate 5 AWS KMS RSA-2048 ledger keys and replace <code>AES-128-GCM</code> in mobile pin</span>
+                    </div>
+                    <div class="wave-item">
+                      <span class="pill pill-h">◆ Tracked · Blocked</span>
+                      <span class="wave-desc">3 vendor HSM gateways awaiting FIPS 204 (ML-DSA) firmware support</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rpanel" id="panel-findings" role="tabpanel" aria-labelledby="tab-findings">
+            <div class="table-wrap">
+              <table class="ftable">
+                <thead>
+                  <tr>
+                    <th>Asset</th>
+                    <th>Cryptographic Use</th>
+                    <th>Quantum Status</th>
+                    <th>Risk</th>
+                    <th>Wave</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono">payments.northwind.example:443</td>
+                    <td class="mono">TLS 1.3 · X25519 key exchange</td>
+                    <td><span class="pill pill-v">● Vulnerable</span></td>
+                    <td class="mono num txt-v">91</td>
+                    <td>Now</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">vpn.northwind.example:443</td>
+                    <td class="mono">TLS 1.2 · ECDHE P-256</td>
+                    <td><span class="pill pill-v">● Vulnerable</span></td>
+                    <td class="mono num txt-v">84</td>
+                    <td>Now</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">kms/alias/ledger-signing</td>
+                    <td class="mono">AWS KMS · RSA-2048 signing</td>
+                    <td><span class="pill pill-v">● Vulnerable</span></td>
+                    <td class="mono num txt-v">72</td>
+                    <td>Next</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">mobile-app/net/pin.kt:41</td>
+                    <td class="mono">Cipher · AES-128-GCM</td>
+                    <td><span class="pill pill-w">◐ Weakened</span></td>
+                    <td class="mono num txt-w">38</td>
+                    <td>Next</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">api.northwind.example:443</td>
+                    <td class="mono">TLS 1.3 · X25519MLKEM768</td>
+                    <td><span class="pill pill-h">◆ Hybrid</span></td>
+                    <td class="mono num txt-h">16</td>
+                    <td>Monitor</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="rpanel" id="panel-cbom" role="tabpanel" aria-labelledby="tab-cbom">
+            <pre class="cbom-code"><code>{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "metadata": {
+    "tools": [{ "name": "cryptomap", "version": "1.0" }],
+    "component": { "type": "application", "name": "northwind.example" }
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "name": "payments.northwind.example:443 — X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "curve": "X25519",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "properties": [
+        { "name": "cryptomap:quantum_status", "value": "vulnerable" },
+        { "name": "cryptomap:mosca_risk", "value": "91" }
+      ]
+    }
+  ]
+}</code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03: PHASE 1 COVERAGE -->
+  <section class="pg" id="p3">
+    <div class="wrap">
+      <div class="wide">
+        <div class="head">
+          <p class="tag">03 · Phase 1 — Available now</p>
+          <h2>Built for websites and enterprise cloud estates</h2>
+          <p class="sub">Run a single domain assessment from the CLI or continuously correlate perimeter, cloud, and repository findings in one organization-scoped dashboard.</p>
+        </div>
+        <div class="grid g3">
+          <div class="card card-feature">
+            <div class="card-top">
+              <span class="pill pill-h">External Perimeter</span>
+              <span class="mono muted">TLS · SSH · SMTP</span>
+            </div>
+            <div class="il" aria-hidden="true">
+              <span class="ln v"><i></i>payments.example.com<em>X25519</em></span>
+              <span class="ln h"><i></i>api.example.com<em>ML-KEM</em></span>
+              <span class="ln v"><i></i>mail.example.com<em>P-256</em></span>
+            </div>
+            <h3>Websites &amp; domains</h3>
+            <p>Discovers subdomains via certificate transparency logs and DNS, probing TLS hybrid support, certificates, SSH key exchange, and mail STARTTLS.</p>
+          </div>
+
+          <div class="card card-feature">
+            <div class="card-top">
+              <span class="pill pill-w">Cloud Estate</span>
+              <span class="mono muted">Read-only IAM</span>
+            </div>
+            <div class="il" aria-hidden="true">
+              <span class="ln v"><i></i>kms/ledger-signing<em>RSA-2048</em></span>
+              <span class="ln v"><i></i>acm/*.example.com<em>ECDSA</em></span>
+              <span class="ln s"><i></i>s3/archive<em>AES-256</em></span>
+            </div>
+            <h3>AWS infrastructure</h3>
+            <p>Audits KMS keys, ACM certificates, ELBv2 listeners, CloudFront distributions, API Gateway, and IAM server certificates with strict read-only permissions.</p>
+          </div>
+
+          <div class="card card-feature">
+            <div class="card-top">
+              <span class="pill pill-s">Source &amp; Lockfiles</span>
+              <span class="mono muted">Go · Java · Py · JS</span>
+            </div>
+            <div class="il" aria-hidden="true">
+              <span class="ln">sign.go:88</span>
+              <span class="ln del">rsa.SignPKCS1v15(…)</span>
+              <span class="ln warn">openssl 1.1.1 in lockfile</span>
+            </div>
+            <h3>Code &amp; dependencies</h3>
+            <p>Detects hardcoded cryptographic calls and outdated TLS/crypto libraries in repositories with automatic secret redaction in code snippets.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04: ENTERPRISE ROADMAP -->
+  <section class="pg" id="p4">
+    <div class="wrap">
+      <div class="wide">
+        <div class="head">
+          <p class="tag">04 · Enterprise roadmap</p>
+          <h2>From external visibility to closed-loop quantum defense</h2>
+          <p class="sub">Expand coverage across internal PKI, identity providers, and multi-cloud — then automate remediation and drift detection.</p>
+        </div>
+
+        <div class="roadmap-split">
+          <div class="phase-panel">
+            <div class="phase-head">
+              <span class="phase-badge">Phase 2</span>
+              <h3>Inside the enterprise</h3>
+            </div>
+            <div class="grid g2">
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln v"><i></i>SAML signing cert<em>RSA</em></span>
+                  <span class="ln v"><i></i>OIDC tokens<em>RS256</em></span>
+                </div>
+                <h4>Identity &amp; SSO</h4>
+                <p>Okta and Microsoft Entra signing keys and federation certs.</p>
+              </div>
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln v"><i></i>Root CA</span>
+                  <span class="ln">&nbsp;└ Issuing CA · 214 certs</span>
+                </div>
+                <h4>Internal PKI</h4>
+                <p>AD CS, HashiCorp Vault, and EJBCA trust chains.</p>
+              </div>
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln v"><i></i>db-01 keystore.jks</span>
+                  <span class="ln w"><i></i>web-03 nginx.conf</span>
+                </div>
+                <h4>Host inventory</h4>
+                <p>Lightweight read-only inspection for keystores and configs.</p>
+              </div>
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln"><i></i>Azure Key Vault<em>12 keys</em></span>
+                  <span class="ln"><i></i>Google Cloud KMS<em>7 keys</em></span>
+                </div>
+                <h4>Multi-cloud</h4>
+                <p>Unified inventory across AWS, Azure, and Google Cloud.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="phase-panel">
+            <div class="phase-head">
+              <span class="phase-badge phase-badge-alt">Phase 3</span>
+              <h3>Automated remediation</h3>
+            </div>
+            <div class="grid g2">
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln del">- ssl_ecdh_curve X25519;</span>
+                  <span class="ln add">+ X25519MLKEM768:X25519;</span>
+                </div>
+                <h4>Fix pull requests</h4>
+                <p>Automated config and library upgrades for PQ hybrids.</p>
+              </div>
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln v"><i></i>New RSA-1024 in prod</span>
+                  <span class="ln w"><i></i>api lost hybrid support</span>
+                </div>
+                <h4>Drift alerts</h4>
+                <p>Instant alerts when posture regresses on any endpoint.</p>
+              </div>
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln v"><i></i>payroll provider</span>
+                  <span class="ln h"><i></i>card processor<em>hybrid</em></span>
+                </div>
+                <h4>Vendor posture</h4>
+                <p>Track third-party TLS readiness across integrations.</p>
+              </div>
+              <div class="card card-compact">
+                <div class="il" aria-hidden="true">
+                  <span class="ln v">ECDHE<u class="w70"></u></span>
+                  <span class="ln h">Hybrid<u class="w22"></u></span>
+                </div>
+                <h4>Passive network</h4>
+                <p>Verify what internal traffic negotiates in reality.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05: START SCANNING / CTA -->
+  <section class="pg pg-end" id="p5">
+    <div class="wrap">
+      <div class="wide">
+        <div class="cta-panel">
+          <div class="cta-col">
+            <p class="tag">05 · Run your first assessment</p>
+            <h2>Scan a domain you own in minutes</h2>
+            <p class="sub">Run the single Go binary locally with zero database setup, or sign in to the enterprise dashboard for scheduled scans, team reports, and continuous history.</p>
+            <div class="cli-box">
+              <div class="cli-head">
+                <span class="mono">Terminal · CLI</span>
+                <button class="copy-btn" type="button" id="copy-cli" data-copy="cryptomap scan domain example.com --i-own-this --format cbom --out cbom.cdx.json">Copy command</button>
+              </div>
+              <pre><code>cryptomap scan domain example.com --i-own-this \
+  --format cbom --out cbom.cdx.json</code></pre>
+            </div>
+            <div class="cta-row">
+              <a class="btn-primary" href="/login">Sign in</a>
+              <a class="btn-secondary" href="#p2">Review sample report</a>
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <span class="kicker">Security &amp; Architecture Guarantees</span>
+            <ul class="sec-list">
+              <li><strong>Single Go binary, no external telemetry.</strong> Deploy inside your own VPC or air-gapped enclave.</li>
+              <li><strong>Zero secret collection.</strong> Collectors emit metadata only; private keys are never read or stored.</li>
+              <li><strong>Organization-scoped isolation.</strong> Every asset, scan run, and finding is strictly tenant-isolated.</li>
+              <li><strong>CI/CD gate ready.</strong> Fail builds on quantum-risk thresholds with <code>--fail-on high</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <footer class="foot">
+          <div class="foot-top">
+            <span class="brand-foot">Cryptomap</span>
+            <span class="foot-note">Only scan domains, cloud accounts, and repositories you own or are authorized to assess.</span>
+            <a class="foot-link" href="/login">Sign in</a>
+          </div>
+          <div class="contact-bar" aria-label="Contact information">
+            <span class="contact-item">
+              <span class="contact-lbl">LinkedIn</span>
+              <a href="https://www.linkedin.com/in/paragr" target="_blank" rel="noopener noreferrer">linkedin.com/in/paragr</a>
+            </span>
+            <span class="contact-item">
+              <span class="contact-lbl">Email</span>
+              <a href="mailto:parag.rahangdale@insead.edu">parag.rahangdale@insead.edu</a>
+              <span class="csep" aria-hidden="true">/</span>
+              <a href="mailto:parag.m.rahangdale@gmail.com">parag.m.rahangdale@gmail.com</a>
+            </span>
+            <span class="contact-item">
+              <span class="contact-lbl">Phone</span>
+              <a href="tel:+6589550138">+65 8955 0138 (SG)</a>
+              <span class="csep" aria-hidden="true">/</span>
+              <a href="tel:+918197475525">+91 81974 75525 (IN)</a>
+            </span>
+          </div>
+        </footer>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script src="/static/vendor/three.min.js"></script>

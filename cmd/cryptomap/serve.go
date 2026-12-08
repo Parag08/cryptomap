@@ -229,7 +229,7 @@ func newServeCmd() *cobra.Command {
 			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Pushes: pushes, Algorithms: reg, Logger: log, Now: time.Now}
 			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Tokens: authSvc, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{
-				Home: dashboard.Overview, ScansDone: stats.ScansDone,
+				Home: dashboard.Overview, ScansDone: stats.ScansDone, HomeAnalyticsID: srv.HomeAnalyticsID,
 				App: func(r chi.Router) {
 					api.Routes(r)
 					dashboard.Routes(r)

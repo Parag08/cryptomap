@@ -63,7 +63,7 @@ func newApp(t *testing.T, mod func(*httpapi.Options)) *app {
 		Logger: log, Ready: ready{}, Auth: svc,
 		Static: fstest.MapFS{
 			"css/app.css": {Data: []byte("body{}")},
-			"home.html":   {Data: []byte("<title>public homepage</title><!-- cryptomap:scans-done -->")},
+			"home.html":   {Data: []byte("<title>public homepage</title><!-- cryptomap:analytics --><!-- cryptomap:scans-done -->")},
 		},
 		SecretKey: bytes.Repeat([]byte{7}, 32), RequestTimeout: 5 * time.Second, MaxBodyBytes: 4096,
 	}
@@ -313,6 +313,55 @@ func TestHomepageScanCount(t *testing.T) {
 	plain := newApp(t, nil)
 	if page := body(t, plain.get("/", true)); strings.Contains(page, "cryptomap:scans-done") || strings.Contains(page, "completed") {
 		t.Errorf("no counter: %q", page)
+	}
+}
+
+func TestHomepageAnalytics(t *testing.T) {
+	// Default (unset): marker is removed and CSP stays strictly 'self'.
+	plain := newApp(t, nil)
+	res := plain.get("/", true)
+	page := body(t, res)
+	if strings.Contains(page, "cryptomap:analytics") || strings.Contains(page, "googletagmanager.com") {
+		t.Errorf("unset analytics leaked into page: %q", page)
+	}
+	if csp := res.Header.Get("Content-Security-Policy"); strings.Contains(csp, "googletagmanager.com") {
+		t.Errorf("unset analytics relaxed CSP: %q", csp)
+	}
+
+	// Valid GA4 ID injects gtag + same-origin analytics.js and scopes CSP to public "/".
+	ga := newApp(t, func(o *httpapi.Options) { o.HomeAnalyticsID = "G-CPDMHKP4J6" })
+	res = ga.get("/", true)
+	page = body(t, res)
+	if !strings.Contains(page, `https://www.googletagmanager.com/gtag/js?id=G-CPDMHKP4J6`) || !strings.Contains(page, `/static/js/analytics.js`) {
+		t.Errorf("GA4 tags missing: %q", page)
+	}
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "https://www.googletagmanager.com") || strings.Contains(csp, "unsafe-inline") {
+		t.Errorf("unexpected GA4 CSP: %q", csp)
+	}
+	// Signed-in Overview never loads GA4 or relaxes CSP.
+	ck := ga.signIn()
+	*ga.now = ga.now.Add(time.Minute)
+	authRes := ga.get("/", true, ck)
+	if csp := authRes.Header.Get("Content-Security-Policy"); strings.Contains(csp, "googletagmanager.com") {
+		t.Errorf("signed-in page relaxed CSP: %q", csp)
+	}
+
+	// Valid GTM ID injects gtm.js.
+	gtm := newApp(t, func(o *httpapi.Options) { o.HomeAnalyticsID = "GTM-W84BRCLF" })
+	page = body(t, gtm.get("/", true))
+	if !strings.Contains(page, `https://www.googletagmanager.com/gtm.js?id=GTM-W84BRCLF`) {
+		t.Errorf("GTM tag missing: %q", page)
+	}
+
+	// Malformed ID is rejected and never injected.
+	bad := newApp(t, func(o *httpapi.Options) { o.HomeAnalyticsID = `G-123"><script>alert(1)</script>` })
+	res = bad.get("/", true)
+	page = body(t, res)
+	if strings.Contains(page, "alert(1)") || strings.Contains(page, "googletagmanager.com") {
+		t.Errorf("malformed analytics ID injected: %q", page)
+	}
+	if csp := res.Header.Get("Content-Security-Policy"); strings.Contains(csp, "googletagmanager.com") {
+		t.Errorf("malformed analytics ID relaxed CSP: %q", csp)
 	}
 }
 
