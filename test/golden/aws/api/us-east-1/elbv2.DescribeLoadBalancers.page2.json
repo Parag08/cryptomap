@@ -1,0 +1,15 @@
+{
+  "LoadBalancers": [
+    {
+      "LoadBalancerArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/dns-over-tls/2f1e0d9c8b7a6f5e",
+      "DNSName": "dns-over-tls-2f1e0d9c8b7a6f5e.elb.us-east-1.amazonaws.com",
+      "LoadBalancerName": "dns-over-tls",
+      "Scheme": "internal",
+      "Type": "network",
+      "State": {
+        "Code": "active"
+      },
+      "IpAddressType": "ipv4"
+    }
+  ]
+}

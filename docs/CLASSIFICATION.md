@@ -125,13 +125,16 @@ Rules the loader (`internal/core/classify`) applies:
 | KMS `SYMMETRIC_DEFAULT` | aes-256-gcm, safe |
 | KMS `RSA_2048/3072/4096` | rsa (+bits), vulnerable |
 | KMS `ECC_NIST_P256/P384/P521`, `ECC_SECG_P256K1` | ecdsa (+curve), vulnerable |
+| KMS `ECC_NIST_EDWARDS25519` | ed25519, vulnerable |
+| KMS `SM2` (China regions) | sm2, vulnerable |
 | KMS `ML_DSA_44/65/87` | ml-dsa-*, safe |
+| KMS `ML_KEM_512/768/1024` | mlkem*, safe |
 | KMS `HMAC_*` | hmac-sha*, safe |
 | ACM `RSA_1024/2048/3072/4096` | rsa (+bits), vulnerable |
 | ACM `EC_prime256v1/secp384r1/secp521r1` | ecdsa (+curve), vulnerable |
 | ELBv2 policy containing PQ (e.g. names with `-PQ-`) | key exchange hybrid; confirm via `DescribeSSLPolicies` and the external TLS probe |
 
-Verify current AWS enum values against the SDK during implementation; add any new ones as aliases.
+These are every value of the SDK's `kms` `KeySpec` and `acm` `KeyAlgorithm` enums. A test in `internal/collector/aws` resolves each one, so an SDK upgrade that adds a value fails until it has an alias here.
 
 ## Context and how status is applied
 

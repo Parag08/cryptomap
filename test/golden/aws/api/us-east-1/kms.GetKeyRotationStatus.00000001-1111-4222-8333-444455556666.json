@@ -1,0 +1,5 @@
+{
+  "KeyId": "00000001-1111-4222-8333-444455556666",
+  "KeyRotationEnabled": true,
+  "RotationPeriodInDays": 365
+}

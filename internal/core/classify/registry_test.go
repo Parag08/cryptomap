@@ -75,6 +75,7 @@ var registryTable = []struct {
 	}},
 	{"ed25519", vulnerable, model.PurposeSignature, []string{"ssh-ed25519", "Ed25519", "EdDSA"}},
 	{"ed448", vulnerable, model.PurposeSignature, []string{"Ed448"}},
+	{"sm2", vulnerable, model.PurposeSignature, []string{"SM2", "SM2DSA"}},
 	{"dsa", vulnerable, model.PurposeSignature, []string{"ssh-dss", "DSA"}},
 	{"ml-dsa-44", safe, model.PurposeSignature, []string{"ML-DSA-44", "ML_DSA_44", "id-ml-dsa-44"}},
 	{"ml-dsa-65", safe, model.PurposeSignature, []string{"ML-DSA-65", "ML_DSA_65", "id-ml-dsa-65"}},

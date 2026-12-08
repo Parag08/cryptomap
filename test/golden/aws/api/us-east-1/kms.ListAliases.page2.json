@@ -1,0 +1,10 @@
+{
+  "Aliases": [
+    {
+      "AliasName": "alias/ledger",
+      "AliasArn": "arn:aws:kms:us-east-1:123456789012:alias/ledger",
+      "TargetKeyId": "00000001-1111-4222-8333-444455556666"
+    }
+  ],
+  "Truncated": false
+}

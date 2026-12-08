@@ -1,0 +1,41 @@
+{
+  "SslPolicies": [
+    {
+      "Name": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+      "SslProtocols": [
+        "TLSv1.2",
+        "TLSv1.3"
+      ],
+      "SupportedLoadBalancerTypes": [
+        "application",
+        "network"
+      ],
+      "Ciphers": [
+        {
+          "Name": "TLS_AES_128_GCM_SHA256",
+          "Priority": 1
+        },
+        {
+          "Name": "TLS_AES_256_GCM_SHA384",
+          "Priority": 2
+        },
+        {
+          "Name": "ECDHE-ECDSA-AES128-GCM-SHA256",
+          "Priority": 3
+        },
+        {
+          "Name": "ECDHE-RSA-AES128-GCM-SHA256",
+          "Priority": 4
+        },
+        {
+          "Name": "ECDHE-ECDSA-AES256-GCM-SHA384",
+          "Priority": 5
+        },
+        {
+          "Name": "ECDHE-RSA-AES256-GCM-SHA384",
+          "Priority": 6
+        }
+      ]
+    }
+  ]
+}

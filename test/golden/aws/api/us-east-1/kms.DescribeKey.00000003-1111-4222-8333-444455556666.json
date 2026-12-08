@@ -1,0 +1,17 @@
+{
+  "KeyMetadata": {
+    "AWSAccountId": "123456789012",
+    "KeyId": "00000003-1111-4222-8333-444455556666",
+    "Arn": "arn:aws:kms:us-east-1:123456789012:key/00000003-1111-4222-8333-444455556666",
+    "CreationDate": "2023-03-14T09:26:53Z",
+    "Enabled": true,
+    "Description": "Default key that protects my RDS database volumes when no other key is defined",
+    "KeyUsage": "ENCRYPT_DECRYPT",
+    "KeyState": "Enabled",
+    "Origin": "AWS_KMS",
+    "KeyManager": "AWS",
+    "CustomerMasterKeySpec": "SYMMETRIC_DEFAULT",
+    "KeySpec": "SYMMETRIC_DEFAULT",
+    "MultiRegion": false
+  }
+}

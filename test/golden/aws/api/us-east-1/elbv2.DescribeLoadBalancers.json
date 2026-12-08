@@ -1,0 +1,16 @@
+{
+  "LoadBalancers": [
+    {
+      "LoadBalancerArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+      "DNSName": "web-1234567890.us-east-1.elb.amazonaws.com",
+      "LoadBalancerName": "web",
+      "Scheme": "internet-facing",
+      "Type": "application",
+      "State": {
+        "Code": "active"
+      },
+      "IpAddressType": "ipv4"
+    }
+  ],
+  "NextMarker": "page2"
+}

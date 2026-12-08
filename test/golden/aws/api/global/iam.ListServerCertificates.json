@@ -1,0 +1,14 @@
+{
+  "ServerCertificateMetadataList": [
+    {
+      "Arn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+      "Path": "/",
+      "ServerCertificateName": "legacy-elb",
+      "ServerCertificateId": "ASCAEXAMPLELEGACY",
+      "UploadDate": "2019-05-02T10:11:12Z",
+      "Expiration": "2036-12-04T00:00:00Z"
+    }
+  ],
+  "IsTruncated": true,
+  "Marker": "page2"
+}

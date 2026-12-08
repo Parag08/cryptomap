@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "domainName": "legacy-api.example.com",
+      "certificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+      "distributionDomainName": "d3333333abcdef.cloudfront.net",
+      "endpointConfiguration": {
+        "types": [
+          "EDGE"
+        ]
+      },
+      "domainNameStatus": "AVAILABLE",
+      "securityPolicy": "TLS_1_0"
+    }
+  ]
+}

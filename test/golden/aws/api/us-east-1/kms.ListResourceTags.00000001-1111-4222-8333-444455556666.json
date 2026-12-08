@@ -1,0 +1,13 @@
+{
+  "Tags": [
+    {
+      "TagKey": "Owner",
+      "TagValue": "payments"
+    },
+    {
+      "TagKey": "env",
+      "TagValue": "prod"
+    }
+  ],
+  "Truncated": false
+}

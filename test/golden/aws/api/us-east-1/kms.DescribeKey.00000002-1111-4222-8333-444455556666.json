@@ -1,0 +1,17 @@
+{
+  "KeyMetadata": {
+    "AWSAccountId": "123456789012",
+    "KeyId": "00000002-1111-4222-8333-444455556666",
+    "Arn": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666",
+    "CreationDate": "2023-03-14T09:26:53Z",
+    "Enabled": true,
+    "Description": "Token signing",
+    "KeyUsage": "SIGN_VERIFY",
+    "KeyState": "Enabled",
+    "Origin": "AWS_KMS",
+    "KeyManager": "CUSTOMER",
+    "CustomerMasterKeySpec": "RSA_2048",
+    "KeySpec": "RSA_2048",
+    "MultiRegion": false
+  }
+}
