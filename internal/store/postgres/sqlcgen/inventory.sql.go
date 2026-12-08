@@ -565,13 +565,14 @@ func (q *Queries) ListCryptoUses(ctx context.Context, arg ListCryptoUsesParams) 
 const listEvidence = `-- name: ListEvidence :many
 SELECT e.id, e.crypto_use_id, e.source, e.observation_id, e.observed_at, e.excerpt, e.seq FROM evidence e
 JOIN crypto_uses u ON u.id = e.crypto_use_id
-WHERE u.org_id = $1 AND e.crypto_use_id = $2
+WHERE u.org_id = $1
+  AND ($2::uuid IS NULL OR e.crypto_use_id = $2::uuid)
 ORDER BY e.seq
 `
 
 type ListEvidenceParams struct {
 	OrgID       uuid.UUID
-	CryptoUseID uuid.UUID
+	CryptoUseID *uuid.UUID
 }
 
 func (q *Queries) ListEvidence(ctx context.Context, arg ListEvidenceParams) ([]Evidence, error) {

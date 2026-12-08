@@ -1,6 +1,6 @@
-# CLI output schema
+# Output schema
 
-`cryptomap scan domain … --format json` writes one JSON object. This page is its contract; the Go types are in `internal/export/report.go` and `internal/core/inventory`.
+`cryptomap scan domain … --format json` writes one JSON object, and the server's `GET /api/v1/export/findings.json` writes the same object for everything the organization has stored. The other export formats, CSV and CBOM, are described [at the end](#csv-format). This page is its contract; the Go types are in `internal/export/report.go` and `internal/core/inventory`.
 
 Rules that hold for every report:
 
@@ -92,6 +92,17 @@ At most one per asset and rule.
 | `wave` | string | `now`, `next` or `blocked` |
 | `title`, `recommendation` | string | What is wrong and what to do |
 | `crypto_uses[]` | `{asset, algorithm, purpose, context}` | The uses that triggered the rule; empty for rules about the asset itself (an expired certificate) |
+| `status` | string, optional | `open` or `accepted`. Only in the server export; a finding of a fresh CLI scan has none and is open. Resolved findings are not exported |
+
+## Server export
+
+`GET /api/v1/export/findings.json` (and the Exports page) writes this report for the organization's stored inventory as it is now, not for one scan:
+
+- `scan.target` is the organization's name and `scan.target_kind` is `organization`.
+- `scan.started_at` and `scan.finished_at` are both the time of the export.
+- `scan.collectors` lists the collectors the stored evidence came from.
+- `scan.hosts_discovered` is `null` and `errors` is `[]`: both belong to a single run (see the scan's page in the dashboard).
+- `findings[]` holds open and accepted findings, each with `status`.
 
 ## `errors[]`
 
@@ -117,3 +128,35 @@ A host that could not be scanned, or an observation the core could not read. The
 ## Table format
 
 `--format table` (the default) is for people and is not a stable contract: a summary (target, both readiness scores, crypto uses per status, findings per severity), the findings sorted by risk, then the errors.
+
+## CSV format
+
+`--format csv` and `GET /api/v1/export/findings.csv` write the findings only: a header row, then one row per finding in the report's order (highest risk first). RFC 4180, UTF-8, CRLF line ends.
+
+| Column | Meaning |
+|---|---|
+| `asset_type`, `asset` | The asset's type and natural key |
+| `asset_name`, `exposure` | Its display name and exposure |
+| `rule_id`, `kind`, `severity`, `risk_score`, `wave`, `title`, `recommendation` | As in `findings[]` |
+| `status` | `open` or `accepted` |
+| `algorithms` | The algorithms of the uses that triggered the rule, separated by spaces |
+
+Host names and certificate fields are chosen by whoever runs the scanned server, so a text cell that starts with `=`, `+`, `-`, `@`, a tab or a line break is prefixed with an apostrophe: a spreadsheet then shows it as text instead of running it as a formula. Numbers are left as numbers. Columns are only ever added at the end.
+
+## CBOM format
+
+`--format cbom` and `GET /api/v1/export/cbom` write a CycloneDX 1.6 JSON document (`internal/export/cbom.go`). A test validates it against the official schema vendored in `test/schemas/`.
+
+| Inventory | CycloneDX component |
+|---|---|
+| Endpoint | `cryptographic-asset`, `assetType: protocol`. `protocolProperties.type` is `tls` (also for mail with STARTTLS) or `ssh`, `other` for a mail server without STARTTLS, `unknown` when the scan could not tell; `version` is the highest TLS version the endpoint accepts; `cipherSuites` lists each cipher suite the endpoint negotiated, by its name, with the key exchange of that handshake (none for a mail server without STARTTLS). Algorithms that were only offered are in `dependencies` |
+| Certificate | `cryptographic-asset`, `assetType: certificate`, with `subjectName`, `issuerName`, `notValidBefore`, `notValidAfter`, `signatureAlgorithmRef` and `subjectPublicKeyRef` |
+| Key | `cryptographic-asset`, `assetType: related-crypto-material`, `type: public-key`, with `size` and `algorithmRef` (the public-key algorithm of the certificate that holds it). Only public keys are ever recorded |
+| Algorithm (one per distinct algorithm, e.g. `rsa-2048`) | `cryptographic-asset`, `assetType: algorithm`, with `primitive`, `parameterSetIdentifier` (key size), `curve` and `nistQuantumSecurityLevel` from `data/algorithms.yaml`. `evidence.occurrences` lists every asset that uses it |
+| Any other asset (a repository, a cloud resource) | `application`, with dependencies on its algorithms |
+
+- `bom-ref` is `asset:<type>:<natural key>` for an asset and `algorithm:<id>` for an algorithm, so references are stable between exports.
+- `dependencies` link an endpoint to the certificate it presents and the algorithms it uses, and a certificate to its key, its issuer and its algorithms.
+- `nistQuantumSecurityLevel` is 0 for an algorithm a quantum computer breaks, the registry's `nist_level` where it has one, and absent otherwise (including algorithms the registry does not know).
+- Properties named `cryptomap:*` carry what CycloneDX has no field for: the asset type, natural key and exposure, and an algorithm's quantum status (`vulnerable`, `weakened`, `safe`, `hybrid`, `unknown`).
+- `serialNumber` is derived from the target and the time of the report, so rendering one report twice gives the same document. Findings and risk scores are not part of a CBOM; use the JSON or CSV export for those.

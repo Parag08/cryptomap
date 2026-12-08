@@ -63,6 +63,7 @@ Rules the loader (`internal/core/classify`) applies:
 - `parameterized: bits` or `curve` marks an entry whose key size or curve varies. The value comes from the collector's hint (a certificate's measured key size) or, failing that, from `alias_params`. Curve spellings are mapped to one name by the top-level `curves:` list.
 - The top-level `markers:` list names values that appear in a protocol's algorithm lists but are signalling, not algorithms (SSH `ext-info-s`, `kex-strict-s-v00@openssh.com`). Normalizers skip them, so they do not become `unknown` findings.
 - `hygiene: low | broken` marks classical weakness and `deprecated: true` marks a pre-standard draft; the finding rules use both.
+- `primitive` and `nist_level` are read only by the CBOM export. `primitive` is the CycloneDX 1.6 primitive (`kem`, `ae`, `block-cipher`, `stream-cipher`, `pke`, ...) for an entry whose purpose does not say it; without it a key exchange is `key-agree`, and a signature, hash or MAC is itself. `nist_level` is the NIST post-quantum security category, 1 to 5. An entry with status `vulnerable` and no level is exported as level 0.
 - Startup fails, listing every problem, on a duplicate id, a duplicate alias or prefix, or an unknown status, purpose or field.
 - `version` must be raised whenever a status changes; it is stored with every crypto use.
 

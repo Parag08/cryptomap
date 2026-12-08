@@ -5,6 +5,9 @@
 #   resolves too.
 # - prefixes match any spelling that starts with them, after exact aliases.
 # - alias_params are aliases that also carry the parameter (key size or curve).
+# - primitive is the CycloneDX primitive for the CBOM export, where the purpose
+#   does not say it (kem, ae, block-cipher, stream-cipher, pke); nist_level is
+#   the NIST post-quantum security category, 1 to 5.
 # - Bump version whenever a status changes, so stored results can be recomputed.
 version: 1
 
@@ -29,6 +32,8 @@ algorithms:
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 3
     aliases: [X25519MLKEM768, "0x11ec"]
     standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
     recommendation: "Already quantum-safe for key exchange. Keep."
@@ -36,6 +41,8 @@ algorithms:
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 3
     aliases: ["0x11eb"]
     standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
     recommendation: "Already quantum-safe for key exchange. Keep."
@@ -43,6 +50,8 @@ algorithms:
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 5
     aliases: ["0x11ed"]
     standards: [FIPS-203, draft-ietf-tls-ecdhe-mlkem]
     recommendation: "Already quantum-safe for key exchange. Keep."
@@ -50,6 +59,8 @@ algorithms:
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 3
     deprecated: true
     aliases: ["0x6399"]
     standards: [draft-tls-westerbaan-xyber768d00]
@@ -58,42 +69,55 @@ algorithms:
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 3
     standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
     recommendation: "Already quantum-safe for key exchange. Keep."
   - id: mlkem768nistp256-sha256
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 3
     standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
     recommendation: "Already quantum-safe for key exchange. Keep."
   - id: mlkem1024nistp384-sha384
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
+    nist_level: 5
     standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
     recommendation: "Already quantum-safe for key exchange. Keep."
   - id: sntrup761x25519-sha512
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
+    primitive: kem
     aliases: ["sntrup761x25519-sha512@openssh.com"]
     recommendation: "Quantum-safe. Prefer mlkem768x25519-sha256 where OpenSSH 9.9+ is available."
   - id: mlkem512
     family: ml-kem
     purpose: key-exchange
     status: safe
+    primitive: kem
+    nist_level: 1
     aliases: [ML-KEM-512, ML_KEM_512, "0x0200"]
     standards: [FIPS-203]
   - id: mlkem768
     family: ml-kem
     purpose: key-exchange
     status: safe
+    primitive: kem
+    nist_level: 3
     aliases: [ML-KEM-768, ML_KEM_768, "0x0201"]
     standards: [FIPS-203]
   - id: mlkem1024
     family: ml-kem
     purpose: key-exchange
     status: safe
+    primitive: kem
+    nist_level: 5
     aliases: [ML-KEM-1024, ML_KEM_1024, "0x0202"]
     standards: [FIPS-203]
 
@@ -159,6 +183,7 @@ algorithms:
     family: rsa
     purpose: key-exchange
     status: vulnerable
+    primitive: pke
     prefixes: [TLS_RSA_WITH_]
     recommendation: "Disable static RSA key transport; it has no forward secrecy. Use TLS 1.3 with a hybrid group."
 
@@ -263,18 +288,21 @@ algorithms:
     family: ml-dsa
     purpose: signature
     status: safe
+    nist_level: 2
     aliases: [ML_DSA_44, id-ml-dsa-44, MLDSA44]
     standards: [FIPS-204]
   - id: ml-dsa-65
     family: ml-dsa
     purpose: signature
     status: safe
+    nist_level: 3
     aliases: [ML_DSA_65, id-ml-dsa-65, MLDSA65]
     standards: [FIPS-204]
   - id: ml-dsa-87
     family: ml-dsa
     purpose: signature
     status: safe
+    nist_level: 5
     aliases: [ML_DSA_87, id-ml-dsa-87, MLDSA87]
     standards: [FIPS-204]
   - id: slh-dsa
@@ -320,70 +348,94 @@ algorithms:
     family: aes
     purpose: encryption
     status: weakened
+    primitive: ae
+    nist_level: 1
     aliases: [AES128-GCM, AES_128_GCM, "aes128-gcm@openssh.com"]
     recommendation: "Move to AES-256 when convenient."
   - id: aes-128-cbc
     family: aes
     purpose: encryption
     status: weakened
+    primitive: block-cipher
+    nist_level: 1
     aliases: [AES128-CBC, AES_128_CBC]
     recommendation: "Move to AES-256-GCM when convenient."
   - id: aes-128-ccm
     family: aes
     purpose: encryption
     status: weakened
+    primitive: ae
+    nist_level: 1
     aliases: [AES128-CCM, AES_128_CCM]
     recommendation: "Move to AES-256 when convenient."
   - id: aes-128-ctr
     family: aes
     purpose: encryption
     status: weakened
+    primitive: block-cipher
+    nist_level: 1
     aliases: [aes128-ctr]
     recommendation: "Move to AES-256 when convenient."
   - id: aes-192-gcm
     family: aes
     purpose: encryption
     status: safe
+    primitive: ae
+    nist_level: 3
     aliases: [AES_192_GCM]
   - id: aes-192-cbc
     family: aes
     purpose: encryption
     status: safe
+    primitive: block-cipher
+    nist_level: 3
     aliases: [aes192-cbc]
   - id: aes-192-ctr
     family: aes
     purpose: encryption
     status: safe
+    primitive: block-cipher
+    nist_level: 3
     aliases: [aes192-ctr]
   - id: aes-256-gcm
     family: aes
     purpose: [encryption, key-wrap]
     status: safe
+    primitive: ae
+    nist_level: 5
     aliases: [AES256-GCM, AES_256_GCM, "aes256-gcm@openssh.com", SYMMETRIC_DEFAULT]
   - id: aes-256-cbc
     family: aes
     purpose: encryption
     status: safe
+    primitive: block-cipher
+    nist_level: 5
     aliases: [AES256-CBC, AES_256_CBC]
   - id: aes-256-ccm
     family: aes
     purpose: encryption
     status: safe
+    primitive: ae
+    nist_level: 5
     aliases: [AES256-CCM, AES_256_CCM]
   - id: aes-256-ctr
     family: aes
     purpose: encryption
     status: safe
+    primitive: block-cipher
+    nist_level: 5
     aliases: [aes256-ctr]
   - id: chacha20-poly1305
     family: chacha20
     purpose: encryption
     status: safe
+    primitive: ae
     aliases: [CHACHA20_POLY1305, "chacha20-poly1305@openssh.com"]
   - id: 3des
     family: des
     purpose: encryption
     status: weakened
+    primitive: block-cipher
     hygiene: broken
     aliases: [3DES_EDE_CBC, 3des-cbc, DES-EDE3-CBC, TripleDES]
     recommendation: "3DES is broken classically. Replace with AES-256-GCM now."
@@ -391,6 +443,7 @@ algorithms:
     family: des
     purpose: encryption
     status: weakened
+    primitive: block-cipher
     hygiene: broken
     aliases: [DES-CBC, DES_CBC]
     recommendation: "DES is broken classically. Replace with AES-256-GCM now."
@@ -398,6 +451,7 @@ algorithms:
     family: rc4
     purpose: encryption
     status: weakened
+    primitive: stream-cipher
     hygiene: broken
     aliases: [RC4_128, arcfour, arcfour128, arcfour256]
     recommendation: "RC4 is broken classically. Replace with AES-256-GCM now."
@@ -426,29 +480,35 @@ algorithms:
     family: sha2
     purpose: hash
     status: safe
+    nist_level: 2
     aliases: [SHA-256]
   - id: sha384
     family: sha2
     purpose: hash
     status: safe
+    nist_level: 4
     aliases: [SHA-384]
   - id: sha512
     family: sha2
     purpose: hash
     status: safe
+    nist_level: 5
     aliases: [SHA-512]
   - id: sha3-256
     family: sha3
     purpose: hash
     status: safe
+    nist_level: 2
   - id: sha3-384
     family: sha3
     purpose: hash
     status: safe
+    nist_level: 4
   - id: sha3-512
     family: sha3
     purpose: hash
     status: safe
+    nist_level: 5
 
   # --- MACs ---
   - id: hmac-sha1

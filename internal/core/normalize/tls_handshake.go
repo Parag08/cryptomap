@@ -1,6 +1,7 @@
 package normalize
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -79,18 +80,33 @@ func (n *Normalizer) tlsEndpoint(o model.Observation, index int, p payload.TLSHa
 	if p.DefaultNegotiation != nil {
 		negotiations = append([]payload.Negotiation{*p.DefaultNegotiation}, negotiations...)
 	}
-	for _, d := range negotiations {
-		excerpt := map[string]any{"version": d.Version, "cipher": d.Cipher, "group": d.Group}
-		switch {
-		case d.Group != "":
-			a, _ := n.reg.Resolve(d.Group, classify.Hints{})
-			b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextNegotiated, o, index, excerpt))
-		case d.Cipher != "":
-			// No group: the cipher suite itself names the key exchange
-			// (static RSA key transport).
-			a, _ := n.reg.Resolve(d.Cipher, classify.Hints{})
-			b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextNegotiated, o, index, excerpt))
+	// With no group, the cipher suite itself names the key exchange (static
+	// RSA key transport).
+	kex := func(d payload.Negotiation) (classify.Algorithm, bool) {
+		if d.Group == "" && d.Cipher == "" {
+			return classify.Algorithm{}, false
 		}
+		a, _ := n.reg.Resolve(cmp.Or(d.Group, d.Cipher), classify.Hints{})
+		return a, true
+	}
+	// Handshakes that agree on a key exchange are one crypto use, which
+	// keeps one excerpt: it lists every cipher suite they chose.
+	ciphers := map[string][]string{}
+	for _, d := range negotiations {
+		if a, ok := kex(d); ok && d.Cipher != "" && !slices.Contains(ciphers[a.Qualified()], d.Cipher) {
+			ciphers[a.Qualified()] = append(ciphers[a.Qualified()], d.Cipher)
+		}
+	}
+	for _, d := range negotiations {
+		a, ok := kex(d)
+		if !ok {
+			continue
+		}
+		excerpt := map[string]any{"version": d.Version, "cipher": d.Cipher, "group": d.Group}
+		if all := slices.Sorted(slices.Values(ciphers[a.Qualified()])); len(all) > 1 {
+			excerpt["ciphers"] = all
+		}
+		b.Uses = append(b.Uses, n.use(ref, a, model.PurposeKeyExchange, model.ContextNegotiated, o, index, excerpt))
 	}
 	return b, nil
 }

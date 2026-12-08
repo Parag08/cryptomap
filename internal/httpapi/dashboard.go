@@ -54,6 +54,7 @@ const (
 	findingsPath = "/findings"
 	assetsPath   = "/assets"
 	roadmapPath  = "/roadmap"
+	exportsPath  = "/exports"
 )
 
 // Routes registers the pages. The router it is given already requires a
@@ -72,6 +73,7 @@ func (d *Dashboard) Routes(r chi.Router) {
 	r.Get(assetsPath+"/{id}", d.asset)
 	r.Post(assetsPath+"/{id}", d.updateAsset)
 	r.Get(roadmapPath, d.roadmap)
+	r.Get(exportsPath, d.exports)
 }
 
 // shell builds the frame of a page. A failure to read the last scan only
@@ -536,6 +538,20 @@ func (d *Dashboard) Overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.render(w, r, http.StatusOK, web.Overview(web.OverviewView{Shell: shell, Summary: sum}))
+}
+
+func (d *Dashboard) exports(w http.ResponseWriter, r *http.Request) {
+	shell, id := d.shell(r, exportsPath, "")
+	sum, err := d.Readiness.Summary(r.Context(), id.OrgID)
+	if err != nil {
+		d.userError(w, r, err)
+		return
+	}
+	v := web.ExportsView{Shell: shell, Assets: sum.Assets, CBOM: ExportCBOMPath, JSON: ExportJSONPath, CSV: ExportCSVPath}
+	if n := len(sum.Trend); n > 0 {
+		v.AsOf = &sum.Trend[n-1].At
+	}
+	d.render(w, r, http.StatusOK, web.Exports(v))
 }
 
 func (d *Dashboard) roadmap(w http.ResponseWriter, r *http.Request) {

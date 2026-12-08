@@ -93,8 +93,8 @@ UI calls `internal/service`, the same layer as the API (no duplicated queries). 
 
 ### Week 2 exit checklist
 
-- [ ] Postgres + memory stores pass conformance, including idempotency and resolution
+- [x] Postgres + memory stores pass conformance, including idempotency and resolution
 - [ ] Domain scan works from the dashboard, the API and the CLI with the same results
-- [ ] CBOM validates against the CycloneDX 1.6 schema
-- [ ] Contract tests green for every endpoint
-- [ ] `.env.example` updated; docs and `docs/decisions/` updated for any changed decision
+- [x] CBOM validates against the CycloneDX 1.6 schema
+- [x] Contract tests green for every endpoint
+- [x] `.env.example` updated; docs and `docs/decisions/` updated for any changed decision

@@ -56,7 +56,7 @@ cryptomap/
 │   ├── auth/                 # users, password hashing, sessions, API tokens
 │   ├── service/              # use cases shared by the JSON API and the dashboard
 │   ├── jobs/                 # river workers
-│   ├── export/               # cyclonedx/, csv/, json/
+│   ├── export/               # report (JSON), table, CSV and CycloneDX CBOM writers
 │   ├── httpapi/              # handlers, middleware (call service/, never the store directly)
 │   ├── web/                  # templ components, static css/js
 │   └── secrets/              # AES-256-GCM encryption for stored connector credentials
@@ -380,8 +380,11 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 | POST | `/api/v1/findings/{id}/accept` | Accept a finding with a note and expiry |
 | GET | `/api/v1/findings` | Filterable, sortable by risk |
 | GET | `/api/v1/summary` | Readiness scores, status breakdown, per-source and per-surface scores, top priorities, quick wins, trend |
-| GET | `/api/v1/export/cbom` | CycloneDX 1.6 JSON (W2-08) |
-| GET | `/api/v1/export/findings.csv` | CSV (W2-08) |
+| GET | `/api/v1/export/cbom` | The stored inventory as CycloneDX 1.6 JSON |
+| GET | `/api/v1/export/findings.json` | The stored inventory and findings in the schema of the CLI report |
+| GET | `/api/v1/export/findings.csv` | Open and accepted findings as CSV |
+
+The three exports are generated on request from the inventory as it is now (`service.Readiness.Estate`), sent as downloads, and described in `docs/output-schema.md`.
 
 Rules that hold for every `/api/` endpoint:
 

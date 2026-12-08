@@ -48,6 +48,8 @@ func (e *exitCodeError) Unwrap() error { return e.err }
 const (
 	formatTable = "table"
 	formatJSON  = "json"
+	formatCBOM  = "cbom"
+	formatCSV   = "csv"
 )
 
 func newScanCmd() *cobra.Command {
@@ -60,6 +62,8 @@ func newScanCmd() *cobra.Command {
 	cmd.AddCommand(newScanDomainCmd())
 	return cmd
 }
+
+var formats = []string{formatTable, formatJSON, formatCBOM, formatCSV}
 
 type scanFlags struct {
 	hostsFile string
@@ -75,7 +79,7 @@ type scanFlags struct {
 func newScanDomainCmd() *cobra.Command {
 	var f scanFlags
 	cmd := &cobra.Command{
-		Use:   "domain <root> --i-own-this [--hosts file] [--discover] [--ports 443,8443] [--format table|json] [--out file] [--fail-on high]",
+		Use:   "domain <root> --i-own-this [--hosts file] [--discover] [--ports 443,8443] [--format table|json|cbom|csv] [--out file] [--fail-on high]",
 		Short: "Probe the TLS, SSH and mail endpoints of a domain you own",
 		Long: `Connects to each endpoint, records the key exchange, protocol versions and
 certificate chain it offers, and reports what a quantum computer will break,
@@ -98,7 +102,9 @@ probed on the mail ports as well.
 
 Output. --format table (the default) prints a summary and the findings,
 highest risk first. --format json prints the full inventory; its schema is
-in docs/output-schema.md. --out writes the report to a file instead of
+in docs/output-schema.md. --format cbom prints it as a CycloneDX 1.6
+cryptography bill of materials, --format csv the findings as CSV with a
+header row. --out writes the report to a file instead of
 standard output. Logs go to standard error.
 
 Storing. With --db, or whenever CRYPTOMAP_DATABASE_URL is set, the scan is
@@ -131,7 +137,7 @@ and CRYPTOMAP_SCAN_MAX_HOSTS (see .env.example).`,
 	cmd.Flags().BoolVar(&f.owned, "i-own-this", false, "confirm you own, or are authorized to assess, every host scanned")
 	cmd.Flags().BoolVar(&f.db, "db", false, "also store the scan in the database at CRYPTOMAP_DATABASE_URL (default: on when that variable is set)")
 	cmd.Flags().StringVar(&f.out, "out", "", "write the report to this file instead of standard output")
-	cmd.Flags().StringVar(&f.format, "format", formatTable, "table or json")
+	cmd.Flags().StringVar(&f.format, "format", formatTable, "table, json, cbom or csv")
 	cmd.Flags().StringSliceVar(&f.failOn, "fail-on", nil, "exit 2 when a finding has this severity or worse, or this rule id")
 	return cmd
 }
@@ -142,8 +148,8 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 		return fmt.Errorf("%w: pass --i-own-this to confirm you own, or are authorized to assess, %s and every host in --hosts",
 			collector.ErrOwnershipNotProven, root)
 	}
-	if f.format != formatTable && f.format != formatJSON {
-		return fmt.Errorf("--format must be %s or %s, got %q", formatTable, formatJSON, f.format)
+	if !slices.Contains(formats, f.format) {
+		return fmt.Errorf("--format must be one of %s, got %q", strings.Join(formats, ", "), f.format)
 	}
 	// pflag turns --fail-on "" into an empty list, which would gate nothing.
 	if cmd.Flags().Changed("fail-on") && len(f.failOn) == 0 {
@@ -253,7 +259,7 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	}
 
 	rep := export.NewReport(res)
-	if err := writeReport(cmd.OutOrStdout(), f, rep); err != nil {
+	if err := writeReport(cmd.OutOrStdout(), f, rep, reg); err != nil {
 		return err
 	}
 	if err := res.Checked(); err != nil {
@@ -351,11 +357,16 @@ func readHosts(path string) ([]string, error) {
 
 // writeReport renders the report and writes it to --out or to stdout. The
 // file is written only once the report rendered completely.
-func writeReport(stdout io.Writer, f scanFlags, rep export.Report) error {
+func writeReport(stdout io.Writer, f scanFlags, rep export.Report, algs export.Algorithms) error {
 	var buf bytes.Buffer
 	render := export.WriteTable
-	if f.format == formatJSON {
+	switch f.format {
+	case formatJSON:
 		render = export.WriteJSON
+	case formatCSV:
+		render = export.WriteCSV
+	case formatCBOM:
+		render = func(w io.Writer, rep export.Report) error { return export.WriteCBOM(w, rep, algs) }
 	}
 	if err := render(&buf, rep); err != nil {
 		return err

@@ -44,7 +44,7 @@ func TestScanDomainRefusals(t *testing.T) {
 		{"no domain", []string{"--i-own-this"}, nil, "accepts 1 arg"},
 		{"two domains", []string{"a.example.com", "b.example.com", "--i-own-this"}, nil, "accepts 1 arg"},
 		{"not a domain", []string{"https://example.com/", "--i-own-this"}, nil, "is not a domain name"},
-		{"unknown format", []string{"example.com", "--i-own-this", "--format", "xml"}, nil, "--format must be table or json"},
+		{"unknown format", []string{"example.com", "--i-own-this", "--format", "xml"}, nil, "--format must be one of table, json, cbom, csv"},
 		{"unknown fail-on", []string{"example.com", "--i-own-this", "--fail-on", "severe"}, nil, `--fail-on "severe" is neither`},
 		// An unset CI variable must not switch the gate off.
 		{"empty fail-on", []string{"example.com", "--i-own-this", "--fail-on", ""}, nil, "--fail-on is empty"},
@@ -116,10 +116,10 @@ func TestScanHelpIsComplete(t *testing.T) {
 
 func TestParseFailOn(t *testing.T) {
 	rules := []string{"pq.kex.classical-only", "hygiene.cert.expired"}
-	finding := func(rule string, s model.Severity) inventory.Finding {
-		return inventory.Finding{RuleID: rule, Severity: s}
+	finding := func(rule string, s model.Severity) export.Finding {
+		return export.Finding{Finding: inventory.Finding{RuleID: rule, Severity: s}}
 	}
-	rep := export.Report{Findings: []inventory.Finding{
+	rep := export.Report{Findings: []export.Finding{
 		finding("pq.kex.classical-only", model.SeverityHigh),
 		finding("hygiene.cert.expired", model.SeverityCritical),
 		finding("pq.cert.classical", model.SeverityMedium),
@@ -246,6 +246,30 @@ func discoveryServers(t *testing.T, crtsh string, names ...string) {
 	t.Setenv("CRYPTOMAP_CTLOG_URL", ct.URL)
 	t.Setenv("CRYPTOMAP_CTLOG_RETRIES", "0")
 	t.Setenv("CRYPTOMAP_DNS_RESOLVERS", pc.LocalAddr().String())
+}
+
+// A scan that found nothing still writes a valid CBOM and a CSV with its
+// header row.
+func TestScanDomainFormatsOfAnEmptyScan(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	scan := func(format string) string {
+		out, err := run(t, "scan", "domain", "example.com", "--i-own-this", "--hosts", hostsFile(t, "127.0.0.1:1\n"), "--format", format)
+		if err == nil || !strings.Contains(err.Error(), "no endpoint could be scanned") {
+			t.Fatalf("%s: got %v, want the scan to fail as empty", format, err)
+		}
+		return out
+	}
+	if out := scan("csv"); out != "asset_type,asset,asset_name,exposure,rule_id,kind,severity,risk_score,wave,status,title,recommendation,algorithms\r\n" {
+		t.Errorf("csv: %q", out)
+	}
+	var bom struct {
+		BOMFormat   string `json:"bomFormat"`
+		SpecVersion string `json:"specVersion"`
+		Components  []any  `json:"components"`
+	}
+	if err := json.Unmarshal([]byte(scan("cbom")), &bom); err != nil || bom.BOMFormat != "CycloneDX" || bom.SpecVersion != "1.6" || len(bom.Components) != 0 {
+		t.Errorf("cbom: %+v, %v", bom, err)
+	}
 }
 
 // Without --hosts the hosts come from discovery. Nothing listens on port 1,

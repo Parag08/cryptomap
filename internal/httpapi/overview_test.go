@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/Parag08/cryptomap/internal/core/inventory"
@@ -237,12 +238,19 @@ func (brokenReadiness) Summary(context.Context, uuid.UUID) (service.Summary, err
 	return service.Summary{}, errDatabase
 }
 
+func (brokenReadiness) Estate(context.Context, uuid.UUID) (service.Estate, error) {
+	return service.Estate{}, errDatabase
+}
+
 func TestOverviewInternalError(t *testing.T) {
 	a := newAPI(t)
 	inner := newApp(t, func(o *httpapi.Options) {
 		d := &httpapi.Dashboard{Sources: brokenSources{}, Readiness: brokenReadiness{}, Logger: o.Logger, Now: time.Now}
 		o.Home = d.Overview
-		o.App = (&httpapi.API{Readiness: brokenReadiness{}, Logger: o.Logger}).Routes
+		o.App = func(r chi.Router) {
+			(&httpapi.API{Readiness: brokenReadiness{}, Logger: o.Logger, Now: time.Now}).Routes(r)
+			d.Routes(r)
+		}
 	})
 	a.app = inner
 	a.session = inner.signIn()
@@ -252,6 +260,18 @@ func TestOverviewInternalError(t *testing.T) {
 	}
 	if msg := errMessage(a.want(500, "internal")(a.call("GET", "/api/v1/summary", nil))); strings.Contains(msg, "s3cret") {
 		t.Errorf("the cause leaked: %q", msg)
+	}
+	// A failed export is a JSON error, never half a file, and the page fails
+	// the same way.
+	for _, path := range []string{httpapi.ExportCBOMPath, httpapi.ExportJSONPath, httpapi.ExportCSVPath} {
+		res, out := a.exchange("GET", path, nil, a.session, false)
+		if res.StatusCode != 500 || res.Header.Get("Content-Disposition") != "" || strings.Contains(string(out), "s3cret") ||
+			!strings.Contains(string(out), `"code":"internal"`) {
+			t.Errorf("%s: status %d, body %s", path, res.StatusCode, out)
+		}
+	}
+	if res := inner.get("/exports", true, a.session); res.StatusCode != http.StatusInternalServerError || strings.Contains(body(t, res), "s3cret") {
+		t.Errorf("exports page: status %d", res.StatusCode)
 	}
 	if !strings.Contains(inner.logs.String(), "password authentication failed") {
 		t.Error("the cause was not logged")

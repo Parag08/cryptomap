@@ -650,10 +650,12 @@ func (s *Store) useExists(ctx context.Context, orgID, id uuid.UUID) error {
 
 // Evidence implements store.Store.
 func (s *Store) Evidence(ctx context.Context, orgID, cryptoUseID uuid.UUID) ([]model.Evidence, error) {
-	if err := s.useExists(ctx, orgID, cryptoUseID); err != nil {
-		return nil, err
+	if cryptoUseID != uuid.Nil {
+		if err := s.useExists(ctx, orgID, cryptoUseID); err != nil {
+			return nil, err
+		}
 	}
-	rows, err := s.q.ListEvidence(ctx, sqlcgen.ListEvidenceParams{OrgID: orgID, CryptoUseID: cryptoUseID})
+	rows, err := s.q.ListEvidence(ctx, sqlcgen.ListEvidenceParams{OrgID: orgID, CryptoUseID: nilID(cryptoUseID)})
 	if err != nil {
 		return nil, wrap(err, "list evidence", "")
 	}

@@ -51,6 +51,12 @@ type Algorithm struct {
 	Deprecated     bool // a pre-standard draft that should be upgraded
 	Standards      []string
 	Recommendation string
+	// Primitive is the CycloneDX primitive (kem, ae, block-cipher...) where
+	// the purpose alone does not say it; "" otherwise.
+	Primitive string
+	// NISTLevel is the NIST post-quantum security category, 1 to 5; nil
+	// where the registry gives none.
+	NISTLevel *int
 
 	Bits  int    // key size, for entries parameterized by bits; 0 if not known
 	Curve string // canonical curve name, for entries parameterized by curve
@@ -114,6 +120,13 @@ type entry struct {
 	AliasParams    map[string]string `yaml:"alias_params"`
 	Standards      []string          `yaml:"standards"`
 	Recommendation string            `yaml:"recommendation"`
+	Primitive      string            `yaml:"primitive"`
+	NISTLevel      *int              `yaml:"nist_level"`
+}
+
+// primitives are the values of `primitive:`, the CycloneDX 1.6 names.
+var primitives = []string{
+	"drbg", "mac", "block-cipher", "stream-cipher", "signature", "hash", "pke", "xof", "kdf", "key-agree", "kem", "ae", "combiner", "other",
 }
 
 // purposes reads `purpose: x` and `purpose: [x, y]`.
@@ -225,6 +238,12 @@ func Parse(b []byte, log *slog.Logger) (*Registry, error) {
 		default:
 			fail("%s: hygiene %q is not low or broken", name, e.Hygiene)
 		}
+		if e.Primitive != "" && !slices.Contains(primitives, e.Primitive) {
+			fail("%s: primitive %q is not one of %s", name, e.Primitive, strings.Join(primitives, ", "))
+		}
+		if e.NISTLevel != nil && (*e.NISTLevel < 1 || *e.NISTLevel > 5) {
+			fail("%s: nist_level %d is not 1 to 5", name, *e.NISTLevel)
+		}
 		switch e.Parameterized {
 		case "", paramBits, paramCurve:
 		default:
@@ -334,11 +353,51 @@ func (r *Registry) Resolve(raw string, h Hints) (Algorithm, bool) {
 			ID: UnknownID, Purposes: []model.Purpose{model.PurposeUnknown}, Status: model.StatusUnknown, Raw: raw,
 		}, false
 	}
+	return r.algorithm(t, raw, h), true
+}
+
+// Describe returns the registry entry of an algorithm as stored on a crypto
+// use (Algorithm.Qualified): "rsa-2048", "ecdsa-p256", "x25519mlkem768". It
+// logs nothing, and returns false for a name the registry does not have.
+func (r *Registry) Describe(qualified string) (Algorithm, bool) {
+	k := key(qualified)
+	if t, ok := r.exact[k]; ok {
+		return r.algorithm(t, qualified, Hints{}), true
+	}
+	i := strings.LastIndex(k, "-")
+	if i < 0 {
+		return Algorithm{}, false
+	}
+	t, ok := r.exact[k[:i]]
+	if !ok || r.entries[t.entry].ID != k[:i] {
+		return Algorithm{}, false
+	}
+	var h Hints
+	switch param := k[i+1:]; r.entries[t.entry].Parameterized {
+	case paramBits:
+		n, err := strconv.Atoi(param)
+		if err != nil || n <= 0 {
+			return Algorithm{}, false
+		}
+		h.Bits = n
+	case paramCurve:
+		h.Curve = param
+	default:
+		return Algorithm{}, false
+	}
+	return r.algorithm(t, qualified, h), true
+}
+
+func (r *Registry) algorithm(t target, raw string, h Hints) Algorithm {
 	e := r.entries[t.entry]
 	a := Algorithm{
 		ID: e.ID, Family: e.Family, Status: model.QuantumStatus(e.Status), Hygiene: Hygiene(e.Hygiene),
 		Deprecated: e.Deprecated, Recommendation: e.Recommendation, Raw: raw,
-		Standards: append([]string(nil), e.Standards...),
+		Standards: append([]string(nil), e.Standards...), Primitive: e.Primitive,
+	}
+	if e.NISTLevel != nil {
+		lvl := *e.NISTLevel
+		a.NISTLevel = &lvl
 	}
 	for _, p := range e.Purpose {
 		a.Purposes = append(a.Purposes, model.Purpose(p))
@@ -359,7 +418,7 @@ func (r *Registry) Resolve(raw string, h Hints) (Algorithm, bool) {
 			}
 		}
 	}
-	return a, true
+	return a
 }
 
 // Marker reports whether a name that appears in a protocol's algorithm list

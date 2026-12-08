@@ -604,6 +604,10 @@
           "observed_at": "0001-01-01T00:00:00Z",
           "excerpt": {
             "cipher": "TLS_AES_128_GCM_SHA256",
+            "ciphers": [
+              "TLS_AES_128_GCM_SHA256",
+              "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+            ],
             "group": "X25519",
             "version": "TLS1.3"
           }
@@ -669,6 +673,10 @@
           "observed_at": "0001-01-01T00:00:00Z",
           "excerpt": {
             "cipher": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+            "ciphers": [
+              "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+              "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+            ],
             "group": "X25519",
             "version": "TLS1.2"
           }
@@ -1523,6 +1531,10 @@
           "observed_at": "0001-01-01T00:00:00Z",
           "excerpt": {
             "cipher": "TLS_AES_128_GCM_SHA256",
+            "ciphers": [
+              "TLS_AES_128_GCM_SHA256",
+              "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+            ],
             "group": "X25519",
             "version": "TLS1.3"
           }
@@ -1588,6 +1600,10 @@
           "observed_at": "0001-01-01T00:00:00Z",
           "excerpt": {
             "cipher": "TLS_AES_128_GCM_SHA256",
+            "ciphers": [
+              "TLS_AES_128_GCM_SHA256",
+              "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+            ],
             "group": "X25519",
             "version": "TLS1.3"
           }

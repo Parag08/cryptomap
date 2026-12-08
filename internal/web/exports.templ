@@ -1,0 +1,36 @@
+package web
+
+// Exports is the Exports page: the three downloads of the inventory.
+templ Exports(v ExportsView) {
+	@Shell(v.Shell) {
+		if v.Assets == 0 {
+			<section class="empty">
+				<p>{ v.Shell.Current.Empty }</p>
+				<a class="btn btn-primary" href={ templ.SafeURL(v.Shell.Current.ActionPath) }>{ v.Shell.Current.Action }</a>
+			</section>
+		} else {
+			<p class="muted" id="exports-as-of">
+				Each file is generated when you download it, from the inventory as it is now.
+				if v.AsOf != nil {
+					Last completed scan: <time datetime={ iso(*v.AsOf) }>{ stamp(*v.AsOf) }</time>.
+				}
+			</p>
+			<ul class="plain exports">
+				@exportCard("cbom", "CBOM", "CycloneDX 1.6 JSON",
+					"Every asset and algorithm as a cryptography bill of materials, with the links from endpoints to certificates, keys and algorithms. For auditors and CBOM tools.", v.CBOM)
+				@exportCard("json", "Inventory and findings", "JSON",
+					"Assets, crypto uses with their evidence, links, open and accepted findings and the readiness scores, in the schema of the command-line report.", v.JSON)
+				@exportCard("csv", "Findings", "CSV",
+					"One row per open or accepted finding, highest risk first, with a header row. Opens in a spreadsheet.", v.CSV)
+			</ul>
+		}
+	}
+}
+
+templ exportCard(id, title, format, text, path string) {
+	<li class="card" id={ "export-" + id }>
+		<h2>{ title } <span class="muted small">{ format }</span></h2>
+		<p>{ text }</p>
+		<a class="btn btn-primary" href={ templ.SafeURL(path) } download>Download { format }</a>
+	</li>
+}

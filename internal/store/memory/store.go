@@ -473,12 +473,12 @@ func (s *Store) Evidence(_ context.Context, orgID, cryptoUseID uuid.UUID) ([]mod
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
-	if _, ok := o.uses[cryptoUseID]; !ok {
+	if _, ok := o.uses[cryptoUseID]; !ok && cryptoUseID != uuid.Nil {
 		return nil, notFound("crypto use", cryptoUseID)
 	}
 	var out []model.Evidence
 	for _, k := range o.evidenceOrd {
-		if k.use == cryptoUseID {
+		if cryptoUseID == uuid.Nil || k.use == cryptoUseID {
 			e := *o.evidence[k]
 			e.Excerpt = slices.Clone(e.Excerpt)
 			out = append(out, e)

@@ -151,9 +151,7 @@ func TestDashboardPagesRender(t *testing.T) {
 		if got := text(doc, "title"); got != heading+" · Cryptomap" {
 			t.Errorf("%s: title %q", path, got)
 		}
-		// Exports is still an empty page (W2-08).
-		built := path != "/exports"
-		if got := text(doc, ".topbar time"); built && !strings.Contains(got, "2026-05-01 12:00 UTC") {
+		if got := text(doc, ".topbar time"); !strings.Contains(got, "2026-05-01 12:00 UTC") {
 			t.Errorf("%s: top bar last scan %q", path, got)
 		}
 		if doc.Find("script[src='/static/vendor/htmx.min.js']").Length() != 1 || doc.Find("script:not([src]), [style], style").Length() != 0 {

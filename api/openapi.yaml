@@ -25,7 +25,83 @@ tags:
   - name: scans
   - name: assets
   - name: findings
+  - name: export
 paths:
+  /export/cbom:
+    get:
+      tags: [export]
+      operationId: exportCBOM
+      summary: The inventory as a CycloneDX 1.6 cryptography bill of materials
+      description: >-
+        One `cryptographic-asset` component per endpoint, certificate, key and
+        algorithm of the inventory as it is now, with `dependencies` from
+        endpoints to certificates, keys and algorithms. Valid against the
+        official CycloneDX 1.6 JSON schema. Sent as a download.
+      responses:
+        "200":
+          description: The CBOM.
+          headers:
+            Content-Disposition: { $ref: "#/components/headers/Attachment" }
+          content:
+            application/vnd.cyclonedx+json:
+              schema:
+                type: object
+                required: [bomFormat, specVersion]
+                properties:
+                  bomFormat: { type: string, enum: [CycloneDX] }
+                  specVersion: { type: string, enum: ["1.6"] }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /export/findings.json:
+    get:
+      tags: [export]
+      operationId: exportFindingsJSON
+      summary: The inventory and its findings as JSON
+      description: >-
+        The report of the command line (`scan domain --format json`,
+        docs/output-schema.md) for the whole stored inventory: assets, crypto
+        uses with their evidence, links, and the open and accepted findings,
+        highest risk first. `scan.target_kind` is `organization`. Sent as a
+        download.
+      responses:
+        "200":
+          description: The report.
+          headers:
+            Content-Disposition: { $ref: "#/components/headers/Attachment" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scan, assets, crypto_uses, links, findings, errors]
+                properties:
+                  scan: { type: object }
+                  assets: { type: array, items: { type: object } }
+                  crypto_uses: { type: array, items: { type: object } }
+                  links: { type: array, items: { type: object } }
+                  findings: { type: array, items: { type: object } }
+                  errors: { type: array, items: { type: object } }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /export/findings.csv:
+    get:
+      tags: [export]
+      operationId: exportFindingsCSV
+      summary: The open and accepted findings as CSV
+      description: >-
+        One row per finding, highest risk first, after a header row
+        (docs/output-schema.md lists the columns). RFC 4180: CRLF line ends,
+        cells quoted where needed. A text cell that a spreadsheet would read
+        as a formula is prefixed with an apostrophe. Sent as a download.
+      responses:
+        "200":
+          description: The findings.
+          headers:
+            Content-Disposition: { $ref: "#/components/headers/Attachment" }
+          content:
+            text/csv:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /summary:
     get:
       tags: [summary]
@@ -355,6 +431,11 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 components:
+  headers:
+    Attachment:
+      description: '`attachment` with a file name that carries the time of the export.'
+      required: true
+      schema: { type: string }
   securitySchemes:
     session:
       type: apiKey

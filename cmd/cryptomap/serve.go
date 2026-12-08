@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -50,12 +51,7 @@ func newLogger(w io.Writer, level string) (*slog.Logger, error) {
 //
 // It also returns the readiness scores, which the workers store after each
 // run and the Overview reads: both must score with the same data files.
-func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, gen config.General, scan config.Scan, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, error) {
-	fsys := data.FS(gen.DataDir)
-	reg, err := classify.Load(fsys, log)
-	if err != nil {
-		return nil, nil, err
-	}
+func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS, reg *classify.Registry, scan config.Scan, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, error) {
 	engine, err := pipeline.New(fsys, reg)
 	if err != nil {
 		return nil, nil, err
@@ -159,7 +155,12 @@ func newServeCmd() *cobra.Command {
 				MaxConcurrentHashes: ac.MaxConcurrentHashes,
 				Hash:                params,
 			}, time.Now)
-			queue, scores, err := newJobQueue(pool, log, workers, gen, sc, rk, jc, ov, srv.ObservationRetentionDays)
+			fsys := data.FS(gen.DataDir)
+			reg, err := classify.Load(fsys, log)
+			if err != nil {
+				return err
+			}
+			queue, scores, err := newJobQueue(pool, log, workers, fsys, reg, sc, rk, jc, ov, srv.ObservationRetentionDays)
 			if err != nil {
 				return err
 			}
@@ -173,7 +174,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			sources := service.NewSources(st, queue, resolver, log, time.Now)
-			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Logger: log}
+			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Algorithms: reg, Logger: log, Now: time.Now}
 			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{
 				Home: dashboard.Overview,

@@ -176,5 +176,6 @@ SELECT EXISTS (SELECT 1 FROM crypto_uses WHERE org_id = $1 AND id = $2);
 -- name: ListEvidence :many
 SELECT e.* FROM evidence e
 JOIN crypto_uses u ON u.id = e.crypto_use_id
-WHERE u.org_id = $1 AND e.crypto_use_id = $2
+WHERE u.org_id = sqlc.arg(org_id)
+  AND (sqlc.narg(crypto_use_id)::uuid IS NULL OR e.crypto_use_id = sqlc.narg(crypto_use_id)::uuid)
 ORDER BY e.seq;

@@ -135,7 +135,8 @@ type Store interface {
 	// CryptoUses lists crypto uses of one asset, or of every asset when
 	// assetID is uuid.Nil.
 	CryptoUses(ctx context.Context, orgID, assetID uuid.UUID) ([]model.CryptoUse, error)
-	// Evidence lists the evidence of one crypto use.
+	// Evidence lists the evidence of one crypto use, or of every crypto use
+	// when cryptoUseID is uuid.Nil.
 	Evidence(ctx context.Context, orgID, cryptoUseID uuid.UUID) ([]model.Evidence, error)
 	// Findings lists every finding of the organization, oldest first.
 	Findings(ctx context.Context, orgID uuid.UUID) ([]model.Finding, error)
