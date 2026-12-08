@@ -82,6 +82,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	for _, name := range []string{
 		"orgs", "users", "sessions", "sources", "scan_runs", "observations", "owners", "assets", "asset_sources",
 		"asset_links", "crypto_uses", "evidence", "findings", "finding_crypto_uses", "finding_events", "readiness_snapshots",
+		"river_job", "river_leader", "river_queue",
 	} {
 		if !tables(t, pool)[name] {
 			t.Errorf("table %s missing after up", name)

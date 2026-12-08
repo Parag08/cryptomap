@@ -272,7 +272,8 @@ type Source struct {
 // ScanStatus is where a scan run is in its life.
 type ScanStatus string
 
-// Scan statuses. A partial run finished with some errors.
+// Scan statuses. A partial run finished with some errors, or covered only
+// part of its source.
 const (
 	ScanQueued    ScanStatus = "queued"
 	ScanRunning   ScanStatus = "running"

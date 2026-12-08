@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -27,6 +29,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/export"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/service"
+	"github.com/Parag08/cryptomap/internal/store/postgres"
 )
 
 // exitFindings is the exit code of a scan that ran and found something
@@ -66,6 +69,7 @@ type scanFlags struct {
 	format    string
 	failOn    []string
 	discover  bool
+	db        bool
 }
 
 func newScanDomainCmd() *cobra.Command {
@@ -97,6 +101,15 @@ highest risk first. --format json prints the full inventory; its schema is
 in docs/output-schema.md. --out writes the report to a file instead of
 standard output. Logs go to standard error.
 
+Storing. With --db, or whenever CRYPTOMAP_DATABASE_URL is set, the scan is
+also stored in the database as a scan run of the domain, where the dashboard
+shows it; --db=false prints the report only. The database must be migrated
+(cryptomap migrate up) and hold exactly one organization. A scan
+limited with --hosts, --ports or --discover=false is stored as partial, so
+it never closes findings on what it did not scan. The domain is
+stored as an unverified source: --i-own-this covers this scan, not scans
+the server runs later.
+
 Exit codes. 0: the scan ran. 1: it could not run, or no endpoint answered.
 2: it ran and a finding matched --fail-on. --fail-on takes a severity
 (critical, high, medium, low, info: that severity or worse) or a rule id
@@ -116,6 +129,7 @@ and CRYPTOMAP_SCAN_MAX_HOSTS (see .env.example).`,
 	cmd.Flags().BoolVar(&f.discover, "discover", false, "find subdomains in certificate transparency logs (default: on without --hosts, off with it)")
 	cmd.Flags().StringVar(&f.ports, "ports", "", "comma-separated ports for hosts given without one (default: CRYPTOMAP_SCAN_PORTS)")
 	cmd.Flags().BoolVar(&f.owned, "i-own-this", false, "confirm you own, or are authorized to assess, every host scanned")
+	cmd.Flags().BoolVar(&f.db, "db", false, "also store the scan in the database at CRYPTOMAP_DATABASE_URL (default: on when that variable is set)")
 	cmd.Flags().StringVar(&f.out, "out", "", "write the report to this file instead of standard output")
 	cmd.Flags().StringVar(&f.format, "format", formatTable, "table or json")
 	cmd.Flags().StringSliceVar(&f.failOn, "fail-on", nil, "exit 2 when a finding has this severity or worse, or this rule id")
@@ -155,6 +169,20 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
 	if err != nil {
 		return err
+	}
+
+	if !cmd.Flags().Changed("db") {
+		f.db = src.Has("CRYPTOMAP_DATABASE_URL")
+	}
+	var (
+		db   config.Database
+		jobs config.Jobs
+	)
+	if f.db {
+		// Loaded before the scan, so a missing URL fails before the first connection.
+		if err := config.Load(src, &db, &jobs); err != nil {
+			return fmt.Errorf("--db: %w", err)
+		}
 	}
 
 	target.Params = map[string]string{collector.ParamPorts: f.ports}
@@ -208,7 +236,16 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	if discoverer != nil {
 		svc.WithDiscovery(discoverer)
 	}
-	res, err := svc.Run(ctx, target)
+	var res service.ScanResult
+	if f.db {
+		versions := service.RunsConfig{RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jobs.MaxStoredErrors}
+		// A scan of listed hosts, chosen ports or the root alone says nothing
+		// about the rest of the domain.
+		limited := f.hostsFile != "" || cmd.Flags().Changed("ports") || !f.discover
+		res, err = scanIntoDatabase(ctx, db, versions, log, svc, target, limited)
+	} else {
+		res, err = svc.Run(ctx, target)
+	}
 	if err != nil {
 		return err
 	}
@@ -225,6 +262,56 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 			len(matched), strings.Join(f.failOn, ","), matched[0].RuleID, matched[0].Asset.Natural, matched[0].Severity, matched[0].RiskScore)}
 	}
 	return nil
+}
+
+// scanIntoDatabase runs the scan as a scan run of the organization's source
+// for the domain. A scan that ran is returned even when its run was stored
+// as failed (nothing answered), so the report is still printed.
+func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsConfig, log *slog.Logger, svc *service.Scan, target collector.Target, limited bool) (service.ScanResult, error) {
+	pool, err := postgres.Open(ctx, db.URL.Reveal())
+	if err != nil {
+		return service.ScanResult{}, fmt.Errorf("--db (use --db=false to scan without storing): %w", err)
+	}
+	defer pool.Close()
+	orgs, err := postgres.NewAuthStore(pool).OrgIDs(ctx)
+	if err != nil {
+		return service.ScanResult{}, fmt.Errorf("--db: %w (is the database migrated? run `cryptomap migrate up`)", err)
+	}
+	if len(orgs) != 1 {
+		return service.ScanResult{}, fmt.Errorf("--db: the database holds %d organizations; storing a scan from the command line needs exactly one", len(orgs))
+	}
+	runs := service.NewScanRuns(postgres.NewStore(pool), log, cfg, time.Now)
+	source, err := runs.EnsureSource(ctx, orgs[0], string(target.Kind), target.Ref)
+	if err != nil {
+		return service.ScanResult{}, fmt.Errorf("--db: %w", err)
+	}
+	run, err := runs.Create(ctx, orgs[0], source.ID)
+	if err != nil {
+		return service.ScanResult{}, fmt.Errorf("--db: %w", err)
+	}
+	var (
+		res service.ScanResult
+		ran bool
+	)
+	done, err := runs.Execute(ctx, orgs[0], run.ID, func(ctx context.Context, _ model.Source) (service.ScanResult, error) {
+		var err error
+		res, err = svc.Run(ctx, target)
+		ran = err == nil
+		res.Limited = limited
+		return res, err
+	})
+	switch {
+	case err == nil, ran && errors.Is(err, service.ErrScanFailed):
+		log.InfoContext(ctx, "scan stored", "scan_run", run.ID, "source", source.ID, "status", string(done.Status))
+		return res, nil
+	case errors.Is(err, service.ErrScanFailed):
+		return service.ScanResult{}, err
+	}
+	// The scan was interrupted or could not be stored. Do not leave its run running.
+	if abandonErr := runs.Abandon(context.WithoutCancel(ctx), orgs[0], run.ID, err.Error()); abandonErr != nil {
+		err = errors.Join(err, abandonErr)
+	}
+	return service.ScanResult{}, err
 }
 
 // readHosts reads a --hosts file. The entries are validated by the collector.

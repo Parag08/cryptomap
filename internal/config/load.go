@@ -68,6 +68,15 @@ func NewSource(getenv func(string) (string, bool), dotenvPath string) (Source, e
 // ./.env in development.
 func FromOS() (Source, error) { return NewSource(os.LookupEnv, ".env") }
 
+// Has reports whether name is set in the environment or the env file,
+// defaults aside.
+func (s Source) Has(name string) bool {
+	if v, ok := s.getenv(name); ok && v != "" {
+		return true
+	}
+	return s.dotenv[name] != ""
+}
+
 // lookup returns the value for name. An empty value counts as unset, so
 // `NAME=` in an env file falls through to the default.
 func (s Source) lookup(name string) (string, bool) {

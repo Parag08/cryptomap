@@ -56,9 +56,13 @@ type Options struct {
 
 // Engine evaluates the rules.
 type Engine struct {
-	rules []Rule
-	risk  *risk.Model
+	rules   []Rule
+	risk    *risk.Model
+	version int
 }
+
+// Version is the version of rules.yaml, stored with each scan run.
+func (e *Engine) Version() int { return e.version }
 
 // Load reads and validates rules.yaml. It reports every problem at once.
 func Load(fsys fs.FS, m *risk.Model) (*Engine, error) {
@@ -127,7 +131,7 @@ func Load(fsys fs.FS, m *risk.Model) (*Engine, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Engine{rules: f.Rules, risk: m}, nil
+	return &Engine{rules: f.Rules, risk: m, version: f.Version}, nil
 }
 
 // Rules returns the loaded rules, in file order.

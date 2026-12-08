@@ -107,6 +107,8 @@ make migrate
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR
 ```
 
+With `CRYPTOMAP_DATABASE_URL` set (or `--db`), `scan domain` also stores the scan in the database as a scan run, after `cryptomap migrate up`; `--db=false` only prints. `cryptomap serve` runs queued scans in the background (`--workers=false` for a web-only replica).
+
 `scan domain` finds subdomains in certificate transparency logs and probes their TLS, SSH and mail (STARTTLS) endpoints, or probes the hosts you list with `--hosts`. The JSON report is described in [docs/output-schema.md](docs/output-schema.md); `cryptomap scan domain --help` covers flags and exit codes.
 
 ## Responsible use

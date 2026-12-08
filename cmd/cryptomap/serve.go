@@ -10,10 +10,21 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
+
+	"github.com/Parag08/cryptomap/data"
+	"github.com/Parag08/cryptomap/internal/collector"
+	_ "github.com/Parag08/cryptomap/internal/collector/all" // registers the collectors
+	"github.com/Parag08/cryptomap/internal/collector/external/discover"
+	"github.com/Parag08/cryptomap/internal/core/classify"
+	"github.com/Parag08/cryptomap/internal/core/pipeline"
+	"github.com/Parag08/cryptomap/internal/jobs"
 
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/httpapi"
@@ -31,12 +42,60 @@ func newLogger(w io.Writer, level string) (*slog.Logger, error) {
 	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: l})), nil
 }
 
+// newJobQueue builds the job queue and the scan stack its workers run:
+// the collectors the registry lists for a domain, subdomain discovery, and
+// the classification and risk data.
+func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, gen config.General, scan config.Scan, rk config.Risk, jc config.Jobs, retentionDays int) (*jobs.Queue, error) {
+	fsys := data.FS(gen.DataDir)
+	reg, err := classify.Load(fsys, log)
+	if err != nil {
+		return nil, err
+	}
+	engine, err := pipeline.New(fsys, reg)
+	if err != nil {
+		return nil, err
+	}
+	collectors, err := collector.For(collector.TargetDomain, collector.Deps{Scan: scan, Algorithms: reg, Logger: log})
+	if err != nil {
+		return nil, err
+	}
+	discoverer, err := discover.New(scan)
+	if err != nil {
+		return nil, err
+	}
+	st := postgres.NewStore(pool)
+	retention, err := service.NewRetention(st, retentionDays, log)
+	if err != nil {
+		return nil, err
+	}
+	ports := make([]string, len(scan.Ports))
+	for i, p := range scan.Ports {
+		ports[i] = strconv.Itoa(p)
+	}
+	return jobs.New(pool, jobs.Config{
+		Workers: workers, Concurrency: jc.WorkerConcurrency, ScanTimeout: jc.ScanTimeout, ScanMaxAttempts: jc.ScanMaxAttempts,
+		RescueAfter: jc.RescueAfter, RetentionInterval: jc.RetentionInterval, Ports: strings.Join(ports, ","),
+	}, jobs.Deps{
+		Runs: service.NewScanRuns(st, log, service.RunsConfig{
+			RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jc.MaxStoredErrors,
+		}, time.Now),
+		Domain: service.NewScan(collectors, engine, log,
+			service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}, time.Now).
+			WithDiscovery(discoverer),
+		Retention: retention,
+	}, log)
+}
+
 func newServeCmd() *cobra.Command {
-	return &cobra.Command{
+	var workers bool
+	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the web server",
 		Long: "Runs the dashboard and API. Needs CRYPTOMAP_HTTP_ADDR, CRYPTOMAP_DATABASE_URL and " +
-			"CRYPTOMAP_SECRET_KEY. Stops cleanly on SIGINT or SIGTERM.",
+			"CRYPTOMAP_SECRET_KEY. Stops cleanly on SIGINT or SIGTERM.\n\n" +
+			"The same process runs the background jobs: queued scans and the daily clean-up " +
+			"(CRYPTOMAP_WORKER_CONCURRENCY scans at once). --workers=false runs the web server only, " +
+			"for a replica that leaves the jobs to another process.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			src, err := config.FromOS()
@@ -48,8 +107,11 @@ func newServeCmd() *cobra.Command {
 				db  config.Database
 				srv config.Server
 				ac  config.Auth
+				sc  config.Scan
+				rk  config.Risk
+				jc  config.Jobs
 			)
-			if err := config.Load(src, &gen, &db, &srv, &ac); err != nil {
+			if err := config.Load(src, &gen, &db, &srv, &ac, &sc, &rk, &jc); err != nil {
 				return err
 			}
 			log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
@@ -96,9 +158,23 @@ func newServeCmd() *cobra.Command {
 				RequestTimeout: srv.RequestTimeout,
 				MaxBodyBytes:   int64(srv.MaxBodyBytes),
 			})
-			return serve(ctx, log, srv, handler)
+			queue, err := newJobQueue(pool, log, workers, gen, sc, rk, jc, srv.ObservationRetentionDays)
+			if err != nil {
+				return err
+			}
+			if err := queue.Start(ctx); err != nil {
+				return err
+			}
+			err = serve(ctx, log, srv, handler)
+			// Running scans get the same grace period as requests, then are
+			// cancelled; a cancelled scan is picked up again at the next start.
+			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), srv.ShutdownTimeout)
+			defer cancel()
+			return errors.Join(err, queue.Stop(stopCtx))
 		},
 	}
+	cmd.Flags().BoolVar(&workers, "workers", true, "run background jobs (scans, clean-up) in this process")
+	return cmd
 }
 
 // serve listens until ctx is cancelled, then gives in-flight requests

@@ -1,7 +1,11 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: migrations
+    # The application's tables only. The river_* tables (00003, 00004) belong to
+    # River, which runs its own SQL on them; add each new migration here.
+    schema:
+      - migrations/00001_orgs_users_sessions.sql
+      - migrations/00002_scan_data.sql
     queries: internal/store/postgres/queries
     gen:
       go:
