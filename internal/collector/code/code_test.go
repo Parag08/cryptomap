@@ -33,16 +33,29 @@ func testConfig() config.Code {
 		SnippetMaxLines:     5,
 		SnippetMaxLineBytes: 300,
 		SecretMinLength:     32,
+		ManifestMaxBytes:    1 << 20,
 	}
 }
 
+// result keeps what a scan emits: obs and matches are the CodeMatch
+// observations, deps and depObs the Dependency ones.
 type result struct {
 	matches []payload.CodeMatch
 	obs     []model.Observation
+	deps    []payload.Dependency
+	depObs  []model.Observation
 	errors  []model.ScanError
 }
 
 func (r *result) Observation(o model.Observation) {
+	if o.Kind == model.ObsDependency {
+		var d payload.Dependency
+		if err := json.Unmarshal(o.Payload, &d); err != nil {
+			panic(err)
+		}
+		r.deps, r.depObs = append(r.deps, d), append(r.depObs, o)
+		return
+	}
 	r.obs = append(r.obs, o)
 	var m payload.CodeMatch
 	if err := json.Unmarshal(o.Payload, &m); err != nil {
@@ -586,18 +599,19 @@ func TestBadTargets(t *testing.T) {
 
 func TestNewRejectsBadSettings(t *testing.T) {
 	for name, change := range map[string]func(*config.Code){
-		"no semgrep":     func(c *config.Code) { c.SemgrepBin = "" },
-		"no git":         func(c *config.Code) { c.GitBin = "" },
-		"no timeout":     func(c *config.Code) { c.SemgrepTimeout = 0 },
-		"no clone time":  func(c *config.Code) { c.CloneTimeout = 0 },
-		"no api time":    func(c *config.Code) { c.GitHubAPITimeout = 0 },
-		"no lines":       func(c *config.Code) { c.SnippetMaxLines = 0 },
-		"no line bytes":  func(c *config.Code) { c.SnippetMaxLineBytes = 0 },
-		"no secret size": func(c *config.Code) { c.SecretMinLength = 0 },
-		"huge secret":    func(c *config.Code) { c.SecretMinLength = 100000 },
-		"bad github url": func(c *config.Code) { c.GitHubURL = "github" },
-		"bad api url":    func(c *config.Code) { c.GitHubAPIURL = "" },
-		"unparsable url": func(c *config.Code) { c.GitHubURL = "https://%zz" },
+		"no semgrep":       func(c *config.Code) { c.SemgrepBin = "" },
+		"no git":           func(c *config.Code) { c.GitBin = "" },
+		"no timeout":       func(c *config.Code) { c.SemgrepTimeout = 0 },
+		"no clone time":    func(c *config.Code) { c.CloneTimeout = 0 },
+		"no api time":      func(c *config.Code) { c.GitHubAPITimeout = 0 },
+		"no lines":         func(c *config.Code) { c.SnippetMaxLines = 0 },
+		"no line bytes":    func(c *config.Code) { c.SnippetMaxLineBytes = 0 },
+		"no secret size":   func(c *config.Code) { c.SecretMinLength = 0 },
+		"no manifest size": func(c *config.Code) { c.ManifestMaxBytes = 0 },
+		"huge secret":      func(c *config.Code) { c.SecretMinLength = 100000 },
+		"bad github url":   func(c *config.Code) { c.GitHubURL = "github" },
+		"bad api url":      func(c *config.Code) { c.GitHubAPIURL = "" },
+		"unparsable url":   func(c *config.Code) { c.GitHubURL = "https://%zz" },
 	} {
 		cfg := testConfig()
 		change(&cfg)

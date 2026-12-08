@@ -1,0 +1,25 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      jose:
+        specifier: ^6.1.0
+        version: 6.1.0
+
+packages:
+
+  jose@6.1.0:
+    resolution: {integrity: sha512-fake}
+
+  '@scope/crypto-utils@2.0.0':
+    resolution: {integrity: sha512-fake}
+
+  node-forge@https://codeload.github.com/acme/forge/tar.gz/abc123:
+    resolution: {tarball: https://codeload.github.com/acme/forge/tar.gz/abc123}
+    name: node-forge
+    version: 1.3.1
+
+snapshots:
+
+  jose@6.1.0: {}

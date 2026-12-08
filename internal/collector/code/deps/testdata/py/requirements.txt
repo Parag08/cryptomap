@@ -1,0 +1,19 @@
+# pinned
+cryptography==41.0.7
+PyCryptodome == 3.20.0 ; python_version >= "3.8"
+pyOpenSSL[extra]==24.0.0 \
+    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+    --hash=sha256:1111111111111111111111111111111111111111111111111111111111111111
+liboqs_python===0.10.0  # binding
+# not pinned
+requests>=2.31
+pyjwt~=2.8
+Django
+urllib3==2.*
+# skipped
+-r base.txt
+-e git+https://github.com/acme/tool.git#egg=tool
+--index-url https://pypi.example.com/simple
+https://example.com/wheels/thing-1.0-py3-none-any.whl
+./local/package
+tool @ https://example.com/tool-1.0.tar.gz

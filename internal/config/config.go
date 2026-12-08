@@ -156,6 +156,9 @@ type Code struct {
 	// SecretMinLength is the length from which a run of base64 or hex
 	// characters in a snippet is taken for a secret and redacted.
 	SecretMinLength int `env:"CRYPTOMAP_CODE_SECRET_MIN_LENGTH" min:"8"`
+	// ManifestMaxBytes is the size up to which a dependency manifest or lock
+	// file is read.
+	ManifestMaxBytes int `env:"CRYPTOMAP_CODE_MANIFEST_MAX_BYTES" min:"1"`
 }
 
 // Risk configures scoring inputs that are not in data/risk.yaml.

@@ -74,6 +74,8 @@ type Deps struct {
 	Scan config.Scan
 	AWS  config.AWS
 	Code config.Code
+	// DataDir replaces the embedded data files when set.
+	DataDir string
 	// RulesDir replaces the embedded Semgrep rules when set.
 	RulesDir   string
 	Algorithms *classify.Registry
