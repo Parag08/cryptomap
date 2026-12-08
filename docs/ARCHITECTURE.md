@@ -303,7 +303,7 @@ Rules the schema must uphold:
 | `CloudFrontDist` | id, aliases[], min_protocol, cert_source, acm_arn |
 | `APIGWDomain` | name, region, security_policy, acm_arn |
 | `IAMServerCert` | arn, name, not_after, key_algorithm, sha256_cert, sha256_spki (all parsed from the public cert body) |
-| `CodeMatch` | repo, commit, path, line, rule_id, algorithm_hint, purpose_hint, snippet, language, file_mtime |
+| `CodeMatch` | repo, commit, path, line, end_line, rule_id, algorithm_hint, purpose_hint, finding_rule_hint, snippet (redacted), language, file_mtime, low_confidence |
 | `Dependency` | repo, ecosystem, name, version, manifest_path, meets_pq_min bool |
 
 Each payload struct carries a version, stored in `observations.payload_version`. A normalizer must accept every version still inside the retention window.
@@ -358,12 +358,14 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 
 ## 7. Code scanner details
 
-- Run `semgrep --config rules/semgrep --json --metrics=off` as a subprocess (`CRYPTOMAP_SEMGREP_BIN`). Parse JSON. Each rule carries `metadata.algorithm` and `metadata.purpose`.
+- **Target.** A repo target's `Ref` is a local directory, `github.com/org/repo`, or `github.com/org` for every repository of an organization (listed through the GitHub API with `CRYPTOMAP_GITHUB_TOKEN`). A GitHub repository is cloned with `git clone --depth 1` (default branch only) into a temporary directory that is removed when its scan ends, however it ends. The token reaches git through its environment, never its arguments or the clone's config, and is sent to the GitHub host only. A local directory is scanned in place and never written to. The collector only clones and lists: it makes no call that changes anything on GitHub.
+- **Run.** `semgrep scan --config <rules> --json --metrics=off` as a subprocess (`CRYPTOMAP_SEMGREP_BIN`) with a timeout per repository (`CRYPTOMAP_SEMGREP_TIMEOUT`) and a reduced environment, so Cryptomap's own secrets are not passed on. Semgrep's ignore files (`.semgrepignore` and its built-in list, which skips `test/`, `vendor/` and the like) are switched off with `--x-ignore-semgrepignore-files`: such paths are scanned and marked low confidence instead. That flag is outside Semgrep's stable interface, so the Semgrep version is pinned and a test fails if the flag stops working. Files git ignores are still skipped.
+- **Output.** One `CodeMatch` per result, with the rule's `metadata.algorithm`, `metadata.purpose` and `metadata.cryptomap_rule` as hints. The snippet is read from the file (at most `CRYPTOMAP_CODE_SNIPPET_MAX_LINES` lines from the match's first line) and redacted. `file_mtime` is the time of the last commit that touched the file (`git log -1 --format=%ct -- <path>`); in a shallow clone that is the time of the head commit for every file, and in a directory that is not a git repository it is the file's modification time. `low_confidence` is set for a path matching `CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS`. A file Semgrep could not parse is a scan error and the rest is still reported; a failed or timed-out Semgrep run fails that repository.
+- **Redaction.** In a snippet, a PEM block (also one cut off by the snippet's edge), a run of at least `CRYPTOMAP_CODE_SECRET_MIN_LENGTH` hex characters or mixed-case base64 characters with a digit, and the value assigned to a name containing `password`, `passwd`, `secret`, `token` or `api_key` are replaced by `[redacted]`. An assigned value that is a call or a lookup (`jwt.encode(...)`, `os.environ[...]`) is kept, because it is code, not a value. Lines are redacted before they are cut to length, and the text Semgrep or git print about a failure is redacted the same way before it becomes a scan error.
 - Config-file rules (nginx, sshd, Terraform, JWT) live in `rules/semgrep/config.yaml` where Semgrep supports the format; otherwise small Go parsers in `collector/code/configfiles.go`.
 - Rule metadata: `algorithm` is a name the registry resolves (`unknown` when it depends on a key or value the rule cannot see; a protocol version such as `TLSv1.0` for `hygiene.tls.legacy-version`), `purpose` is a purpose of the model, and `cryptomap_rule` is the finding rule of RISK_MODEL.md the match is evidence for, or `none` for inventory only (safe and hybrid algorithms, and SSH host keys, which have no finding rule). A rule only hints: the core still classifies and decides the finding.
 - Rule tests: annotated cases per rule file in `test/semgrep/testdata/` (`semgrep --test`), and one sample repository per language in `test/repos/` with an `expected.yaml` of exact matches. `make test-rules` runs both; CI pins the Semgrep version.
 - Dependency parsers produce `Dependency` observations; `data/crypto-libraries.yaml` defines which packages are crypto libraries and the minimum version with ML-KEM/ML-DSA support.
-- Redact anything matching secret patterns in snippets before storing.
 
 ## 8. HTTP API (excerpt; full spec in `api/openapi.yaml`)
 
@@ -444,7 +446,9 @@ CRYPTOMAP_CTLOG_URL, CRYPTOMAP_CTLOG_TIMEOUT, CRYPTOMAP_CTLOG_RETRIES, CRYPTOMAP
 CRYPTOMAP_CTLOG_MAX_BYTES, CRYPTOMAP_SCAN_MAX_HOSTS, CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
 CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS, CRYPTOMAP_AWS_HOME_REGION,
 CRYPTOMAP_AWS_MAX_ATTEMPTS, CRYPTOMAP_AWS_RETRY_MAX_BACKOFF
-CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
+CRYPTOMAP_GITHUB_URL, CRYPTOMAP_GITHUB_API_URL, CRYPTOMAP_GITHUB_API_TIMEOUT, CRYPTOMAP_GIT_BIN,
+CRYPTOMAP_CODE_CLONE_TIMEOUT, CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_SEMGREP_TIMEOUT, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS,
+CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES, CRYPTOMAP_CODE_SECRET_MIN_LENGTH
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
 CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STORED_ERRORS
 CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS

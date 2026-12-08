@@ -11,8 +11,8 @@ import (
 // internal/model/payload.
 type ObsKind string
 
-// Observation kinds of the external scanner and the AWS connector. Code kinds
-// arrive with their collector.
+// Observation kinds of the external scanner, the AWS connector and the code
+// scanner.
 const (
 	ObsTLSHandshake  ObsKind = "TLSHandshake"
 	ObsCertificate   ObsKind = "Certificate"
@@ -26,6 +26,8 @@ const (
 	ObsCloudFrontDist ObsKind = "CloudFrontDist"
 	ObsAPIGWDomain    ObsKind = "APIGWDomain"
 	ObsIAMServerCert  ObsKind = "IAMServerCert"
+
+	ObsCodeMatch ObsKind = "CodeMatch"
 )
 
 // AssetType is the kind of thing that uses cryptography.
