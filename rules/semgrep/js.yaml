@@ -1,0 +1,461 @@
+# Cryptomap Semgrep rules: JavaScript and TypeScript.
+# Every rule carries metadata the code collector reads:
+#   algorithm       a name the registry (data/algorithms.yaml) resolves; "unknown"
+#                   when it depends on a key or value the rule cannot see, and a
+#                   protocol version for hygiene.tls.legacy-version
+#   purpose         key-exchange | signature | encryption | hash | unknown
+#   cryptomap_rule  the finding rule of docs/RISK_MODEL.md this is evidence for,
+#                   or "none" for inventory only (safe or hybrid algorithms)
+# Tests: test/semgrep/testdata/js.js and js.ts; run `make test-rules`.
+rules:
+  - id: cryptomap.js.keygen-rsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "RSA key generation. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.generateKeyPair(\"$T\", ...)"
+          - pattern: "$C.generateKeyPairSync(\"$T\", ...)"
+          - pattern: "generateKeyPair(\"$T\", ...)"
+          - pattern: "generateKeyPairSync(\"$T\", ...)"
+      - metavariable-regex:
+          metavariable: $T
+          regex: "^(rsa|rsa-pss)$"
+  - id: cryptomap.js.keygen-ec
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Elliptic curve key generation. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.generateKeyPair(\"$T\", ...)"
+          - pattern: "$C.generateKeyPairSync(\"$T\", ...)"
+          - pattern: "generateKeyPair(\"$T\", ...)"
+          - pattern: "generateKeyPairSync(\"$T\", ...)"
+      - metavariable-regex:
+          metavariable: $T
+          regex: "^ec$"
+  - id: cryptomap.js.keygen-ed25519
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Ed25519 key generation. Ed25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.generateKeyPair(\"$T\", ...)"
+          - pattern: "$C.generateKeyPairSync(\"$T\", ...)"
+          - pattern: "generateKeyPair(\"$T\", ...)"
+          - pattern: "generateKeyPairSync(\"$T\", ...)"
+      - metavariable-regex:
+          metavariable: $T
+          regex: "^ed25519$"
+  - id: cryptomap.js.keygen-x25519
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "X25519 key generation. ecdhe-x25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.generateKeyPair(\"$T\", ...)"
+          - pattern: "$C.generateKeyPairSync(\"$T\", ...)"
+          - pattern: "generateKeyPair(\"$T\", ...)"
+          - pattern: "generateKeyPairSync(\"$T\", ...)"
+      - metavariable-regex:
+          metavariable: $T
+          regex: "^x25519$"
+  - id: cryptomap.js.keygen-dsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "DSA key generation. DSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.generateKeyPair(\"$T\", ...)"
+          - pattern: "$C.generateKeyPairSync(\"$T\", ...)"
+          - pattern: "generateKeyPair(\"$T\", ...)"
+          - pattern: "generateKeyPairSync(\"$T\", ...)"
+      - metavariable-regex:
+          metavariable: $T
+          regex: "^dsa$"
+  - id: cryptomap.js.keygen-dh
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Diffie-Hellman key generation. Diffie-Hellman is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.generateKeyPair(\"$T\", ...)"
+          - pattern: "$C.generateKeyPairSync(\"$T\", ...)"
+          - pattern: "generateKeyPair(\"$T\", ...)"
+          - pattern: "generateKeyPairSync(\"$T\", ...)"
+      - metavariable-regex:
+          metavariable: $T
+          regex: "^dh$"
+  - id: cryptomap.js.rsa-encrypt
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "RSA encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: encryption
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "$C.publicEncrypt(...)"
+      - pattern: "publicEncrypt(...)"
+      - pattern: "$C.privateDecrypt(...)"
+      - pattern: "privateDecrypt(...)"
+      - pattern: "$C.privateEncrypt(...)"
+      - pattern: "privateEncrypt(...)"
+      - pattern: "$C.publicDecrypt(...)"
+      - pattern: "publicDecrypt(...)"
+  - id: cryptomap.js.sign-rsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "RSA signature. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createSign(\"$A\", ...)"
+          - pattern: "createSign(\"$A\", ...)"
+          - pattern: "$C.createVerify(\"$A\", ...)"
+          - pattern: "createVerify(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^RSA-.*$"
+  - id: cryptomap.js.sign-ecdsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "ECDSA signature. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createSign(\"$A\", ...)"
+          - pattern: "createSign(\"$A\", ...)"
+          - pattern: "$C.createVerify(\"$A\", ...)"
+          - pattern: "createVerify(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^ecdsa-.*$"
+  - id: cryptomap.js.sign-key-dependent
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Signature whose algorithm is set by the key. The algorithm depends on the key or a value not visible here; review manually."
+    metadata:
+      algorithm: "unknown"
+      purpose: signature
+      cryptomap_rule: pq.unknown
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createSign(\"$A\", ...)"
+          - pattern: "createSign(\"$A\", ...)"
+          - pattern: "$C.createVerify(\"$A\", ...)"
+          - pattern: "createVerify(\"$A\", ...)"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "(?i)^(?!RSA-|ecdsa-).*$"
+  - id: cryptomap.js.ecdh-p256
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "ECDH key exchange on P-256. ecdhe-p256 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-p256"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createECDH(\"$CURVE\", ...)"
+          - pattern: "createECDH(\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "^(prime256v1|secp256r1|P-256)$"
+  - id: cryptomap.js.ecdh-p384
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "ECDH key exchange on P-384. ecdhe-p384 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-p384"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createECDH(\"$CURVE\", ...)"
+          - pattern: "createECDH(\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "^(secp384r1|P-384)$"
+  - id: cryptomap.js.ecdh-p521
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "ECDH key exchange on P-521. ecdhe-p521 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-p521"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createECDH(\"$CURVE\", ...)"
+          - pattern: "createECDH(\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "^(secp521r1|P-521)$"
+  - id: cryptomap.js.ecdh-other-curve
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "ECDH key exchange. ECDH is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createECDH(\"$CURVE\", ...)"
+          - pattern: "createECDH(\"$CURVE\", ...)"
+      - metavariable-regex:
+          metavariable: $CURVE
+          regex: "^(?!prime256v1$|secp256r1$|P-256$|secp384r1$|P-384$|secp521r1$|P-521$).*$"
+  - id: cryptomap.js.dh
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Diffie-Hellman key exchange. Diffie-Hellman is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "$C.createDiffieHellman(...)"
+      - pattern: "createDiffieHellman(...)"
+      - pattern: "$C.getDiffieHellman(...)"
+      - pattern: "getDiffieHellman(...)"
+      - pattern: "$C.createDiffieHellmanGroup(...)"
+      - pattern: "createDiffieHellmanGroup(...)"
+  - id: cryptomap.js.md5
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "MD5 hash. MD5 is broken today; do not use it for security."
+    metadata:
+      algorithm: "md5"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createHash(\"$H\", ...)"
+          - pattern: "createHash(\"$H\", ...)"
+      - metavariable-regex:
+          metavariable: $H
+          regex: "(?i)^md5$"
+  - id: cryptomap.js.sha1
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "SHA-1 hash. SHA-1 is broken today; do not use it for security."
+    metadata:
+      algorithm: "sha1"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    patterns:
+      - pattern-either:
+          - pattern: "$C.createHash(\"$H\", ...)"
+          - pattern: "createHash(\"$H\", ...)"
+      - metavariable-regex:
+          metavariable: $H
+          regex: "(?i)^sha-?1$"
+  - id: cryptomap.js.jwt-rsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "JWT signed with RSA. Classical JWT signatures are broken by a quantum computer; centralize the signing configuration."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.jwt.classical-alg
+    patterns:
+      - pattern-either:
+          - pattern: "$J.sign($P, $K, {..., algorithm: \"$A\", ...}, ...)"
+          - pattern: "$J.verify($T, $K, {..., algorithms: [..., \"$A\", ...], ...}, ...)"
+          - pattern: "{..., alg: \"$A\", ...}"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^(RS|PS)(256|384|512)$"
+  - id: cryptomap.js.jwt-ecdsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "JWT signed with ECDSA. Classical JWT signatures are broken by a quantum computer; centralize the signing configuration."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.jwt.classical-alg
+    patterns:
+      - pattern-either:
+          - pattern: "$J.sign($P, $K, {..., algorithm: \"$A\", ...}, ...)"
+          - pattern: "$J.verify($T, $K, {..., algorithms: [..., \"$A\", ...], ...}, ...)"
+          - pattern: "{..., alg: \"$A\", ...}"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^ES(256|256K|384|512)$"
+  - id: cryptomap.js.jwt-eddsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "JWT signed with EdDSA. Classical JWT signatures are broken by a quantum computer; centralize the signing configuration."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.jwt.classical-alg
+    patterns:
+      - pattern-either:
+          - pattern: "$J.sign($P, $K, {..., algorithm: \"$A\", ...}, ...)"
+          - pattern: "$J.verify($T, $K, {..., algorithms: [..., \"$A\", ...], ...}, ...)"
+          - pattern: "{..., alg: \"$A\", ...}"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^(EdDSA|Ed25519)$"
+  - id: cryptomap.js.jwe-rsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "JWE key encrypted with RSA. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: encryption
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern: "{..., alg: \"$A\", ...}"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^(RSA1_5|RSA-OAEP(-(256|384|512))?)$"
+  - id: cryptomap.js.jwe-ecdh
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "JWE key agreed with ECDH-ES. ECDH is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern: "{..., alg: \"$A\", ...}"
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^ECDH-ES(\\+A(128|192|256)KW)?$"
+  - id: cryptomap.js.webcrypto-rsa-encrypt
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "WebCrypto RSA-OAEP encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: encryption
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
+      - metavariable-regex:
+          metavariable: $N
+          regex: "(?i)^RSA-OAEP$"
+  - id: cryptomap.js.webcrypto-rsa-sign
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "WebCrypto RSA signature. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
+      - metavariable-regex:
+          metavariable: $N
+          regex: "(?i)^(RSA-PSS|RSASSA-PKCS1-v1_5)$"
+  - id: cryptomap.js.webcrypto-ecdsa
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "WebCrypto ECDSA signature. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
+      - metavariable-regex:
+          metavariable: $N
+          regex: "(?i)^ECDSA$"
+  - id: cryptomap.js.webcrypto-ecdh
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "WebCrypto ECDH key exchange. ECDH is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdh"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
+      - metavariable-regex:
+          metavariable: $N
+          regex: "(?i)^ECDH$"
+  - id: cryptomap.js.webcrypto-ed25519
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "WebCrypto Ed25519 signature. Ed25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
+      - metavariable-regex:
+          metavariable: $N
+          regex: "(?i)^Ed25519$"
+  - id: cryptomap.js.webcrypto-x25519
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "WebCrypto X25519 key exchange. ecdhe-x25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    patterns:
+      - pattern-either:
+          - pattern: "$S.generateKey({..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.importKey($F, $K, {..., name: \"$N\", ...}, ...)"
+          - pattern: "$S.generateKey(\"$N\", ...)"
+          - pattern: "$S.importKey($F, $K, \"$N\", ...)"
+      - metavariable-regex:
+          metavariable: $N
+          regex: "(?i)^X25519$"

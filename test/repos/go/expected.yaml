@@ -1,0 +1,45 @@
+# The exact matches of a scan of this repository with rules/semgrep.
+# Regenerate with `go test -tags=semgrep ./rules/ -update`, then review the diff.
+matches:
+  - path: cmd/server/main.go
+    line: 14
+    rule: cryptomap.go.tls-min-version-tls10
+  - path: cmd/server/main.go
+    line: 15
+    rule: cryptomap.go.tls-curve-p256
+  - path: cmd/server/main.go
+    line: 15
+    rule: cryptomap.go.tls-curve-x25519
+  - path: internal/auth/keys.go
+    line: 15
+    rule: cryptomap.go.rsa-keygen
+  - path: internal/auth/keys.go
+    line: 21
+    rule: cryptomap.go.rsa-sign
+  - path: internal/auth/keys.go
+    line: 27
+    rule: cryptomap.go.rsa-sign
+  - path: internal/auth/keys.go
+    line: 32
+    rule: cryptomap.go.ecdsa-keygen
+  - path: internal/auth/keys.go
+    line: 32
+    rule: cryptomap.go.elliptic-curve
+  - path: internal/auth/keys.go
+    line: 37
+    rule: cryptomap.go.rsa-encrypt
+  - path: internal/auth/session.go
+    line: 11
+    rule: cryptomap.go.ecdh-x25519
+  - path: internal/auth/session.go
+    line: 16
+    rule: cryptomap.go.mlkem768
+  - path: internal/legacy/checksum.go
+    line: 13
+    rule: cryptomap.go.md5
+  - path: internal/legacy/checksum.go
+    line: 19
+    rule: cryptomap.go.sha1
+  - path: internal/legacy/checksum.go
+    line: 26
+    rule: cryptomap.go.3des

@@ -1,0 +1,33 @@
+# The exact matches of a scan of this repository with rules/semgrep.
+# Regenerate with `go test -tags=semgrep ./rules/ -update`, then review the diff.
+matches:
+  - path: app/keys.py
+    line: 9
+    rule: cryptomap.python.cryptography-rsa-keygen
+  - path: app/keys.py
+    line: 13
+    rule: cryptomap.python.cryptography-ec-keygen
+  - path: app/keys.py
+    line: 17
+    rule: cryptomap.python.cryptography-ecdh
+  - path: app/keys.py
+    line: 23
+    rule: cryptomap.python.cryptography-rsa-oaep
+  - path: app/keys.py
+    line: 28
+    rule: cryptomap.python.md5
+  - path: app/tokens.py
+    line: 11
+    rule: cryptomap.python.jwt-rsa
+  - path: app/tokens.py
+    line: 15
+    rule: cryptomap.python.jwt-ecdsa
+  - path: app/tokens.py
+    line: 15
+    rule: cryptomap.python.jwt-rsa
+  - path: app/tokens.py
+    line: 23
+    rule: cryptomap.python.pycryptodome-rsa
+  - path: app/tokens.py
+    line: 27
+    rule: cryptomap.python.sha1

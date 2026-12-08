@@ -50,6 +50,7 @@ var registryTable = []struct {
 	{"mlkem768", safe, model.PurposeKeyExchange, []string{"ML-KEM-768", "0x0201", "513"}},
 	{"mlkem1024", safe, model.PurposeKeyExchange, []string{"ML-KEM-1024", "0x0202", "514"}},
 	{"ecdhe-x25519", vulnerable, model.PurposeKeyExchange, []string{"X25519", "x25519", "curve25519-sha256", "curve25519-sha256@libssh.org", "0x001d", "0x1d", "29"}},
+	{"ecdh", vulnerable, model.PurposeKeyExchange, []string{"ECDH", "ECDHE", "ECDH-ES"}},
 	{"ecdhe-x448", vulnerable, model.PurposeKeyExchange, []string{"X448", "0x001e", "30"}},
 	{"ecdhe-p256", vulnerable, model.PurposeKeyExchange, []string{"P-256", "secp256r1", "prime256v1", "ecdh-sha2-nistp256", "0x0017", "23"}},
 	{"ecdhe-p384", vulnerable, model.PurposeKeyExchange, []string{"P-384", "secp384r1", "ecdh-sha2-nistp384", "0x0018", "24"}},

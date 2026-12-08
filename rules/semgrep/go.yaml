@@ -1,0 +1,304 @@
+# Cryptomap Semgrep rules: Go.
+# Every rule carries metadata the code collector reads:
+#   algorithm       a name the registry (data/algorithms.yaml) resolves; "unknown"
+#                   when it depends on a key or value the rule cannot see, and a
+#                   protocol version for hygiene.tls.legacy-version
+#   purpose         key-exchange | signature | encryption | hash | unknown
+#   cryptomap_rule  the finding rule of docs/RISK_MODEL.md this is evidence for,
+#                   or "none" for inventory only (safe or hybrid algorithms)
+# Tests: test/semgrep/testdata/go.go; run `make test-rules`.
+rules:
+  - id: cryptomap.go.rsa-keygen
+    languages: [go]
+    severity: WARNING
+    message: "RSA key generation. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "rsa.GenerateKey(...)"
+      - pattern: "rsa.GenerateMultiPrimeKey(...)"
+  - id: cryptomap.go.rsa-encrypt
+    languages: [go]
+    severity: WARNING
+    message: "RSA encryption. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: encryption
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "rsa.EncryptOAEP(...)"
+      - pattern: "rsa.EncryptPKCS1v15(...)"
+      - pattern: "rsa.DecryptOAEP(...)"
+      - pattern: "rsa.DecryptPKCS1v15(...)"
+      - pattern: "rsa.DecryptPKCS1v15SessionKey(...)"
+  - id: cryptomap.go.rsa-sign
+    languages: [go]
+    severity: WARNING
+    message: "RSA signature. RSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "rsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "rsa.SignPKCS1v15(...)"
+      - pattern: "rsa.SignPSS(...)"
+      - pattern: "rsa.VerifyPKCS1v15(...)"
+      - pattern: "rsa.VerifyPSS(...)"
+  - id: cryptomap.go.ecdsa-keygen
+    languages: [go]
+    severity: WARNING
+    message: "ECDSA key generation. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern: "ecdsa.GenerateKey(...)"
+  - id: cryptomap.go.ecdsa-sign
+    languages: [go]
+    severity: WARNING
+    message: "ECDSA signature. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "ecdsa.Sign(...)"
+      - pattern: "ecdsa.SignASN1(...)"
+      - pattern: "ecdsa.Verify(...)"
+      - pattern: "ecdsa.VerifyASN1(...)"
+  - id: cryptomap.go.ecdh-p256
+    languages: [go]
+    severity: WARNING
+    message: "ECDH key exchange on P-256. ecdhe-p256 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-p256"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern: "ecdh.P256()"
+  - id: cryptomap.go.ecdh-p384
+    languages: [go]
+    severity: WARNING
+    message: "ECDH key exchange on P-384. ecdhe-p384 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-p384"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern: "ecdh.P384()"
+  - id: cryptomap.go.ecdh-p521
+    languages: [go]
+    severity: WARNING
+    message: "ECDH key exchange on P-521. ecdhe-p521 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-p521"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern: "ecdh.P521()"
+  - id: cryptomap.go.ecdh-x25519
+    languages: [go]
+    severity: WARNING
+    message: "X25519 key exchange. ecdhe-x25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "ecdh.X25519()"
+      - pattern: "curve25519.X25519(...)"
+      - pattern: "curve25519.ScalarBaseMult(...)"
+  - id: cryptomap.go.ed25519
+    languages: [go]
+    severity: WARNING
+    message: "Ed25519 signature. Ed25519 is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ed25519"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "ed25519.GenerateKey(...)"
+      - pattern: "ed25519.Sign(...)"
+      - pattern: "ed25519.Verify(...)"
+      - pattern: "ed25519.NewKeyFromSeed(...)"
+  - id: cryptomap.go.elliptic-curve
+    languages: [go]
+    severity: WARNING
+    message: "Elliptic curve from crypto/elliptic. ECDSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "ecdsa"
+      purpose: unknown
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "elliptic.P224()"
+      - pattern: "elliptic.P256()"
+      - pattern: "elliptic.P384()"
+      - pattern: "elliptic.P521()"
+  - id: cryptomap.go.dsa
+    languages: [go]
+    severity: WARNING
+    message: "DSA. DSA is broken by a quantum computer; plan a move to ML-KEM or ML-DSA behind a crypto-agility layer."
+    metadata:
+      algorithm: "dsa"
+      purpose: signature
+      cryptomap_rule: pq.code.asym-call
+    pattern-either:
+      - pattern: "dsa.GenerateKey(...)"
+      - pattern: "dsa.GenerateParameters(...)"
+      - pattern: "dsa.Sign(...)"
+      - pattern: "dsa.Verify(...)"
+  - id: cryptomap.go.md5
+    languages: [go]
+    severity: WARNING
+    message: "MD5 hash. MD5 is broken today; do not use it for security."
+    metadata:
+      algorithm: "md5"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern-either:
+      - pattern: "md5.New()"
+      - pattern: "md5.Sum(...)"
+  - id: cryptomap.go.sha1
+    languages: [go]
+    severity: WARNING
+    message: "SHA-1 hash. SHA-1 is broken today; do not use it for security."
+    metadata:
+      algorithm: "sha1"
+      purpose: hash
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern-either:
+      - pattern: "sha1.New()"
+      - pattern: "sha1.Sum(...)"
+  - id: cryptomap.go.des
+    languages: [go]
+    severity: WARNING
+    message: "DES cipher. DES is broken today; do not use it for security."
+    metadata:
+      algorithm: "des"
+      purpose: encryption
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern: "des.NewCipher(...)"
+  - id: cryptomap.go.3des
+    languages: [go]
+    severity: WARNING
+    message: "Triple DES cipher. Triple DES is broken today; do not use it for security."
+    metadata:
+      algorithm: "3des"
+      purpose: encryption
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern: "des.NewTripleDESCipher(...)"
+  - id: cryptomap.go.rc4
+    languages: [go]
+    severity: WARNING
+    message: "RC4 cipher. RC4 is broken today; do not use it for security."
+    metadata:
+      algorithm: "rc4"
+      purpose: encryption
+      cryptomap_rule: hygiene.code.broken-algo
+    pattern: "rc4.NewCipher(...)"
+  - id: cryptomap.go.tls-curve-p256
+    languages: [go]
+    severity: WARNING
+    message: "TLS configuration lists the classical group P-256. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-p256"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    patterns:
+      - pattern-inside: "tls.Config{..., CurvePreferences: $V, ...}"
+      - pattern: "tls.CurveP256"
+  - id: cryptomap.go.tls-curve-p384
+    languages: [go]
+    severity: WARNING
+    message: "TLS configuration lists the classical group P-384. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-p384"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    patterns:
+      - pattern-inside: "tls.Config{..., CurvePreferences: $V, ...}"
+      - pattern: "tls.CurveP384"
+  - id: cryptomap.go.tls-curve-p521
+    languages: [go]
+    severity: WARNING
+    message: "TLS configuration lists the classical group P-521. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-p521"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    patterns:
+      - pattern-inside: "tls.Config{..., CurvePreferences: $V, ...}"
+      - pattern: "tls.CurveP521"
+  - id: cryptomap.go.tls-curve-x25519
+    languages: [go]
+    severity: WARNING
+    message: "TLS configuration lists the classical group X25519. Add a hybrid group such as X25519MLKEM768."
+    metadata:
+      algorithm: "ecdhe-x25519"
+      purpose: key-exchange
+      cryptomap_rule: pq.kex.classical-only
+    patterns:
+      - pattern-inside: "tls.Config{..., CurvePreferences: $V, ...}"
+      - pattern: "tls.X25519"
+  - id: cryptomap.go.tls-curve-x25519mlkem768
+    languages: [go]
+    severity: INFO
+    message: "TLS configuration lists the hybrid group X25519MLKEM768. Recorded for the inventory."
+    metadata:
+      algorithm: "x25519mlkem768"
+      purpose: key-exchange
+      cryptomap_rule: none
+    patterns:
+      - pattern-inside: "tls.Config{..., CurvePreferences: $V, ...}"
+      - pattern: "tls.X25519MLKEM768"
+  - id: cryptomap.go.tls-min-version-tls10
+    languages: [go]
+    severity: WARNING
+    message: "TLS configuration accepts TLS 1.0. TLS 1.0 and 1.1 are obsolete; require TLS 1.2 or later."
+    metadata:
+      algorithm: "TLSv1.0"
+      purpose: unknown
+      cryptomap_rule: hygiene.tls.legacy-version
+    patterns:
+      - pattern: "tls.Config{..., MinVersion: $V, ...}"
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^tls\\.Version(TLS10|SSL30)$"
+      - focus-metavariable: "$V"
+  - id: cryptomap.go.tls-min-version-tls11
+    languages: [go]
+    severity: WARNING
+    message: "TLS configuration accepts TLS 1.1. TLS 1.0 and 1.1 are obsolete; require TLS 1.2 or later."
+    metadata:
+      algorithm: "TLSv1.1"
+      purpose: unknown
+      cryptomap_rule: hygiene.tls.legacy-version
+    patterns:
+      - pattern: "tls.Config{..., MinVersion: $V, ...}"
+      - metavariable-regex:
+          metavariable: $V
+          regex: "^tls\\.VersionTLS11$"
+      - focus-metavariable: "$V"
+  - id: cryptomap.go.mlkem768
+    languages: [go]
+    severity: INFO
+    message: "ML-KEM-768 key encapsulation. Recorded for the inventory."
+    metadata:
+      algorithm: "mlkem768"
+      purpose: key-exchange
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "mlkem.GenerateKey768()"
+      - pattern: "mlkem.NewDecapsulationKey768(...)"
+      - pattern: "mlkem.NewEncapsulationKey768(...)"
+  - id: cryptomap.go.mlkem1024
+    languages: [go]
+    severity: INFO
+    message: "ML-KEM-1024 key encapsulation. Recorded for the inventory."
+    metadata:
+      algorithm: "mlkem1024"
+      purpose: key-exchange
+      cryptomap_rule: none
+    pattern-either:
+      - pattern: "mlkem.GenerateKey1024()"
+      - pattern: "mlkem.NewDecapsulationKey1024(...)"
+      - pattern: "mlkem.NewEncapsulationKey1024(...)"
