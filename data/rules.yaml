@@ -8,7 +8,7 @@
 # wave:       now | next | blocked
 # difficulty: config | code | vendor (pq rules; the D factor)
 # severity:   hygiene rules only
-version: 1
+version: 2
 rules:
   - id: pq.kex.classical-only
     kind: pq
@@ -133,3 +133,67 @@ rules:
     severity: medium
     title: "SSH server offers weak algorithms"
     recommendation: "Remove ssh-dss, diffie-hellman-group1-sha1, CBC ciphers, arcfour and hmac-md5 from sshd_config (`HostKeyAlgorithms`, `KexAlgorithms`, `Ciphers`, `MACs`)."
+
+  # --- AWS ---
+  - id: pq.kms.asym-key
+    kind: pq
+    asset: key
+    when: kms-asymmetric
+    wave: next
+    difficulty: code
+    title: "KMS key is not quantum-safe"
+    recommendation: "For signing: plan ML-DSA keys (KMS key specs ML_DSA_44, ML_DSA_65, ML_DSA_87). For encryption: use symmetric KMS keys or envelope encryption."
+  - id: pq.lb.classical-policy
+    kind: pq
+    asset: cloud-resource
+    when: kex-classical-only
+    wave: now
+    difficulty: config
+    title: "Load balancer TLS policy has no post-quantum key exchange"
+    recommendation: "Switch the listener to an AWS post-quantum TLS security policy (a policy with `-PQ-` in its name)."
+  - id: hygiene.kms.rotation-off
+    kind: hygiene
+    asset: key
+    when: kms-rotation-off
+    wave: now
+    severity: low
+    title: "KMS key rotation is switched off"
+    recommendation: "Enable automatic rotation of the key (`aws kms enable-key-rotation`)."
+
+  # --- Code ---
+  # A code-match rule fires for a code location where a Semgrep rule of
+  # rules/semgrep/ names it as its cryptomap_rule. The rules above fire for
+  # code the same way: a Semgrep rule for an nginx file names
+  # pq.kex.classical-only, one for Terraform pq.kms.asym-key.
+  - id: pq.code.asym-call
+    kind: pq
+    asset: code-location
+    when: code-match
+    wave: next
+    difficulty: code
+    title: "Code uses an algorithm that is not quantum-safe"
+    recommendation: "Put the call behind a crypto-agility layer, then migrate to ML-KEM or ML-DSA, or a hybrid, through a vetted library."
+  - id: pq.jwt.classical-alg
+    kind: pq
+    asset: code-location
+    when: code-match
+    wave: next
+    difficulty: code
+    title: "JWT is signed with an algorithm that is not quantum-safe"
+    recommendation: "Keep the signing configuration in one place, and track ML-DSA support for JWS in your identity provider and JWT library."
+  - id: pq.dep.no-pq-support
+    kind: pq
+    asset: dependency
+    when: dependency-below-pq-min
+    wave: next
+    difficulty: code
+    title: "Crypto library version has no post-quantum algorithms"
+    recommendation: "Upgrade to the first version with ML-KEM or ML-DSA (the asset's `dep.pq_min_version`; data/crypto-libraries.yaml lists it), or move to a library that has them."
+  - id: hygiene.code.broken-algo
+    kind: hygiene
+    asset: code-location
+    when: code-match
+    wave: next
+    severity: medium
+    title: "Code uses a broken algorithm"
+    recommendation: "Replace MD5 and SHA-1 with SHA-256 or stronger, and DES, 3DES and RC4 with AES-GCM or ChaCha20-Poly1305."

@@ -24,6 +24,7 @@ confidence:
   code-recent: 0.7
   code-old: 0.5
   code-low: 0.2
+code_old_years: 2        # a file not changed for this long has the code-old confidence
 agreement_bonus: 0.1     # several independent sources agree
 
 # Severity bands (RISK_MODEL §1c): the first band whose min the score reaches.

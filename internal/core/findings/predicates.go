@@ -151,6 +151,30 @@ var predicates = map[string]predicate{
 			})
 		},
 	},
+	// A KMS key whose algorithm a quantum computer breaks.
+	"kms-asymmetric": {check: noParams, match: func(v view, _ Params) ([]*inventory.Use, bool) {
+		var hit []*inventory.Use
+		for _, u := range v.inContext(model.ContextConfigured) {
+			if u.Status == model.StatusVulnerable {
+				hit = append(hit, u)
+			}
+		}
+		return hit, v.asset.Labels[inventory.LabelKMSSpec] != "" && len(hit) > 0
+	}},
+	// A KMS key whose automatic rotation is switched off. Keys rotation does
+	// not apply to (asymmetric, HMAC, AWS-managed, imported) do not say.
+	"kms-rotation-off": {check: noParams, match: func(v view, _ Params) ([]*inventory.Use, bool) {
+		return nil, v.asset.Labels[inventory.LabelKMSRotation] == "false"
+	}},
+	// A manifest names a version of a crypto library that has no
+	// post-quantum algorithms.
+	"dependency-below-pq-min": {check: noParams, match: func(v view, _ Params) ([]*inventory.Use, bool) {
+		return nil, v.asset.Labels[inventory.LabelDepBelowPQMin] != ""
+	}},
+	// Fires only for what is found in code, where the Semgrep rule names
+	// the finding rule (see Evaluate): pq.code.asym-call and the like have
+	// no trigger of their own.
+	"code-match": {check: noParams, match: func(view, Params) ([]*inventory.Use, bool) { return nil, false }},
 	// A self-signed leaf certificate on an internet-facing endpoint.
 	"cert-self-signed-public": {check: noParams, match: func(v view, _ Params) ([]*inventory.Use, bool) {
 		return nil, v.asset.Labels[inventory.LabelCertSelf] == "true" &&
@@ -162,11 +186,32 @@ func quantumSafe(u *inventory.Use) bool {
 	return u.Status == model.StatusHybrid || u.Status == model.StatusSafe
 }
 
-// keyExchange returns the asset's key-exchange uses, supported and negotiated.
+// codeMatches returns the uses a Semgrep match found as evidence for the
+// rule being evaluated, and whether any match at this code location is
+// evidence for it.
+func (v view) codeMatches() ([]*inventory.Use, bool) {
+	var hit []*inventory.Use
+	for _, u := range v.uses {
+		if slices.Contains(u.FindingRules, v.rule.ID) {
+			hit = append(hit, u)
+		}
+	}
+	return hit, len(hit) > 0 || slices.Contains(inventory.SplitSet(v.asset.Labels[inventory.LabelCodeFindingRules]), v.rule.ID)
+}
+
+// dependencyConfidence is the confidence of the manifest that names a
+// library version without post-quantum support.
+func (v view) dependencyConfidence() (float64, bool) {
+	c, err := strconv.ParseFloat(v.asset.Labels[inventory.LabelDepConfidence], 64)
+	return c, err == nil && v.asset.Type == model.AssetDependency
+}
+
+// keyExchange returns the asset's key-exchange uses: supported, negotiated,
+// or configured (a load balancer's TLS policy).
 func (v view) keyExchange() []*inventory.Use {
 	var out []*inventory.Use
 	for _, u := range v.uses {
-		if u.Purpose == model.PurposeKeyExchange && (u.Context == model.ContextSupported || u.Context == model.ContextNegotiated) {
+		if u.Purpose == model.PurposeKeyExchange && (u.Context == model.ContextSupported || u.Context == model.ContextNegotiated || u.Context == model.ContextConfigured) {
 			out = append(out, u)
 		}
 	}
@@ -210,10 +255,14 @@ func (v view) versions() (accepted []string, known bool) {
 	return strings.Split(list, ","), true
 }
 
-// longLivedRoot reports whether the asset is a CA certificate valid for more
-// than the given number of years: its signatures stay trusted long enough to
-// matter once a quantum computer exists (RISK_MODEL §1a).
-func (v view) longLivedRoot(years int) bool {
+// longLived reports whether the asset's signatures stay trusted long enough
+// to matter once a quantum computer exists (RISK_MODEL §1a): a CA
+// certificate valid for more than the given number of years, or a key marked
+// as a long-lived signer (a KMS signing key).
+func (v view) longLived(years int) bool {
+	if v.asset.Labels[inventory.LabelLongLivedSigner] == "true" {
+		return true
+	}
 	notBefore, ok1 := v.time(inventory.LabelCertNotBefore)
 	notAfter, ok2 := v.time(inventory.LabelCertNotAfter)
 	return ok1 && ok2 && v.asset.Labels[inventory.LabelCertIsCA] == "true" && notAfter.After(notBefore.AddDate(years, 0, 0))

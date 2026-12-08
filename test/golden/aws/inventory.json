@@ -1,0 +1,760 @@
+{
+  "assets": [
+    {
+      "type": "certificate",
+      "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095",
+      "name": "www.example.com",
+      "exposure": "internet",
+      "labels": {
+        "aws.arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+        "aws.region": "us-east-1",
+        "cert.not_after": "2027-12-01T23:59:59Z",
+        "cert.position": "leaf",
+        "cert.signature_hash": "sha384",
+        "key.algorithm": "ecdsa",
+        "key.curve": "P-384",
+        "owner.tag": "web"
+      }
+    },
+    {
+      "type": "certificate",
+      "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830",
+      "name": "legacy-elb",
+      "exposure": "internet",
+      "labels": {
+        "aws.arn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+        "cert.not_after": "2036-12-04T15:16:58Z",
+        "cert.position": "leaf",
+        "cert.signature_hash": "sha256",
+        "key.algorithm": "rsa",
+        "key.bits": "2048",
+        "owner.tag": "infra"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:apigateway:us-east-1::/domainnames/api.example.com",
+      "name": "api.example.com",
+      "exposure": "internet",
+      "labels": {
+        "aws.region": "us-east-1",
+        "cloud.tls_policy": "TLS_1_2",
+        "owner.tag": "platform"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:apigateway:us-east-1::/domainnames/legacy-api.example.com",
+      "name": "legacy-api.example.com",
+      "exposure": "internet",
+      "labels": {
+        "aws.region": "us-east-1",
+        "cloud.tls_policy": "TLS_1_0"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:apigateway:us-east-1::/domainnames/ws.example.com",
+      "name": "ws.example.com",
+      "exposure": "internet",
+      "labels": {
+        "aws.region": "us-east-1",
+        "cloud.tls_policy": "TLS_1_2",
+        "owner.tag": "realtime"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:cloudfront::123456789012:distribution/E1A2B3C4EXAMPLE",
+      "name": "d222222abcdef8.cloudfront.net",
+      "exposure": "internal",
+      "labels": {
+        "cloud.dns_name": "d222222abcdef8.cloudfront.net",
+        "cloud.tls_policy": "TLSv1"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE",
+      "name": "d111111abcdef8.cloudfront.net",
+      "exposure": "internet",
+      "labels": {
+        "cloud.dns_name": "d111111abcdef8.cloudfront.net",
+        "cloud.tls_policy": "TLSv1.2_2021",
+        "owner.tag": "web"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000001",
+      "name": "web-1234567890.us-east-1.elb.amazonaws.com:443",
+      "exposure": "internet",
+      "labels": {
+        "aws.region": "us-east-1",
+        "cloud.dns_name": "web-1234567890.us-east-1.elb.amazonaws.com",
+        "cloud.listener_port": "443",
+        "cloud.tls_policy": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+        "owner.tag": "web"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000003",
+      "name": "web-1234567890.us-east-1.elb.amazonaws.com:8443",
+      "exposure": "internet",
+      "labels": {
+        "aws.region": "us-east-1",
+        "cloud.dns_name": "web-1234567890.us-east-1.elb.amazonaws.com",
+        "cloud.listener_port": "8443",
+        "cloud.tls_policy": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+        "owner.tag": "web"
+      }
+    },
+    {
+      "type": "cloud-resource",
+      "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004",
+      "name": "dns-over-tls-2f1e0d9c8b7a6f5e.elb.us-east-1.amazonaws.com:853",
+      "exposure": "internal",
+      "labels": {
+        "aws.region": "us-east-1",
+        "cloud.dns_name": "dns-over-tls-2f1e0d9c8b7a6f5e.elb.us-east-1.amazonaws.com",
+        "cloud.listener_port": "853",
+        "cloud.tls_policy": "ELBSecurityPolicy-2016-08"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "93eb459cb515d663513dc024d54a0d0a2d7716d65e33f686f2533e136182ef11",
+      "name": "ecdsa-p384 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "ecdsa",
+        "key.curve": "P-384"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "arn:aws:kms:eu-west-1:123456789012:key/00000006-1111-4222-8333-444455556666",
+      "name": "arn:aws:kms:eu-west-1:123456789012:key/00000006-1111-4222-8333-444455556666",
+      "exposure": "internal",
+      "labels": {
+        "aws.region": "eu-west-1",
+        "key.algorithm": "hmac-sha256",
+        "kms.key_manager": "CUSTOMER",
+        "kms.key_spec": "HMAC_256",
+        "kms.key_usage": "GENERATE_VERIFY_MAC",
+        "kms.state": "Enabled",
+        "owner.tag": "platform"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "arn:aws:kms:us-east-1:123456789012:key/00000001-1111-4222-8333-444455556666",
+      "name": "alias/ledger",
+      "exposure": "internal",
+      "labels": {
+        "aws.region": "us-east-1",
+        "key.algorithm": "aes-256-gcm",
+        "kms.aliases": "alias/ledger,alias/payments",
+        "kms.key_manager": "CUSTOMER",
+        "kms.key_spec": "SYMMETRIC_DEFAULT",
+        "kms.key_usage": "ENCRYPT_DECRYPT",
+        "kms.rotation": "true",
+        "kms.state": "Enabled",
+        "owner.tag": "payments"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666",
+      "name": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666",
+      "exposure": "internal",
+      "labels": {
+        "aws.region": "us-east-1",
+        "key.algorithm": "rsa",
+        "kms.key_manager": "CUSTOMER",
+        "kms.key_spec": "RSA_2048",
+        "kms.key_usage": "SIGN_VERIFY",
+        "kms.state": "Enabled",
+        "owner.tag": "identity",
+        "signer.long_lived": "true"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "arn:aws:kms:us-east-1:123456789012:key/00000003-1111-4222-8333-444455556666",
+      "name": "alias/aws/rds",
+      "exposure": "internal",
+      "labels": {
+        "aws.region": "us-east-1",
+        "key.algorithm": "aes-256-gcm",
+        "kms.aliases": "alias/aws/rds",
+        "kms.key_manager": "AWS",
+        "kms.key_spec": "SYMMETRIC_DEFAULT",
+        "kms.key_usage": "ENCRYPT_DECRYPT",
+        "kms.state": "Enabled"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "arn:aws:kms:us-east-1:123456789012:key/00000004-1111-4222-8333-444455556666",
+      "name": "arn:aws:kms:us-east-1:123456789012:key/00000004-1111-4222-8333-444455556666",
+      "exposure": "internal",
+      "labels": {
+        "aws.region": "us-east-1",
+        "key.algorithm": "ml-dsa-65",
+        "kms.key_manager": "CUSTOMER",
+        "kms.key_spec": "ML_DSA_65",
+        "kms.key_usage": "SIGN_VERIFY",
+        "kms.state": "PendingDeletion",
+        "signer.long_lived": "true"
+      }
+    },
+    {
+      "type": "key",
+      "natural": "f622c8a6c069e40f996dcc443f77a737f44d0c76d76c2db04e837e20e85d8f64",
+      "name": "rsa-2048 key",
+      "exposure": "internet",
+      "labels": {
+        "key.algorithm": "rsa",
+        "key.bits": "2048"
+      }
+    }
+  ],
+  "crypto_uses": [
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "algorithm": "ecdsa-p384",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.acm",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+            "key_algorithm": "EC_secp384r1"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "algorithm": "ecdsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.acm",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "arn": "arn:aws:acm:us-east-1:123456789012:certificate/0a1b2c3d-1111-4222-8333-444455556666",
+            "sig_alg": "SHA384WITHECDSA"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+      },
+      "algorithm": "rsa-2048",
+      "purpose": "signature",
+      "context": "cert-key",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.iam",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "arn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+            "key_algorithm": "RSA"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+      },
+      "algorithm": "rsa",
+      "purpose": "signature",
+      "context": "cert-sig",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.iam",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "arn": "arn:aws:iam::123456789012:server-certificate/legacy-elb",
+            "sig_alg": "SHA256-RSA"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000001"
+      },
+      "algorithm": "x25519mlkem768",
+      "purpose": "key-exchange",
+      "context": "configured",
+      "status": "hybrid",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.elbv2",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "policy_name": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+            "pq_hybrid": true
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000003"
+      },
+      "algorithm": "x25519mlkem768",
+      "purpose": "key-exchange",
+      "context": "configured",
+      "status": "hybrid",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.elbv2",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "policy_name": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+            "pq_hybrid": true
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004"
+      },
+      "algorithm": "ecdh",
+      "purpose": "key-exchange",
+      "context": "configured",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.elbv2",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "policy_name": "ELBSecurityPolicy-2016-08",
+            "pq_hybrid": false
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "key",
+        "natural": "arn:aws:kms:eu-west-1:123456789012:key/00000006-1111-4222-8333-444455556666"
+      },
+      "algorithm": "hmac-sha256",
+      "purpose": "mac",
+      "context": "configured",
+      "status": "safe",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.kms",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "key_spec": "HMAC_256",
+            "key_usage": "GENERATE_VERIFY_MAC"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "key",
+        "natural": "arn:aws:kms:us-east-1:123456789012:key/00000001-1111-4222-8333-444455556666"
+      },
+      "algorithm": "aes-256-gcm",
+      "purpose": "encryption",
+      "context": "configured",
+      "status": "safe",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.kms",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "key_spec": "SYMMETRIC_DEFAULT",
+            "key_usage": "ENCRYPT_DECRYPT"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "key",
+        "natural": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666"
+      },
+      "algorithm": "rsa-2048",
+      "purpose": "signature",
+      "context": "configured",
+      "status": "vulnerable",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.kms",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "key_spec": "RSA_2048",
+            "key_usage": "SIGN_VERIFY"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "key",
+        "natural": "arn:aws:kms:us-east-1:123456789012:key/00000003-1111-4222-8333-444455556666"
+      },
+      "algorithm": "aes-256-gcm",
+      "purpose": "encryption",
+      "context": "configured",
+      "status": "safe",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.kms",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "key_spec": "SYMMETRIC_DEFAULT",
+            "key_usage": "ENCRYPT_DECRYPT"
+          }
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "key",
+        "natural": "arn:aws:kms:us-east-1:123456789012:key/00000004-1111-4222-8333-444455556666"
+      },
+      "algorithm": "ml-dsa-65",
+      "purpose": "signature",
+      "context": "configured",
+      "status": "safe",
+      "confidence": 1,
+      "registry_version": 1,
+      "evidence": [
+        {
+          "source": "aws.kms",
+          "observed_at": "2026-12-07T12:00:00Z",
+          "excerpt": {
+            "key_spec": "ML_DSA_65",
+            "key_usage": "SIGN_VERIFY"
+          }
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "to": {
+        "type": "key",
+        "natural": "93eb459cb515d663513dc024d54a0d0a2d7716d65e33f686f2533e136182ef11"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "certificate",
+        "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+      },
+      "to": {
+        "type": "key",
+        "natural": "f622c8a6c069e40f996dcc443f77a737f44d0c76d76c2db04e837e20e85d8f64"
+      },
+      "relation": "uses-key"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:apigateway:us-east-1::/domainnames/api.example.com"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:apigateway:us-east-1::/domainnames/legacy-api.example.com"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:apigateway:us-east-1::/domainnames/ws.example.com"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:cloudfront::123456789012:distribution/E2QWRUHEXAMPLE"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000001"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000001"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/0000000000000003"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    },
+    {
+      "from": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004"
+      },
+      "to": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "relation": "terminates-with"
+    }
+  ],
+  "findings": [
+    {
+      "asset": {
+        "type": "key",
+        "natural": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666"
+      },
+      "rule_id": "pq.kms.asym-key",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 34,
+      "risk_factors": {
+        "u": 0.8,
+        "e": 0.5,
+        "d": 0.85,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "next",
+      "title": "KMS key is not quantum-safe",
+      "recommendation": "For signing: plan ML-DSA keys (KMS key specs ML_DSA_44, ML_DSA_65, ML_DSA_87). For encryption: use symmetric KMS keys or envelope encryption.",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "key",
+            "natural": "arn:aws:kms:us-east-1:123456789012:key/00000002-1111-4222-8333-444455556666"
+          },
+          "algorithm": "rsa-2048",
+          "purpose": "signature",
+          "context": "configured"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "cloud-resource",
+        "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004"
+      },
+      "rule_id": "pq.lb.classical-policy",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 32.5,
+      "risk_factors": {
+        "u": 0.65,
+        "e": 0.5,
+        "d": 1,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "now",
+      "title": "Load balancer TLS policy has no post-quantum key exchange",
+      "recommendation": "Switch the listener to an AWS post-quantum TLS security policy (a policy with `-PQ-` in its name).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "cloud-resource",
+            "natural": "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/net/dns-over-tls/2f1e0d9c8b7a6f5e/0000000000000004"
+          },
+          "algorithm": "ecdh",
+          "purpose": "key-exchange",
+          "context": "configured"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+          },
+          "algorithm": "ecdsa-p384",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "423f765bc19618474c519421e3d430060655da0d6cea93614af2d6cd4df15095"
+          },
+          "algorithm": "ecdsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    },
+    {
+      "asset": {
+        "type": "certificate",
+        "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+      },
+      "rule_id": "pq.cert.classical",
+      "kind": "pq",
+      "severity": "medium",
+      "risk_score": 30,
+      "risk_factors": {
+        "u": 0.5,
+        "e": 1,
+        "d": 0.6,
+        "c": 1,
+        "secrecy_years": 10,
+        "migration_years": 3,
+        "horizon_years": 10
+      },
+      "wave": "blocked",
+      "title": "Certificate key or signature is not quantum-safe",
+      "recommendation": "Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility).",
+      "crypto_uses": [
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+          },
+          "algorithm": "rsa-2048",
+          "purpose": "signature",
+          "context": "cert-key"
+        },
+        {
+          "asset": {
+            "type": "certificate",
+            "natural": "ad038c4a561a07803c4dae0d8055cbd2ae982250a9145f22fc195083f172c830"
+          },
+          "algorithm": "rsa",
+          "purpose": "signature",
+          "context": "cert-sig"
+        }
+      ]
+    }
+  ],
+  "readiness": {
+    "readiness": 86.5,
+    "readiness_achievable": 95.8,
+    "assets": 10,
+    "blocked_findings": 2
+  }
+}

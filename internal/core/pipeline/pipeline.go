@@ -37,7 +37,12 @@ func New(fsys fs.FS, reg *classify.Registry) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{normalizer: normalize.New(reg, m.Confidence(risk.EvidenceLive)), risk: m, rules: rules}, nil
+	confidence := normalize.Confidence{
+		Live: m.Confidence(risk.EvidenceLive), ConfigFile: m.Confidence(risk.EvidenceConfigFile),
+		CodeRecent: m.Confidence(risk.EvidenceCodeRecent), CodeOld: m.Confidence(risk.EvidenceCodeOld),
+		CodeLow: m.Confidence(risk.EvidenceCodeLow), CodeOldYears: m.CodeOldYears(),
+	}
+	return &Engine{normalizer: normalize.New(reg, confidence), risk: m, rules: rules}, nil
 }
 
 // ReadinessWeight is the weight of an asset in the readiness score.
