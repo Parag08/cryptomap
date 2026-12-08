@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -241,5 +242,36 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		if _, err := dns.New(c); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+func TestMX(t *testing.T) {
+	addr := serve(t, zone(t, map[string][]string{
+		"example.com.": {
+			"example.com. 60 IN MX 20 Backup.example.com.", "example.com. 60 IN MX 10 mail.example.com.",
+			"example.com. 60 IN MX 30 mail.example.com.",
+		},
+		"null.example.com.":   {"null.example.com. 60 IN MX 0 ."},
+		"nomail.example.com.": {"nomail.example.com. 60 IN A 192.0.2.1"},
+	}))
+	r := resolver(t, addr)
+	for domain, want := range map[string][]string{
+		"example.com":         {"mail.example.com", "backup.example.com"},
+		"null.example.com":    nil,
+		"nomail.example.com":  nil,
+		"missing.example.com": nil,
+	} {
+		got, err := r.MX(context.Background(), domain)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: got %v (%v), want %v", domain, got, err, want)
+		}
+	}
+	broken := serve(t, func(w mdns.ResponseWriter, q *mdns.Msg) {
+		m := new(mdns.Msg)
+		m.SetRcode(q, mdns.RcodeServerFailure)
+		_ = w.WriteMsg(m)
+	})
+	if _, err := resolver(t, broken).MX(context.Background(), "example.com"); err == nil || !strings.Contains(err.Error(), "SERVFAIL") {
+		t.Errorf("failing resolver: got %v", err)
 	}
 }

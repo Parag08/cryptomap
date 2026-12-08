@@ -696,3 +696,165 @@ func TestNewRejectsBadData(t *testing.T) {
 		t.Errorf("no rules.yaml: %v", err)
 	}
 }
+
+func sshServer(t *testing.T, host string, change func(*payload.SSHKexInit)) model.Observation {
+	t.Helper()
+	p := payload.SSHKexInit{
+		Host: host, Port: 22, Banner: "SSH-2.0-OpenSSH_9.9",
+		Kex:        []string{"mlkem768x25519-sha256", "curve25519-sha256", "curve25519-sha256@libssh.org", "ext-info-s", "kex-strict-s-v00@openssh.com"},
+		HostKey:    []string{"ssh-ed25519", "rsa-sha2-512"},
+		CiphersC2S: []string{"chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"},
+		MACsC2S:    []string{"hmac-sha2-256-etm@openssh.com", "umac-128-etm@openssh.com"},
+	}
+	if change != nil {
+		change(&p)
+	}
+	o := observation(t, host, model.ObsSSHKexInit, p)
+	o.Source, o.Subject.Port = "external.ssh", 22
+	return o
+}
+
+func TestSSH(t *testing.T) {
+	const host = "git.example.com:22"
+	t.Run("hybrid key exchange offered", func(t *testing.T) {
+		inv := build(t, options(), sshServer(t, "git.example.com", nil))
+		if got := rules(inv, host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+		if len(inv.Assets) != 1 || inv.Assets[0].Exposure != model.ExposureInternet ||
+			inv.Assets[0].Labels[inventory.LabelProtocol] != "ssh" || inv.Assets[0].Labels[inventory.LabelSSHBanner] != "SSH-2.0-OpenSSH_9.9" {
+			t.Errorf("asset %+v", inv.Assets)
+		}
+		var got []string
+		for _, u := range inv.Uses {
+			got = append(got, string(u.Purpose)+" "+u.Algorithm+" "+string(u.Status)+" "+u.Context)
+		}
+		// The two spellings of curve25519 are one use; the markers are none.
+		want := []string{
+			"encryption aes-256-gcm safe supported", "encryption chacha20-poly1305 safe supported",
+			"key-exchange ecdhe-x25519 vulnerable supported", "key-exchange mlkem768x25519-sha256 hybrid supported",
+			"mac hmac-sha256 safe supported", "mac umac-128 safe supported",
+			"signature ed25519 vulnerable supported", "signature rsa vulnerable supported",
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("uses\n%v, want\n%v", got, want)
+		}
+		for _, u := range inv.Uses {
+			if u.Algorithm == "ecdhe-x25519" && !strings.Contains(string(u.Evidence[0].Excerpt), `"curve25519-sha256","curve25519-sha256@libssh.org"`) {
+				t.Errorf("evidence %s", u.Evidence[0].Excerpt)
+			}
+		}
+	})
+	t.Run("classical key exchange only", func(t *testing.T) {
+		inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) {
+			p.Kex = []string{"curve25519-sha256", "ecdh-sha2-nistp256", "diffie-hellman-group14-sha256"}
+		}))
+		if got, want := rules(inv, host), []string{"pq.ssh.classical-kex"}; !slices.Equal(got, want) {
+			t.Fatalf("findings %v, want %v", got, want)
+		}
+		f := finding(t, inv, "pq.ssh.classical-kex")
+		if f.RiskScore != 65 || f.Wave != model.WaveNow || len(f.Uses) != 3 || !strings.Contains(f.Recommendation, "mlkem768x25519-sha256") {
+			t.Errorf("%+v", f)
+		}
+	})
+	t.Run("sntrup counts as hybrid", func(t *testing.T) {
+		inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) {
+			p.Kex = []string{"sntrup761x25519-sha512@openssh.com", "curve25519-sha256"}
+		}))
+		if got := rules(inv, host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+	})
+	for name, change := range map[string]func(*payload.SSHKexInit){
+		"ssh-dss":         func(p *payload.SSHKexInit) { p.HostKey = append(p.HostKey, "ssh-dss") },
+		"group1":          func(p *payload.SSHKexInit) { p.Kex = append(p.Kex, "diffie-hellman-group1-sha1") },
+		"a CBC cipher":    func(p *payload.SSHKexInit) { p.CiphersC2S = append(p.CiphersC2S, "aes256-cbc") },
+		"rijndael CBC":    func(p *payload.SSHKexInit) { p.CiphersC2S = append(p.CiphersC2S, "rijndael-cbc@lysator.liu.se") },
+		"hmac-md5":        func(p *payload.SSHKexInit) { p.MACsC2S = append(p.MACsC2S, "hmac-md5-etm@openssh.com") },
+		"arcfour":         func(p *payload.SSHKexInit) { p.CiphersC2S = append(p.CiphersC2S, "arcfour256") },
+		"upper-case name": func(p *payload.SSHKexInit) { p.MACsC2S = append(p.MACsC2S, "HMAC-MD5") },
+	} {
+		t.Run("weak: "+name, func(t *testing.T) {
+			inv := build(t, options(), sshServer(t, "git.example.com", change))
+			got := rules(inv, host)
+			if !slices.Contains(got, "hygiene.ssh.weak-algos") || slices.Contains(got, "pq.ssh.classical-kex") {
+				t.Fatalf("findings %v", got)
+			}
+			if f := finding(t, inv, "hygiene.ssh.weak-algos"); f.Severity != model.SeverityMedium || f.Kind != "hygiene" {
+				t.Errorf("%+v", f)
+			}
+		})
+	}
+	t.Run("the TLS rules do not apply", func(t *testing.T) {
+		inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) { p.Kex = []string{"curve25519-sha256"} }))
+		for _, r := range rules(inv, host) {
+			if strings.HasPrefix(r, "pq.kex.") || strings.HasPrefix(r, "hygiene.tls.") {
+				t.Errorf("finding %s on an SSH endpoint", r)
+			}
+		}
+	})
+	t.Run("the NIST-curve ML-KEM hybrids", func(t *testing.T) {
+		for _, kex := range []string{"mlkem768nistp256-sha256", "mlkem1024nistp384-sha384"} {
+			inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) { p.Kex = []string{kex, "ecdh-sha2-nistp256"} }))
+			if got := rules(inv, host); len(got) != 0 {
+				t.Errorf("%s: findings %v, want none", kex, got)
+			}
+		}
+	})
+	t.Run("an unknown name", func(t *testing.T) {
+		inv := build(t, options(), sshServer(t, "git.example.com", func(p *payload.SSHKexInit) { p.Kex = append(p.Kex, "quantum-magic@example.com") }))
+		if got, want := rules(inv, host), []string{"pq.unknown"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+	})
+}
+
+func TestSMTP(t *testing.T) {
+	const host = "mail.example.com:25"
+	smtp := func(body payload.SMTPStartTLS) model.Observation {
+		o := observation(t, "mail.example.com", model.ObsSMTPStartTLS, body)
+		o.Source, o.Subject.Port = "external.smtp", 25
+		return o
+	}
+	t.Run("classical STARTTLS", func(t *testing.T) {
+		inv := build(t, options(), smtp(payload.SMTPStartTLS{Host: "mail.example.com", Port: 25, StartTLSOffered: true, TLS: &payload.TLSHandshake{
+			Host: "mail.example.com", Port: 25, VersionsSupported: []string{"TLS1.0", "TLS1.2"}, GroupsSupported: []string{"X25519"},
+			DefaultNegotiation: &payload.Negotiation{Version: "TLS1.2", Cipher: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", Group: "X25519"},
+		}}))
+		want := []string{"hygiene.tls.legacy-version", "hygiene.tls.no-tls13", "pq.kex.classical-only"}
+		if got := rules(inv, host); !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+		if l := inv.Assets[0].Labels; l[inventory.LabelProtocol] != "smtp" || l[inventory.LabelSMTPStartTLS] != "true" {
+			t.Errorf("labels %v", l)
+		}
+	})
+	t.Run("hybrid STARTTLS", func(t *testing.T) {
+		inv := build(t, options(), smtp(payload.SMTPStartTLS{StartTLSOffered: true, TLS: &payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{"X25519MLKEM768", "X25519"},
+		}}))
+		if got := rules(inv, host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+	})
+	t.Run("no STARTTLS", func(t *testing.T) {
+		inv := build(t, options(), smtp(payload.SMTPStartTLS{Host: "mail.example.com", Port: 25}))
+		if len(inv.Assets) != 1 || inv.Assets[0].Labels[inventory.LabelSMTPStartTLS] != "false" || len(inv.Uses) != 0 || len(inv.Findings) != 0 {
+			t.Errorf("assets %+v, uses %d, findings %d", inv.Assets, len(inv.Uses), len(inv.Findings))
+		}
+		// An endpoint without cryptography is outside the readiness score.
+		if inv.Readiness != nil {
+			t.Errorf("readiness %+v", inv.Readiness)
+		}
+	})
+	t.Run("a subject that is not an endpoint", func(t *testing.T) {
+		bad := smtp(payload.SMTPStartTLS{})
+		bad.Subject.Port = 0
+		ssh := sshServer(t, "git.example.com", nil)
+		ssh.Subject.Host = ""
+		if _, errs := engine(t).Build([]model.Observation{bad, ssh}, options()); len(errs) != 2 {
+			t.Errorf("errors %v, want 2", errs)
+		}
+	})
+}

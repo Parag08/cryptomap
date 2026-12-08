@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,7 +52,7 @@ func (r *recorder) Error(e model.ScanError) {
 	r.errors = append(r.errors, e)
 }
 
-// The three nginx fixtures, scanned through the collector registry and run
+// Every fixture (nginx, OpenSSH, Postfix), scanned through the collector registry and run
 // through the core. Certificates are generated when the fixtures start, so
 // fingerprints and times differ between runs; the test replaces them with
 // stable names before comparing.
@@ -64,13 +65,36 @@ func TestFixturesExternalGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	collectors, err := collector.For(collector.TargetHostList, collector.Deps{
-		Algorithms: reg,
-		Scan: config.Scan{
-			Timeout: 5 * time.Second, Concurrency: 4, RatePerHost: 1000,
-			TLSProbeGroups: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "X25519", "P-256", "P-384"},
-		},
-	})
+	fixtures := []struct {
+		name, portVar, port string
+		protocol            string // what the port is probed for; "" is TLS
+	}{
+		{"nginx-pq", "FIXTURE_NGINX_PQ_PORT", "18443", ""},
+		{"nginx-classic", "FIXTURE_NGINX_CLASSIC_PORT", "18444", ""},
+		{"nginx-legacy", "FIXTURE_NGINX_LEGACY_PORT", "18445", ""},
+		{"openssh-new", "FIXTURE_OPENSSH_NEW_PORT", "18022", "ssh"},
+		{"openssh-old", "FIXTURE_OPENSSH_OLD_PORT", "18023", "ssh"},
+		{"postfix-smtp", "FIXTURE_POSTFIX_SMTP_PORT", "18025", "smtp"},
+		{"postfix-submission", "FIXTURE_POSTFIX_SUBMISSION_PORT", "18587", "smtp"},
+	}
+	scan := config.Scan{
+		Timeout: config.Duration(5 * time.Second), Concurrency: 4, RatePerHost: 1000,
+		TLSProbeGroups:  []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "X25519", "P-256", "P-384"},
+		SSHClientBanner: "SSH-2.0-cryptomap_test", SMTPHeloName: "cryptomap.invalid",
+	}
+	for _, f := range fixtures {
+		port, err := strconv.Atoi(cmp.Or(os.Getenv(f.portVar), f.port))
+		if err != nil {
+			t.Fatalf("%s: %v", f.portVar, err)
+		}
+		switch f.protocol {
+		case "ssh":
+			scan.SSHPorts = append(scan.SSHPorts, port)
+		case "smtp":
+			scan.SMTPPorts = append(scan.SMTPPorts, port)
+		}
+	}
+	collectors, err := collector.For(collector.TargetHostList, collector.Deps{Algorithms: reg, Scan: scan})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,11 +102,7 @@ func TestFixturesExternalGolden(t *testing.T) {
 	// The golden file names the fixtures, not the ports they happen to be on.
 	names := map[string]string{}
 	var rec recorder
-	for _, f := range []struct{ name, portVar, port string }{
-		{"nginx-pq", "FIXTURE_NGINX_PQ_PORT", "18443"},
-		{"nginx-classic", "FIXTURE_NGINX_CLASSIC_PORT", "18444"},
-		{"nginx-legacy", "FIXTURE_NGINX_LEGACY_PORT", "18445"},
-	} {
+	for _, f := range fixtures {
 		addr := net.JoinHostPort("127.0.0.1", cmp.Or(os.Getenv(f.portVar), f.port))
 		names[addr] = f.name
 		target := collector.Target{

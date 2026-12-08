@@ -52,7 +52,7 @@ Rules that hold for every report:
 | `name` | string | Display name: `host:port`, or the certificate subject |
 | `exposure` | string | `internet`, `internal` or `unknown`. A scanned endpoint is `internet`; the certificates it presents and their keys inherit that |
 | `secrecy_years` | number, optional | How long the data must stay secret, when set for the asset |
-| `labels` | object, optional | Facts the finding rules read, all strings. Endpoint: `tls.versions`, `tls.versions_unknown`, `tls.kex_incomplete`, `tls.chain_error`. Certificate: `cert.subject`, `cert.issuer`, `cert.not_before`, `cert.not_after`, `cert.position`, `cert.is_ca`, `cert.self_signed`, `cert.signature_hash`. Key: `key.algorithm`, `key.bits`, `key.curve` |
+| `labels` | object, optional | Facts the finding rules read, all strings. Endpoint: `protocol` (`tls`, `ssh` or `smtp`), `ssh.banner`, `ssh.algorithms`, `smtp.starttls`, `tls.versions`, `tls.versions_unknown`, `tls.kex_incomplete`, `tls.chain_error`. Certificate: `cert.subject`, `cert.issuer`, `cert.not_before`, `cert.not_after`, `cert.position`, `cert.is_ca`, `cert.self_signed`, `cert.signature_hash`. Key: `key.algorithm`, `key.bits`, `key.curve` |
 
 ## `crypto_uses[]`
 

@@ -32,6 +32,7 @@ type Rule struct {
 	ID             string          `yaml:"id"`
 	Kind           string          `yaml:"kind"`
 	Asset          model.AssetType `yaml:"asset"`
+	Protocols      []string        `yaml:"protocols"`
 	When           string          `yaml:"when"`
 	Params         Params          `yaml:"params"`
 	Wave           model.Wave      `yaml:"wave"`
@@ -93,6 +94,11 @@ func Load(fsys fs.FS, m *risk.Model) (*Engine, error) {
 		if r.Asset != "" && !r.Asset.Valid() {
 			fail("%s: unknown asset type %q", name, r.Asset)
 		}
+		for _, p := range r.Protocols {
+			if !slices.Contains(inventory.Protocols, p) {
+				fail("%s: unknown protocol %q", name, p)
+			}
+		}
 		if !slices.Contains([]model.Wave{model.WaveNow, model.WaveNext, model.WaveBlocked}, r.Wave) {
 			fail("%s: wave must be now, next or blocked, got %q", name, r.Wave)
 		}
@@ -146,6 +152,9 @@ func (e *Engine) Evaluate(assets []inventory.Asset, uses []inventory.Use, o Opti
 		v := view{asset: &assets[i], uses: byAsset[assets[i].Ref], opts: o}
 		for _, r := range e.rules {
 			if r.Asset != "" && r.Asset != v.asset.Type {
+				continue
+			}
+			if len(r.Protocols) > 0 && !slices.Contains(r.Protocols, v.asset.Labels[inventory.LabelProtocol]) {
 				continue
 			}
 			triggers, ok := predicates[r.When].match(v, r.Params)

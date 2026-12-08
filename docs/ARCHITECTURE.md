@@ -326,6 +326,19 @@ For each `host:port`:
 
 Connect, read the server banner, send the client banner (`CRYPTOMAP_SSH_CLIENT_BANNER`), read one binary packet, parse `SSH_MSG_KEXINIT` (RFC 4253 §7.1) name-lists, then close. No key exchange is performed.
 
+- The first packet must be `SSH_MSG_KEXINIT`; anything else (SSH 1.x, a non-SSH service, a malformed or oversized packet) is a `ScanError` and no observation is emitted. Lengths are bounded (banner line 255 bytes, packet 35000 bytes, RFC 4253 §4.2 and §6.1) and the parser is fuzzed for 30 s in CI (`make fuzz`).
+- One connection per endpoint. Signalling names in the kex list (`ext-info-s`, `kex-strict-s-v00@openssh.com`) are listed as `markers` in the algorithm registry and are not classified as algorithms.
+
+### 6.2a SMTP probe
+
+For each mail endpoint: read the greeting, send `EHLO` with `CRYPTOMAP_SMTP_HELO_NAME`, and note whether `STARTTLS` is offered. If it is, the TLS probe of §6.1 runs with the same steps, each handshake on a fresh connection that first repeats greeting, `EHLO` and `STARTTLS`. No mail command (`MAIL`, `RCPT`, `AUTH`) is ever sent. Data sent by the server between its `STARTTLS` reply and the handshake is rejected. A server without `STARTTLS` still yields an observation (`starttls_offered: false`).
+
+For a domain target with discovery on, the probe also looks up the domain's MX hosts and probes them on `CRYPTOMAP_SCAN_SMTP_PORTS`.
+
+### 6.2b Which probe a port gets
+
+A port in `CRYPTOMAP_SCAN_SSH_PORTS` gets the SSH probe, one in `CRYPTOMAP_SCAN_SMTP_PORTS` the SMTP probe, every other port the TLS probe. This holds for ports from `CRYPTOMAP_SCAN_PORTS`, `--ports` and `host:port` entries alike. Endpoint assets carry a `protocol` label (`tls`, `ssh`, `smtp`) and finding rules can be limited to protocols.
+
 ### 6.3 Subdomain discovery
 
 `internal/collector/external/discover` finds the hosts of a domain before the collectors run. It is not a collector: it sends nothing to the hosts, and its output (the host list) is the collectors' input. `service.Scan` runs it for a domain target that sets the `discover` parameter.
@@ -385,7 +398,8 @@ CRYPTOMAP_ORG_NAME
 CRYPTOMAP_PASSWORD_MIN_LENGTH, CRYPTOMAP_ARGON2_{MEMORY_KIB,TIME,THREADS,MAX_CONCURRENT}
 CRYPTOMAP_USER_AGENT, CRYPTOMAP_SSH_CLIENT_BANNER
 CRYPTOMAP_SCAN_CONCURRENCY, CRYPTOMAP_SCAN_RATE_PER_HOST, CRYPTOMAP_SCAN_TIMEOUT
-CRYPTOMAP_SCAN_PORTS, CRYPTOMAP_TLS_PROBE_GROUPS, CRYPTOMAP_DNS_RESOLVERS
+CRYPTOMAP_SCAN_PORTS, CRYPTOMAP_SCAN_SSH_PORTS, CRYPTOMAP_SCAN_SMTP_PORTS, CRYPTOMAP_SMTP_HELO_NAME
+CRYPTOMAP_TLS_PROBE_GROUPS, CRYPTOMAP_DNS_RESOLVERS
 CRYPTOMAP_CTLOG_URL, CRYPTOMAP_CTLOG_TIMEOUT, CRYPTOMAP_CTLOG_RETRIES, CRYPTOMAP_CTLOG_BACKOFF,
 CRYPTOMAP_CTLOG_MAX_BYTES, CRYPTOMAP_SCAN_MAX_HOSTS, CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
 CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS

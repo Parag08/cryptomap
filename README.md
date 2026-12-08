@@ -107,7 +107,7 @@ make migrate
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR
 ```
 
-`scan domain` finds subdomains in certificate transparency logs and probes their TLS endpoints, or probes the hosts you list with `--hosts`; SSH and mail arrive later in Week 2. The JSON report is described in [docs/output-schema.md](docs/output-schema.md); `cryptomap scan domain --help` covers flags and exit codes.
+`scan domain` finds subdomains in certificate transparency logs and probes their TLS, SSH and mail (STARTTLS) endpoints, or probes the hosts you list with `--hosts`. The JSON report is described in [docs/output-schema.md](docs/output-schema.md); `cryptomap scan domain --help` covers flags and exit codes.
 
 ## Responsible use
 

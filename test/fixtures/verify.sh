@@ -52,4 +52,32 @@ check "nginx-legacy is self-signed" 'self-signed|self signed' "$(connect nginx-l
 check "nginx-legacy expires within 5 days" 'Certificate will expire' "$(cert nginx-legacy '-checkend 432001')"
 check "nginx-legacy is still valid for 4 days" 'Certificate will not expire' "$(cert nginx-legacy '-checkend 345600')"
 
+# openssh-new and openssh-old: the server's offer, read from the client's debug log.
+ssh_offer() { # ssh_offer <host>: the client never authenticates; it only logs the KEXINIT
+    docker compose exec -T openssh-new sh -c "ssh -vv -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o KexAlgorithms=+diffie-hellman-group1-sha1,diffie-hellman-group14-sha1 -o HostKeyAlgorithms=+ssh-rsa nobody@$1 true" 2>&1
+}
+new=$(ssh_offer openssh-new)
+check "openssh-new offers mlkem768x25519-sha256 in its kex list" 'KEX algorithms: .*mlkem768x25519-sha256' "$(printf '%s' "$new" | sed -n '/peer server KEXINIT/,/first_kex_follows/p')"
+old=$(ssh_offer openssh-old | sed -n '/peer server KEXINIT/,/first_kex_follows/p')
+check "openssh-old is OpenSSH 7.7" 'OpenSSH_7\.7' "$(ssh_offer openssh-old)"
+check "openssh-old offers diffie-hellman-group1-sha1" 'KEX algorithms: .*diffie-hellman-group1-sha1' "$old"
+check "openssh-old offers ssh-dss" 'host key algorithms: .*ssh-dss' "$old"
+check "openssh-old offers a CBC cipher" 'ciphers ctos: .*aes128-cbc' "$old"
+check "openssh-old offers hmac-md5" 'MACs ctos: .*hmac-md5' "$old"
+if printf '%s' "$old" | grep -Eq 'KEX algorithms: .*(mlkem|sntrup)'; then
+    echo "FAIL  openssh-old offers a hybrid key exchange"
+    failed=1
+else
+    echo "ok    openssh-old offers no hybrid key exchange"
+fi
+
+# postfix
+starttls() { client "openssl s_client -connect postfix:$1 -starttls smtp -servername mail.fixture.test $2 </dev/null"; }
+for port in 25 587; do
+    check "postfix:$port offers STARTTLS and negotiates X25519" 'Peer Temp Key: X25519,' "$(starttls $port '-tls1_3')"
+    refuse "postfix:$port refuses X25519MLKEM768" "$(starttls $port '-tls1_3 -groups X25519MLKEM768')"
+    refuse "postfix:$port refuses TLS 1.1" "$(starttls $port '-tls1_1 -cipher DEFAULT:@SECLEVEL=0')"
+    check "postfix:$port has an RSA-2048 key" 'Public-Key: \(2048 bit\)' "$(starttls $port '' 2>/dev/null | openssl x509 -noout -text 2>/dev/null || client "openssl s_client -connect postfix:$port -starttls smtp </dev/null 2>/dev/null | openssl x509 -noout -text")"
+done
+
 exit $failed

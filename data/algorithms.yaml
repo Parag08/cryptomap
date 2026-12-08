@@ -15,6 +15,14 @@ curves:
   P-521: [secp521r1, nistp521, P521]
   secp256k1: [P256K1, P-256K]
 
+# Names that appear in a protocol's algorithm lists but are signalling, not
+# algorithms: SSH extension negotiation (RFC 8308) and strict key exchange.
+markers:
+  - ext-info-s
+  - ext-info-c
+  - kex-strict-s-v00@openssh.com
+  - kex-strict-c-v00@openssh.com
+
 algorithms:
   # --- Key exchange: hybrid and post-quantum ---
   - id: x25519mlkem768
@@ -47,6 +55,18 @@ algorithms:
     standards: [draft-tls-westerbaan-xyber768d00]
     recommendation: "Pre-standard Kyber draft. Upgrade to X25519MLKEM768."
   - id: mlkem768x25519-sha256
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: mlkem768nistp256-sha256
+    family: hybrid-kem
+    purpose: key-exchange
+    status: hybrid
+    standards: [FIPS-203, draft-ietf-sshm-mlkem-hybrid-kex]
+    recommendation: "Already quantum-safe for key exchange. Keep."
+  - id: mlkem1024nistp384-sha384
     family: hybrid-kem
     purpose: key-exchange
     status: hybrid
@@ -131,6 +151,9 @@ algorithms:
       - diffie-hellman-group18-sha512
       - diffie-hellman-group-exchange-sha1
       - diffie-hellman-group-exchange-sha256
+      - diffie-hellman-group14-sha224-ssh-com
+      - diffie-hellman-group15-sha512
+      - diffie-hellman-group17-sha512
     recommendation: "Replace finite-field Diffie-Hellman with a hybrid ML-KEM key exchange."
   - id: rsa-kex
     family: rsa
@@ -163,6 +186,9 @@ algorithms:
       - ssh-rsa
       - rsa-sha2-256
       - rsa-sha2-512
+      - ssh-rsa-cert-v01@openssh.com
+      - rsa-sha2-256-cert-v01@openssh.com
+      - rsa-sha2-512-cert-v01@openssh.com
       - RS256
       - RS384
       - RS512
@@ -198,6 +224,11 @@ algorithms:
       ecdsa-sha2-nistp256: P-256
       ecdsa-sha2-nistp384: P-384
       ecdsa-sha2-nistp521: P-521
+      ecdsa-sha2-nistp256-cert-v01@openssh.com: P-256
+      ecdsa-sha2-nistp384-cert-v01@openssh.com: P-384
+      ecdsa-sha2-nistp521-cert-v01@openssh.com: P-521
+      sk-ecdsa-sha2-nistp256@openssh.com: P-256
+      sk-ecdsa-sha2-nistp256-cert-v01@openssh.com: P-256
       ES256: P-256
       ES384: P-384
       ES512: P-521
@@ -213,7 +244,7 @@ algorithms:
     family: eddsa
     purpose: signature
     status: vulnerable
-    aliases: [ssh-ed25519, EdDSA, PureEd25519]
+    aliases: [ssh-ed25519, EdDSA, PureEd25519, "ssh-ed25519-cert-v01@openssh.com", "sk-ssh-ed25519@openssh.com", "sk-ssh-ed25519-cert-v01@openssh.com"]
     recommendation: "Plan migration to ML-DSA."
   - id: ed448
     family: eddsa
@@ -226,7 +257,7 @@ algorithms:
     purpose: signature
     status: vulnerable
     hygiene: broken
-    aliases: [ssh-dss, DSA-SHA1, DSA-SHA256]
+    aliases: [ssh-dss, "ssh-dss-cert-v01@openssh.com", DSA-SHA1, DSA-SHA256]
     recommendation: "DSA is obsolete. Replace now; plan migration to ML-DSA."
   - id: ml-dsa-44
     family: ml-dsa
@@ -425,8 +456,27 @@ algorithms:
     purpose: mac
     status: safe
     hygiene: low
-    aliases: ["hmac-sha1-etm@openssh.com"]
+    aliases: ["hmac-sha1-etm@openssh.com", hmac-sha1-96, "hmac-sha1-96-etm@openssh.com"]
     recommendation: "Prefer HMAC-SHA-256 or an AEAD cipher."
+  - id: hmac-md5
+    family: hmac
+    purpose: mac
+    status: safe
+    hygiene: broken
+    aliases: ["hmac-md5-etm@openssh.com", hmac-md5-96, "hmac-md5-96-etm@openssh.com"]
+    recommendation: "MD5 is broken classically. Use HMAC-SHA-256 or an AEAD cipher."
+  - id: umac-64
+    family: umac
+    purpose: mac
+    status: weakened
+    hygiene: low
+    aliases: ["umac-64@openssh.com", "umac-64-etm@openssh.com"]
+    recommendation: "A 64-bit tag is short. Prefer HMAC-SHA-256 or an AEAD cipher."
+  - id: umac-128
+    family: umac
+    purpose: mac
+    status: safe
+    aliases: ["umac-128@openssh.com", "umac-128-etm@openssh.com"]
   - id: hmac-sha224
     family: hmac
     purpose: mac

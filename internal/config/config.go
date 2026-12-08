@@ -77,6 +77,9 @@ type Scan struct {
 	RatePerHost        float64  `env:"CRYPTOMAP_SCAN_RATE_PER_HOST" min:"0.01"`
 	Timeout            Duration `env:"CRYPTOMAP_SCAN_TIMEOUT" min:"1"`
 	Ports              []int    `env:"CRYPTOMAP_SCAN_PORTS" min:"1"`
+	SSHPorts           []int    `env:"CRYPTOMAP_SCAN_SSH_PORTS" min:"1"`
+	SMTPPorts          []int    `env:"CRYPTOMAP_SCAN_SMTP_PORTS" min:"1"`
+	SMTPHeloName       string   `env:"CRYPTOMAP_SMTP_HELO_NAME"`
 	TLSProbeGroups     []string `env:"CRYPTOMAP_TLS_PROBE_GROUPS"`
 	DNSResolvers       []string `env:"CRYPTOMAP_DNS_RESOLVERS"`
 	CTLogURL           string   `env:"CRYPTOMAP_CTLOG_URL"`
