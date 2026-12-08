@@ -1,0 +1,13 @@
+# The TLS front door of the Compose stack (docker-compose.yml, docs/deploy.md).
+#
+# For a real hostname Caddy gets a Let's Encrypt certificate; for `localhost`
+# or an IP address it issues one from its own local CA.
+{$CRYPTOMAP_SITE_ADDRESS:localhost} {
+	tls {
+		# Hybrid post-quantum key exchange first, so that Cryptomap's own
+		# dashboard passes the check it makes of others. Clients that do not
+		# offer X25519MLKEM768 fall back to the classical groups after it.
+		curves x25519mlkem768 x25519 secp256r1 secp384r1
+	}
+	reverse_proxy cryptomap:8080
+}

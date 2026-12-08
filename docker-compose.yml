@@ -100,17 +100,20 @@ services:
       retries: 6
       start_period: 10s
 
-  # TLS front door. For a real hostname Caddy gets a Let's Encrypt certificate;
-  # for `localhost` or an IP address it issues one from its own local CA.
-  # The app requires HTTPS: its cookies are Secure.
+  # TLS front door, configured in deploy/caddy/Caddyfile: hybrid post-quantum
+  # key exchange (X25519MLKEM768) first. For a real hostname Caddy gets a
+  # Let's Encrypt certificate; for `localhost` or an IP address it issues one
+  # from its own local CA. The app requires HTTPS: its cookies are Secure.
   proxy:
     image: caddy:2
     restart: unless-stopped
-    command: ["caddy", "reverse-proxy", "--from", "${CRYPTOMAP_SITE_ADDRESS:-localhost}", "--to", "cryptomap:8080"]
+    environment:
+      CRYPTOMAP_SITE_ADDRESS: ${CRYPTOMAP_SITE_ADDRESS:-localhost}
     ports:
       - "${CRYPTOMAP_HTTP_PORT:-80}:80"
       - "${CRYPTOMAP_HTTPS_PORT:-443}:443"
     volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

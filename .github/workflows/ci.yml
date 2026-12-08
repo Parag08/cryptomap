@@ -108,6 +108,30 @@ jobs:
           docker compose cp test/semgrep/testdata cryptomap:/tmp/sample
           docker compose exec -T cryptomap cryptomap scan repo /tmp/sample --db=false --format json > code.json
           jq -e '.scan.target_kind == "repo" and (.findings | length) > 100 and (.errors | length) == 0' code.json
+      # W3-09: our own front door offers hybrid post-quantum key exchange,
+      # judged by our own scanner.
+      - name: The proxy negotiates X25519MLKEM768
+        run: |
+          docker compose cp cryptomap:/usr/local/bin/cryptomap ./cryptomap-bin
+          echo localhost:443 > "$RUNNER_TEMP/hosts.txt"
+          ./cryptomap-bin scan domain localhost --i-own-this --hosts "$RUNNER_TEMP/hosts.txt" --db=false --format json > front.json
+          jq -e '(.errors | length) == 0
+            and ([.findings[] | select(.rule_id == "pq.kex.classical-only")] | length) == 0
+            and ([.crypto_uses[] | select(.algorithm == "x25519mlkem768" and .context == "negotiated" and .status == "hybrid")] | length) == 1' front.json
+      # W3-09: the backup script's dump can be restored into the stack.
+      - name: Backup and restore
+        run: |
+          export CRYPTOMAP_DIR="$PWD" CRYPTOMAP_BACKUP_DIR="$RUNNER_TEMP/backups" CRYPTOMAP_BACKUP_KEEP_DAYS=14
+          dump=$(sh deploy/backup/pg-backup.sh)
+          test -s "$dump" && test "$(stat -c %a "$dump")" = 600
+          docker compose exec -T postgres pg_restore --list < "$dump" | grep -q 'TABLE public users'
+          ! CRYPTOMAP_BACKUP_KEEP_DAYS=soon sh deploy/backup/pg-backup.sh
+          ! CRYPTOMAP_DIR="$RUNNER_TEMP" sh deploy/backup/pg-backup.sh
+          test "$(ls "$CRYPTOMAP_BACKUP_DIR" | wc -l)" = 1
+          docker compose stop cryptomap proxy
+          docker compose exec -T postgres pg_restore -U cryptomap -d cryptomap --clean --if-exists --single-transaction --exit-on-error < "$dump"
+          docker compose up -d --no-build --wait
+          curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 https://localhost/login | grep -q 'name="password"'
       - name: The server path works without building
         run: docker compose up -d --no-build --wait
       - if: failure()

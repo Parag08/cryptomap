@@ -6,6 +6,8 @@
 !test/schemas/**
 /test/fixtures/certs/generated/
 coverage.out
+/cryptomap-bin
+/front.json
 .DS_Store
 
 a1-retry.env
