@@ -590,6 +590,27 @@ func TestStableOrder(t *testing.T) {
 	}
 }
 
+// startRun creates a source (or reuses one) and a running scan of it.
+func startRun(t *testing.T, st *memory.Store, org, source uuid.UUID, at time.Time) Run {
+	t.Helper()
+	ctx := context.Background()
+	if source == uuid.Nil {
+		src, err := st.CreateSource(ctx, org, model.Source{Kind: "domain", Ref: "example.com"}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source = src.ID
+	}
+	run, err := st.CreateScanRun(ctx, org, source, 1, 1, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.StartScanRun(ctx, org, run.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	return Run{OrgID: org, ScanRunID: run.ID, SourceID: source, SeenAt: at}
+}
+
 // docs/RISK_MODEL.md §6: "Same scan run twice on an unchanged target".
 func TestPersistIsIdempotent(t *testing.T) {
 	ctx := context.Background()
@@ -601,12 +622,12 @@ func TestPersistIsIdempotent(t *testing.T) {
 	}
 	inv := build(t, options(), obs...)
 
-	first := Run{OrgID: org, ScanRunID: uuid.New(), SourceID: uuid.New(), SeenAt: now}
+	first := startRun(t, st, org, uuid.Nil, now)
 	if err := Persist(ctx, st, first, obs, inv); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := st.Findings(ctx, org)
-	second := Run{OrgID: org, ScanRunID: uuid.New(), SourceID: first.SourceID, SeenAt: now.Add(time.Hour)}
+	second := startRun(t, st, org, first.SourceID, now.Add(time.Hour))
 	if err := Persist(ctx, st, second, obs, inv); err != nil {
 		t.Fatal(err)
 	}
@@ -651,28 +672,33 @@ func TestPersistIsIdempotent(t *testing.T) {
 func TestPersistFailures(t *testing.T) {
 	obs := []model.Observation{handshake(t, "a.example.com", "X25519")}
 	inv := build(t, options(), obs...)
-	run := Run{OrgID: uuid.New(), ScanRunID: uuid.New(), SeenAt: now}
+	org := uuid.New()
 	for name, tc := range map[string]struct {
 		change func(*Run, *inventory.Inventory)
 		want   string
 	}{
-		"no scan run":  {func(r *Run, _ *inventory.Inventory) { r.ScanRunID = uuid.Nil }, "store observation 0"},
-		"no seen time": {func(r *Run, _ *inventory.Inventory) { r.SeenAt = time.Time{} }, "store asset endpoint a.example.com:443"},
+		"no scan run":      {func(r *Run, _ *inventory.Inventory) { r.ScanRunID = uuid.Nil }, "store observation 0"},
+		"unknown scan run": {func(r *Run, _ *inventory.Inventory) { r.ScanRunID = uuid.New() }, "store observation 0"},
+		"no seen time":     {func(r *Run, _ *inventory.Inventory) { r.SeenAt = time.Time{} }, "store asset endpoint a.example.com:443"},
 		"a link to an asset that is not in the inventory": {func(_ *Run, inv *inventory.Inventory) {
 			inv.Links = append(inv.Links, inventory.Link{From: inv.Assets[0].Ref, To: inventory.Ref{Type: model.AssetKey, Natural: "x"}, Relation: model.RelationUsesKey})
 		}, "store link"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, i := run, inv
+			st := memory.New()
+			r, i := startRun(t, st, org, uuid.Nil, now), inv
 			tc.change(&r, &i)
-			err := Persist(context.Background(), memory.New(), r, obs, i)
+			err := Persist(context.Background(), st, r, obs, i)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("got %v, want an error containing %q", err, tc.want)
 			}
 		})
 	}
 	// Without a stored source (a CLI scan) nothing is recorded as its origin, and that is fine.
-	if err := Persist(context.Background(), memory.New(), run, obs, inv); err != nil {
+	st := memory.New()
+	run := startRun(t, st, org, uuid.Nil, now)
+	run.SourceID = uuid.Nil
+	if err := Persist(context.Background(), st, run, obs, inv); err != nil {
 		t.Error(err)
 	}
 }

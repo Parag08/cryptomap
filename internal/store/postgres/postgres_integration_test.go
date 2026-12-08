@@ -79,7 +79,10 @@ func TestMigrateRoundTrip(t *testing.T) {
 	if err != nil || n == 0 {
 		t.Fatalf("up: applied %d, err %v", n, err)
 	}
-	for _, name := range []string{"orgs", "users", "sessions"} {
+	for _, name := range []string{
+		"orgs", "users", "sessions", "sources", "scan_runs", "observations", "owners", "assets", "asset_sources",
+		"asset_links", "crypto_uses", "evidence", "findings", "finding_crypto_uses", "finding_events", "readiness_snapshots",
+	} {
 		if !tables(t, pool)[name] {
 			t.Errorf("table %s missing after up", name)
 		}

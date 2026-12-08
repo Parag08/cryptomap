@@ -10,10 +10,155 @@ import (
 	"github.com/google/uuid"
 )
 
+type Asset struct {
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	Type         string
+	NaturalKey   string
+	Name         string
+	Exposure     string
+	OwnerID      *uuid.UUID
+	SecrecyYears *int32
+	Labels       []byte
+	FirstSeen    time.Time
+	LastSeen     time.Time
+	Seq          *int64
+}
+
+type AssetLink struct {
+	OrgID     uuid.UUID
+	FromAsset uuid.UUID
+	ToAsset   uuid.UUID
+	Relation  string
+	FirstSeen time.Time
+	LastSeen  time.Time
+	Seq       *int64
+}
+
+type AssetSource struct {
+	AssetID        uuid.UUID
+	SourceID       uuid.UUID
+	FirstScanRunID uuid.UUID
+	LastScanRunID  uuid.UUID
+	Seq            *int64
+}
+
+type CryptoUse struct {
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	AssetID         uuid.UUID
+	Algorithm       string
+	Purpose         string
+	Status          string
+	Context         string
+	Confidence      float64
+	RegistryVersion int32
+	FirstSeen       time.Time
+	LastSeen        time.Time
+	LastScanRunID   *uuid.UUID
+	Seq             *int64
+}
+
+type Evidence struct {
+	ID            uuid.UUID
+	CryptoUseID   uuid.UUID
+	Source        string
+	ObservationID *uuid.UUID
+	ObservedAt    time.Time
+	Excerpt       []byte
+	Seq           *int64
+}
+
+type Finding struct {
+	ID             uuid.UUID
+	OrgID          uuid.UUID
+	AssetID        uuid.UUID
+	RuleID         string
+	Severity       string
+	RiskScore      float64
+	RiskFactors    []byte
+	Wave           string
+	Title          string
+	Recommendation string
+	Status         string
+	FirstSeen      time.Time
+	LastSeen       time.Time
+	LastScanRunID  *uuid.UUID
+	ResolvedAt     *time.Time
+	AcceptedUntil  *time.Time
+	Seq            *int64
+}
+
+type FindingCryptoUse struct {
+	FindingID   uuid.UUID
+	CryptoUseID uuid.UUID
+	Position    int32
+}
+
+type FindingEvent struct {
+	ID          uuid.UUID
+	FindingID   uuid.UUID
+	ActorUserID *uuid.UUID
+	Kind        string
+	Note        string
+	ExpiresAt   *time.Time
+	CreatedAt   time.Time
+	Seq         *int64
+}
+
+type Observation struct {
+	ID             uuid.UUID
+	OrgID          uuid.UUID
+	ScanRunID      uuid.UUID
+	Source         string
+	Kind           string
+	PayloadVersion int32
+	Subject        []byte
+	Payload        []byte
+	ObservedAt     time.Time
+	Seq            int64
+}
+
 type Org struct {
 	ID        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+}
+
+type Owner struct {
+	ID    uuid.UUID
+	OrgID uuid.UUID
+	Name  string
+	Email string
+	Seq   *int64
+}
+
+type ReadinessSnapshot struct {
+	ID                  uuid.UUID
+	OrgID               uuid.UUID
+	ScanRunID           uuid.UUID
+	Scope               string
+	ScopeRef            string
+	Readiness           float64
+	ReadinessAchievable float64
+	Counts              []byte
+	CreatedAt           time.Time
+	Seq                 *int64
+}
+
+type ScanRun struct {
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	SourceID        uuid.UUID
+	Status          string
+	CreatedAt       time.Time
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	Counts          []byte
+	Error           string
+	RegistryVersion int32
+	RulesVersion    int32
+	Seq             *int64
 }
 
 type Session struct {
@@ -24,6 +169,20 @@ type Session struct {
 	ExpiresAt time.Time
 	Ip        string
 	UserAgent string
+}
+
+type Source struct {
+	ID                  uuid.UUID
+	OrgID               uuid.UUID
+	Kind                string
+	Ref                 string
+	DisplayName         string
+	ConfigEncrypted     []byte
+	DefaultSecrecyYears *int32
+	VerifyToken         string
+	VerifiedAt          *time.Time
+	CreatedAt           time.Time
+	Seq                 *int64
 }
 
 type User struct {

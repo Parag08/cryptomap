@@ -67,6 +67,14 @@ type org struct {
 	findingByKey map[findingKey]uuid.UUID
 	findingOrder []uuid.UUID
 	observations []observation
+	srcs         map[uuid.UUID]*model.Source
+	srcOrder     []uuid.UUID
+	runs         map[uuid.UUID]*model.ScanRun
+	runOrder     []uuid.UUID
+	owners       map[string]*model.Owner
+	ownerOrder   []string
+	events       []model.FindingEvent
+	snapshots    []model.ReadinessSnapshot
 }
 
 // Store is the in-memory store.Store. It is safe for concurrent use and
@@ -94,6 +102,7 @@ func (s *Store) org(id uuid.UUID) *org {
 			uses: map[uuid.UUID]*model.CryptoUse{}, useByKey: map[useKey]uuid.UUID{},
 			evidence: map[evidenceKey]*model.Evidence{},
 			findings: map[uuid.UUID]*model.Finding{}, findingByKey: map[findingKey]uuid.UUID{},
+			srcs: map[uuid.UUID]*model.Source{}, runs: map[uuid.UUID]*model.ScanRun{}, owners: map[string]*model.Owner{},
 		}
 		s.orgs[id] = o
 	}
@@ -102,6 +111,27 @@ func (s *Store) org(id uuid.UUID) *org {
 
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", store.ErrInvalid, fmt.Sprintf(format, args...))
+}
+
+func ptr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// run returns the scan run, or ErrNotFound. uuid.Nil is "no run" when
+// optional. The caller holds s.mu.
+func (o *org) run(id uuid.UUID, optional bool) (*model.ScanRun, error) {
+	if optional && id == uuid.Nil {
+		return nil, nil
+	}
+	r, ok := o.runs[id]
+	if !ok {
+		return nil, notFound("scan run", id)
+	}
+	return r, nil
 }
 
 func notFound(what string, id uuid.UUID) error {
@@ -121,36 +151,28 @@ func seen(first, last *time.Time, at time.Time) {
 func copyAsset(a *model.Asset) model.Asset {
 	c := *a
 	c.Labels = maps.Clone(a.Labels)
-	if a.OwnerID != nil {
-		id := *a.OwnerID
-		c.OwnerID = &id
-	}
-	if a.SecrecyYears != nil {
-		y := *a.SecrecyYears
-		c.SecrecyYears = &y
-	}
+	c.OwnerID, c.SecrecyYears = ptr(a.OwnerID), ptr(a.SecrecyYears)
 	return c
 }
 
 func copyFinding(f *model.Finding) model.Finding {
 	c := *f
 	c.CryptoUseIDs = slices.Clone(f.CryptoUseIDs)
+	c.ResolvedAt, c.AcceptedUntil = ptr(f.ResolvedAt), ptr(f.AcceptedUntil)
 	return c
 }
 
 // UpsertAsset implements store.Store.
 func (s *Store) UpsertAsset(_ context.Context, orgID uuid.UUID, a model.Asset, seenAt time.Time) (model.Asset, error) {
-	switch {
-	case !a.Type.Valid():
-		return model.Asset{}, invalid("asset type %q", a.Type)
-	case a.Natural == "":
-		return model.Asset{}, invalid("asset has no natural key")
-	case seenAt.IsZero():
-		return model.Asset{}, invalid("asset has no seen-at time")
+	if err := store.CheckAsset(a, seenAt); err != nil {
+		return model.Asset{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
+	if a.OwnerID != nil && !slices.ContainsFunc(slices.Collect(maps.Values(o.owners)), func(w *model.Owner) bool { return w.ID == *a.OwnerID }) {
+		return model.Asset{}, notFound("owner", *a.OwnerID)
+	}
 	key := assetKey{a.Type, a.Natural}
 	a.OrgID = orgID
 	if id, ok := o.assetByKey[key]; ok {
@@ -169,14 +191,22 @@ func (s *Store) UpsertAsset(_ context.Context, orgID uuid.UUID, a model.Asset, s
 
 // RecordAssetSource implements store.Store.
 func (s *Store) RecordAssetSource(_ context.Context, orgID, assetID, sourceID, scanRunID uuid.UUID) error {
-	if sourceID == uuid.Nil || scanRunID == uuid.Nil {
-		return invalid("asset source needs a source and a scan run")
+	if err := store.CheckAssetSource(sourceID, scanRunID); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
 	if _, ok := o.assets[assetID]; !ok {
 		return notFound("asset", assetID)
+	}
+	if _, ok := o.srcs[sourceID]; !ok {
+		return notFound("source", sourceID)
+	}
+	if r, err := o.run(scanRunID, false); err != nil {
+		return err
+	} else if r.SourceID != sourceID {
+		return fmt.Errorf("scan run %s of source %s: %w", scanRunID, sourceID, store.ErrNotFound)
 	}
 	key := sourceKey{assetID, sourceID}
 	if row, ok := o.sources[key]; ok {
@@ -190,13 +220,8 @@ func (s *Store) RecordAssetSource(_ context.Context, orgID, assetID, sourceID, s
 
 // LinkAssets implements store.Store.
 func (s *Store) LinkAssets(_ context.Context, orgID, from, to uuid.UUID, relation string, seenAt time.Time) error {
-	switch {
-	case relation == "":
-		return invalid("link has no relation")
-	case from == to:
-		return invalid("asset %s linked to itself", from)
-	case seenAt.IsZero():
-		return invalid("link has no seen-at time")
+	if err := store.CheckLink(from, to, relation, seenAt); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,21 +243,17 @@ func (s *Store) LinkAssets(_ context.Context, orgID, from, to uuid.UUID, relatio
 
 // UpsertCryptoUse implements store.Store.
 func (s *Store) UpsertCryptoUse(_ context.Context, orgID uuid.UUID, u model.CryptoUse, seenAt time.Time) (model.CryptoUse, error) {
-	switch {
-	case u.Algorithm == "":
-		return model.CryptoUse{}, invalid("crypto use has no algorithm")
-	case u.Purpose == "" || u.Status == "" || u.Context == "":
-		return model.CryptoUse{}, invalid("crypto use needs a purpose, a status and a context")
-	case u.Confidence < 0 || u.Confidence > 1:
-		return model.CryptoUse{}, invalid("confidence %v is outside 0..1", u.Confidence)
-	case seenAt.IsZero():
-		return model.CryptoUse{}, invalid("crypto use has no seen-at time")
+	if err := store.CheckCryptoUse(u, seenAt); err != nil {
+		return model.CryptoUse{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
 	if _, ok := o.assets[u.AssetID]; !ok {
 		return model.CryptoUse{}, notFound("asset", u.AssetID)
+	}
+	if _, err := o.run(u.LastScanRunID, true); err != nil {
+		return model.CryptoUse{}, err
 	}
 	key := useKey{u.AssetID, u.Algorithm, u.Purpose, u.Context}
 	if id, ok := o.useByKey[key]; ok {
@@ -250,20 +271,16 @@ func (s *Store) UpsertCryptoUse(_ context.Context, orgID uuid.UUID, u model.Cryp
 
 // AddObservation implements store.Store.
 func (s *Store) AddObservation(_ context.Context, orgID, scanRunID uuid.UUID, obs model.Observation) (uuid.UUID, error) {
-	switch {
-	case scanRunID == uuid.Nil:
-		return uuid.Nil, invalid("observation has no scan run")
-	case obs.Source == "" || obs.Kind == "":
-		return uuid.Nil, invalid("observation needs a source and a kind")
-	case obs.PayloadVersion < 1:
-		return uuid.Nil, invalid("observation payload version %d", obs.PayloadVersion)
-	case obs.ObservedAt.IsZero():
-		return uuid.Nil, invalid("observation has no observed-at time")
+	if err := store.CheckObservation(scanRunID, obs); err != nil {
+		return uuid.Nil, err
 	}
 	obs.Payload = slices.Clone(obs.Payload)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
+	if _, err := o.run(scanRunID, false); err != nil {
+		return uuid.Nil, err
+	}
 	obs.ID = uuid.New()
 	o.observations = append(o.observations, observation{run: scanRunID, obs: obs})
 	return obs.ID, nil
@@ -271,11 +288,8 @@ func (s *Store) AddObservation(_ context.Context, orgID, scanRunID uuid.UUID, ob
 
 // SetEvidence implements store.Store.
 func (s *Store) SetEvidence(_ context.Context, orgID uuid.UUID, e model.Evidence) error {
-	switch {
-	case e.Source == "":
-		return invalid("evidence has no source")
-	case e.ObservedAt.IsZero():
-		return invalid("evidence has no observed-at time")
+	if err := store.CheckEvidence(e); err != nil {
+		return err
 	}
 	e.Excerpt = slices.Clone(e.Excerpt)
 	s.mu.Lock()
@@ -301,21 +315,17 @@ func (s *Store) SetEvidence(_ context.Context, orgID uuid.UUID, e model.Evidence
 
 // UpsertFinding implements store.Store.
 func (s *Store) UpsertFinding(_ context.Context, orgID uuid.UUID, f model.Finding, seenAt time.Time) (model.Finding, error) {
-	switch {
-	case f.RuleID == "":
-		return model.Finding{}, invalid("finding has no rule")
-	case f.Severity == "" || f.Wave == "":
-		return model.Finding{}, invalid("finding needs a severity and a wave")
-	case f.RiskScore < 0 || f.RiskScore > 100:
-		return model.Finding{}, invalid("risk score %v is outside 0..100", f.RiskScore)
-	case seenAt.IsZero():
-		return model.Finding{}, invalid("finding has no seen-at time")
+	if err := store.CheckFinding(f, seenAt); err != nil {
+		return model.Finding{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.org(orgID)
 	if _, ok := o.assets[f.AssetID]; !ok {
 		return model.Finding{}, notFound("asset", f.AssetID)
+	}
+	if _, err := o.run(f.LastScanRunID, true); err != nil {
+		return model.Finding{}, err
 	}
 	for _, id := range f.CryptoUseIDs {
 		if u, ok := o.uses[id]; !ok {
@@ -325,18 +335,30 @@ func (s *Store) UpsertFinding(_ context.Context, orgID uuid.UUID, f model.Findin
 		}
 	}
 	key := findingKey{f.AssetID, f.RuleID}
-	f.Status = model.FindingOpen
+	f.Status, f.ResolvedAt, f.AcceptedUntil = model.FindingOpen, nil, nil
+	f.CryptoUseIDs = dedupe(f.CryptoUseIDs)
 	if id, ok := o.findingByKey[key]; ok {
 		old := o.findings[id]
+		if old.ResolvedAt != nil && seenAt.Before(*old.ResolvedAt) {
+			// Reported before it was resolved: it only proves it existed earlier.
+			if seenAt.Before(old.FirstSeen) {
+				old.FirstSeen = seenAt
+			}
+			return copyFinding(old), nil
+		}
 		f.ID, f.FirstSeen, f.LastSeen = old.ID, old.FirstSeen, old.LastSeen
 		seen(&f.FirstSeen, &f.LastSeen, seenAt)
-		if old.Status == model.FindingAccepted {
-			f.Status = model.FindingAccepted
+		switch old.Status {
+		case model.FindingAccepted:
+			f.Status, f.AcceptedUntil = model.FindingAccepted, old.AcceptedUntil
+		case model.FindingResolved:
+			o.event(f.ID, model.EventReopened, seenAt)
 		}
 	} else {
 		f.ID, f.FirstSeen, f.LastSeen = uuid.New(), seenAt, seenAt
 		o.findingByKey[key] = f.ID
 		o.findingOrder = append(o.findingOrder, f.ID)
+		o.event(f.ID, model.EventOpened, seenAt)
 	}
 	stored := copyFinding(&f)
 	o.findings[f.ID] = &stored
@@ -454,7 +476,7 @@ func (s *Store) Observations(_ context.Context, orgID, scanRunID uuid.UUID) ([]m
 	var out []model.Observation
 	for _, row := range s.org(orgID).observations {
 		if row.run == scanRunID {
-			obs := row.obs
+			obs := row.obs // the ID is the one AddObservation returned
 			obs.Payload = slices.Clone(obs.Payload)
 			out = append(out, obs)
 		}
