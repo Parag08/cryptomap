@@ -31,7 +31,7 @@ Every phase expands coverage across these surfaces:
 
 ## Phases
 
-### Phase 1: Agentless discovery MVP (3 weeks)
+### Phase 1: Agentless discovery MVP (3 weeks): built
 
 Goal: a customer connects a domain, an AWS account and a GitHub org, and gets a credible readiness report the same day.
 
@@ -48,6 +48,32 @@ Goal: a customer connects a domain, an AWS account and a GitHub org, and gets a 
 Build order within Phase 1: login and app shell, then the domain scan end to end, then AWS and code. Each week ends with something a user can click through.
 
 Spec: [PRD-phase1.md](PRD-phase1.md). Plan: [plan/](../plan/).
+
+#### Phase 1 status
+
+Every item above is implemented and covered by CI (lint, unit, integration against Docker fixtures, API contract, CBOM schema, Semgrep rule tests, `gosec`, `govulncheck`, a 500-host load test, and a build of the image and release artifacts). Measured performance is in [benchmarks.md](benchmarks.md).
+
+Not yet done:
+
+- **No release is published.** The release workflow has only run as a dry run; the first `v*` tag publishes the image and binaries.
+- **Not run against real accounts.** The AWS connector is tested against fakes of the AWS API, and the GitHub clone and organization listing against a fake GitHub. The PRD's AWS (10 regions) and repository (1M lines) performance targets are not measured.
+- **Not deployed with a real hostname.** The Compose stack is verified on `localhost`, where the proxy uses its own CA, not Let's Encrypt.
+
+Known limitations:
+
+| Area | Limitation |
+|---|---|
+| Accounts | One organization per server. Users are created from the CLI: no self sign-up, password reset by email, or SSO. |
+| Sources | A source cannot be edited or deleted, so a wrong or expired AWS role or GitHub token cannot be replaced. |
+| Secret key | Changing `CRYPTOMAP_SECRET_KEY` makes stored connector credentials unreadable; there is no key rotation. |
+| AWS | The external ID is typed by the user, not generated. The read-only policy names the `aws` partition; GovCloud and China accounts must change it. An endpoint is linked to its load balancer only when DNS and AWS are observed in the same scan. |
+| Code scan | Clones are bounded by time and history depth, not size. File dates in a shallow clone are the head commit's date. Rules rely on Semgrep to resolve imports, so a crypto API reached through a wildcard import is missed. |
+| Dependencies | PQ support is judged from the library version. For Python `cryptography` it really depends on the OpenSSL it was built against, which a manifest does not say. |
+| Pushed scans | The server trusts the observations a token pushes. A local checkout is named by its directory path, so two repositories at the same CI path become one source. A CLI clock behind the server's can get a push refused as stale. |
+| `scan all` | Printed or exported only; it is not stored in the database. |
+| Backups | The backup script keeps dumps on the server; copying them elsewhere is left to the operator. |
+| Dashboard | Tested through HTTP and HTML assertions; there is no browser test suite. Contrast is checked by a test, keyboard use is not. |
+| Scope | Left to later phases: identity providers, host agent, internal CAs, Azure and GCP, passive network capture, vendors, remediation PRs, graph view, and the public no-login scanner ([open question](decisions/README.md#open-questions)). |
 
 ### Phase 2: Identity, internal PKI, hosts (≈ 6 weeks)
 

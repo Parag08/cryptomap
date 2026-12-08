@@ -30,9 +30,9 @@ func hashParams(a config.Auth) (auth.Params, error) {
 		return auth.Params{}, fmt.Errorf("CRYPTOMAP_ARGON2_THREADS must be at most %d", math.MaxUint8)
 	}
 	return auth.Params{
-		MemoryKiB: uint32(a.Argon2MemoryKiB), //nolint:gosec // range checked above; config enforces the minimum
-		Time:      uint32(a.Argon2Time),      //nolint:gosec // as above
-		Threads:   uint8(a.Argon2Threads),    //nolint:gosec // as above
+		MemoryKiB: uint32(a.Argon2MemoryKiB), // #nosec G115 -- range checked above; config enforces the minimum
+		Time:      uint32(a.Argon2Time),      // #nosec G115 -- as above
+		Threads:   uint8(a.Argon2Threads),    // #nosec G115 -- as above
 	}, nil
 }
 

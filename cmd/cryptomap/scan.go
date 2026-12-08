@@ -416,7 +416,7 @@ func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsC
 
 // readHosts reads a --hosts file. The entries are validated by the collector.
 func readHosts(path string) ([]string, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	b, err := os.ReadFile(path) // #nosec G304 -- the operator names the file
 	if err != nil {
 		return nil, fmt.Errorf("--hosts: %w", err)
 	}

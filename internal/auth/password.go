@@ -63,6 +63,6 @@ func Verify(password, encoded string) (bool, error) {
 	if err != nil || len(want) == 0 {
 		return false, ErrMalformedHash
 	}
-	got := argon2.IDKey([]byte(password), salt, p.Time, p.MemoryKiB, p.Threads, uint32(len(want))) //nolint:gosec // length of a decoded hash, far below 2^32
+	got := argon2.IDKey([]byte(password), salt, p.Time, p.MemoryKiB, p.Threads, uint32(len(want))) // #nosec G115 -- length of a decoded hash, far below 2^32
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }

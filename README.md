@@ -4,7 +4,9 @@
 
 Cryptomap is a cryptographic discovery and post-quantum (PQ) readiness platform. It builds a live inventory of where an organization uses cryptography (a CBOM, cryptography bill of materials), classifies every use as quantum-vulnerable, weakened, safe or hybrid, and ranks what to migrate first.
 
-> Status: **Phase 1 in development.** See [docs/ROADMAP.md](docs/ROADMAP.md) and the week-by-week plan in [plan/](plan/).
+> Status: **Phase 1 is built**; what it does not do yet is listed under [known limitations](docs/ROADMAP.md#phase-1-status). The week-by-week plan is in [plan/](plan/).
+
+![Overview: readiness score, cryptography by quantum status, top priorities and quick wins](docs/img/overview.png)
 
 ---
 
@@ -79,6 +81,8 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 | [docs/RISK_MODEL.md](docs/RISK_MODEL.md) | Risk scoring formula, quick-win hygiene rules, readiness score |
 | [docs/cli.md](docs/cli.md) | Command line: scan commands, flags, exit codes, examples |
 | [docs/DESIGN.md](docs/DESIGN.md) | Dashboard design system |
+| [docs/deploy.md](docs/deploy.md) | Running a server: deployment, backups, upgrades, releases |
+| [docs/benchmarks.md](docs/benchmarks.md) | Scan performance against the PRD targets |
 | [docs/decisions/](docs/decisions/README.md) | Design decisions and open questions |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms used across the docs |
 | [plan/week-1.md](plan/week-1.md) · [week-2](plan/week-2.md) · [week-3](plan/week-3.md) | Task-level build plan with acceptance criteria |
@@ -94,19 +98,50 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Getting started
 
+### Scan from the command line
+
+No configuration and no database; needs Go ≥ 1.26.
+
 ```bash
 make build
-./bin/cryptomap scan domain example.com --i-own-this            # no configuration needed; finds subdomains, prints a summary and findings
+./bin/cryptomap scan domain example.com --i-own-this            # finds subdomains, prints a summary and findings
 ./bin/cryptomap scan domain example.com --i-own-this --hosts hosts.txt --format json --out report.json
 ./bin/cryptomap scan domain example.com --i-own-this --format cbom --out cbom.cdx.json   # CycloneDX 1.6 CBOM; --format csv for the findings
 ./bin/cryptomap scan domain example.com --i-own-this --fail-on high   # exit code 2 for CI when a high or critical finding exists
+```
 
-cp .env.example .env          # set the three required values; everything else has a default
+`scan aws`, `scan repo` and `scan all` are in [docs/cli.md](docs/cli.md).
+
+### Run the dashboard
+
+Needs Docker with Compose. Replace `example.com` with a domain you own.
+
+```bash
+cp .env.example .env
+sed -i "s|^CRYPTOMAP_SECRET_KEY=.*|CRYPTOMAP_SECRET_KEY=$(openssl rand -base64 32)|" .env   # the one value without a default
+docker compose up -d --build --wait                       # Postgres, migrations, the app, and a TLS proxy on https://localhost
+docker compose exec cryptomap cryptomap admin create-user --email you@example.com   # asks for a password
+docker compose exec cryptomap cryptomap scan domain example.com --i-own-this        # stored for the dashboard
+```
+
+Open <https://localhost> (the certificate comes from the proxy's own local CA, so the browser warns once) and sign in. Overview, Findings, Assets and Roadmap now show that scan. To have the server run scans itself, add the domain on the Sources page and publish the TXT record it shows.
+
+If port 5432 is taken, set `POSTGRES_HOST_PORT` in `.env`. A server with a real hostname: [docs/deploy.md](docs/deploy.md).
+
+An asset's page shows what it uses, why each finding scored as it did, and the evidence:
+
+![Asset detail: cryptography in use, findings with what to change, and evidence](docs/img/asset-detail.png)
+
+### Develop
+
+```bash
+cp .env.example .env          # set CRYPTOMAP_SECRET_KEY as above
 export CRYPTOMAP_ENV=development   # makes the binary read .env
-docker compose up -d --wait postgres   # needs .env (cp .env.example .env)
+docker compose up -d --wait postgres
 make migrate
 ./bin/cryptomap admin create-user --email you@example.com
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR
+make lint test                 # and: make test-integration, test-rules, test-load, security
 ```
 
 With `CRYPTOMAP_DATABASE_URL` set (or `--db`), `scan domain` also stores the scan in the database as a scan run, after `cryptomap migrate up`; `--db=false` only prints. `cryptomap serve` runs queued scans in the background (`--workers=false` for a web-only replica).

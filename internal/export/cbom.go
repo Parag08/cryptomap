@@ -30,7 +30,7 @@ type Algorithms interface {
 const (
 	propTarget     = "cryptomap:target"
 	propTargetKind = "cryptomap:target-kind"
-	propAssetType  = "cryptomap:asset-type" //nolint:gosec // a property name, not a credential
+	propAssetType  = "cryptomap:asset-type" // #nosec G101 -- a property name, not a credential
 	propNatural    = "cryptomap:natural-key"
 	propExposure   = "cryptomap:exposure"
 	propStatus     = "cryptomap:quantum-status"
