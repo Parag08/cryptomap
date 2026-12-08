@@ -196,7 +196,7 @@ func TestBootstrapAndConstraints(t *testing.T) {
 	// Sessions: live, expired, disabled user, logout.
 	live, expired := []byte("live-hash"), []byte("expired-hash")
 	for hash, exp := range map[string]time.Time{string(live): time.Now().Add(time.Hour), string(expired): time.Now().Add(-time.Hour)} {
-		if _, err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{UserID: user.ID, TokenHash: []byte(hash), ExpiresAt: exp}); err != nil {
+		if _, err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{UserID: user.ID, PasswordHash: user.PasswordHash, TokenHash: []byte(hash), ExpiresAt: exp}); err != nil {
 			t.Fatal(err)
 		}
 	}

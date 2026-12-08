@@ -1,0 +1,92 @@
+package web
+
+templ document(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="robots" content="noindex"/>
+			<title>{ title } · Cryptomap</title>
+			<link rel="stylesheet" href="/static/css/tokens.css"/>
+			<link rel="stylesheet" href="/static/css/app.css"/>
+		</head>
+		<body>
+			{ children... }
+		</body>
+	</html>
+}
+
+// Login is the sign-in page. The email field is type="text" on purpose:
+// browsers refuse non-ASCII addresses such as josé@example.com in
+// type="email", and create-user accepts them.
+templ Login(v LoginView) {
+	@document("Sign in") {
+		<main class="login">
+			<form class="login-card" method="post" action="/login">
+				<h1 class="brand">Cryptomap</h1>
+				<p class="muted">Sign in to your organization.</p>
+				if v.Error != "" {
+					<p class="form-error" role="alert">{ v.Error }</p>
+				}
+				<input type="hidden" name={ v.CSRFField } value={ v.CSRFToken }/>
+				<label for="email">Email</label>
+				<input id="email" name="email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required autofocus value={ v.Email }/>
+				<label for="password">Password</label>
+				<input id="password" name="password" type="password" autocomplete="current-password" required/>
+				<button class="btn btn-primary" type="submit">Sign in</button>
+				<p class="muted small">No account? Ask your administrator to create one.</p>
+			</form>
+		</main>
+	}
+}
+
+// Shell is the frame around every dashboard page: sidebar, top bar, content.
+templ Shell(v ShellView) {
+	@document(v.Current.Label) {
+		<div class="shell">
+			<nav class="sidebar" aria-label="Main">
+				<a class="brand" href="/">Cryptomap</a>
+				<ul>
+					for _, p := range v.Pages {
+						<li>
+							<a
+								href={ templ.SafeURL(p.Path) }
+								if p.Path == v.Current.Path {
+									aria-current="page"
+								}
+							>{ p.Label }</a>
+						</li>
+					}
+				</ul>
+			</nav>
+			<header class="topbar">
+				<span class="org">{ v.OrgName }</span>
+				<span class="muted">No scans yet</span>
+				<span class="spacer"></span>
+				<button class="btn btn-primary" type="button" disabled title="Add a source first">Scan now</button>
+				<span class="muted user">{ v.UserEmail }</span>
+				<form method="post" action="/logout">
+					<input type="hidden" name={ v.CSRFField } value={ v.CSRFToken }/>
+					<button class="btn" type="submit">Sign out</button>
+				</form>
+			</header>
+			<main class="content">
+				<h1>{ v.Current.Label }</h1>
+				{ children... }
+			</main>
+		</div>
+	}
+}
+
+// EmptyPage is a dashboard page with nothing to show yet.
+templ EmptyPage(v ShellView) {
+	@Shell(v) {
+		<section class="empty">
+			<p>{ v.Current.Empty }</p>
+			if v.Current.ActionPath != "" {
+				<a class="btn btn-primary" href={ templ.SafeURL(v.Current.ActionPath) }>{ v.Current.Action }</a>
+			}
+		</section>
+	}
+}

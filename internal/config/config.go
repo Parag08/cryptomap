@@ -19,6 +19,7 @@ type Config struct {
 	General  General
 	Database Database
 	Server   Server
+	Auth     Auth
 	Scan     Scan
 	AWS      AWS
 	Code     Code
@@ -51,9 +52,21 @@ type Server struct {
 	ShutdownTimeout          Duration  `env:"CRYPTOMAP_HTTP_SHUTDOWN_TIMEOUT" min:"1"`
 	MaxBodyBytes             int       `env:"CRYPTOMAP_HTTP_MAX_BODY_BYTES" min:"1"`
 	SecretKey                SecretKey `env:"CRYPTOMAP_SECRET_KEY" required:"true"`
+	TrustedProxies           []string  `env:"CRYPTOMAP_HTTP_TRUSTED_PROXIES" optional:"true"`
 	SessionTTL               Duration  `env:"CRYPTOMAP_SESSION_TTL" min:"1"`
 	LoginRatePerMinute       int       `env:"CRYPTOMAP_LOGIN_RATE_PER_MINUTE" min:"1"`
 	ObservationRetentionDays int       `env:"CRYPTOMAP_OBSERVATION_RETENTION_DAYS" min:"1"`
+}
+
+// Auth is the password policy, needed by `serve` and `admin`.
+type Auth struct {
+	PasswordMinLength int `env:"CRYPTOMAP_PASSWORD_MIN_LENGTH" min:"8"`
+	Argon2MemoryKiB   int `env:"CRYPTOMAP_ARGON2_MEMORY_KIB" min:"8192"`
+	Argon2Time        int `env:"CRYPTOMAP_ARGON2_TIME" min:"1"`
+	Argon2Threads     int `env:"CRYPTOMAP_ARGON2_THREADS" min:"1"`
+	// MaxConcurrentHashes caps password checks running at once, which caps
+	// their memory at this many times Argon2MemoryKiB.
+	MaxConcurrentHashes int `env:"CRYPTOMAP_ARGON2_MAX_CONCURRENT" min:"1"`
 }
 
 // Scan configures the external collectors.

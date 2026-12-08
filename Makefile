@@ -22,10 +22,13 @@ lint:
 fmt:
 	golangci-lint fmt
 
-# Regenerates internal/store/postgres/sqlcgen from migrations/ and queries/.
-# Needs sqlc (https://docs.sqlc.dev/en/stable/overview/install.html). Commit the result.
+# Regenerates internal/store/postgres/sqlcgen from migrations/ and queries/, and
+# internal/web/*_templ.go from the .templ files. Needs sqlc
+# (https://docs.sqlc.dev/en/stable/overview/install.html); templ is a Go tool
+# pinned in go.mod. Commit the result.
 generate:
 	sqlc generate
+	go tool templ generate
 
 # Applies migrations to the database in CRYPTOMAP_DATABASE_URL (see .env.example).
 # For local development: `docker compose up -d --wait postgres` first.

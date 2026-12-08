@@ -7,6 +7,8 @@
 | `home.html` | Six full-screen pages: headline, how a scan works, Phases 1 to 3, how to start |
 | `css/home.css` | All styling. Colours are the variables at the top of the file |
 | `js/home.js` | The cube terrain (three.js), page snapping and the four-step sequence |
+| `css/tokens.css` | Dashboard design tokens from `docs/DESIGN.md`, light and dark. The only place dashboard colours, type and spacing are set |
+| `css/app.css` | Sign-in page and app shell (sidebar, top bar, empty states). Uses the tokens only |
 | `vendor/three.min.js` | three.js, vendored like htmx. Do not edit |
 
 All assets and findings shown are sample data.

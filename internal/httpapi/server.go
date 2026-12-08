@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -12,6 +13,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/Parag08/cryptomap/internal/web"
 )
 
 // ReadyChecker reports whether the server can serve traffic: the database is
@@ -20,7 +23,8 @@ type ReadyChecker interface {
 	Ready(ctx context.Context) error
 }
 
-// Options is everything the router needs. All fields are required except App.
+// Options is everything the router needs. All fields are required except
+// TrustedProxies and App.
 type Options struct {
 	Logger         *slog.Logger
 	Ready          ReadyChecker
@@ -29,7 +33,11 @@ type Options struct {
 	RequestTimeout time.Duration // handlers are cancelled after this
 	MaxBodyBytes   int64
 
-	// App registers the application routes. They sit behind CSRF protection.
+	Auth           Authenticator
+	TrustedProxies []netip.Prefix // reverse proxies whose X-Forwarded-For is believed
+
+	// App registers further routes. They require a session and sit behind
+	// CSRF protection, like the dashboard pages.
 	App func(r chi.Router)
 }
 
@@ -54,16 +62,32 @@ func New(o Options) http.Handler {
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "not found", http.StatusNotFound) })
 	// chi's default 405 handler is kept: it sets the Allow header.
 
+	// Public: probes, static files and the login form. Everything else
+	// requires a session.
 	r.Get("/healthz", healthz)
 	r.Get("/readyz", readyz(o.Ready, o.Logger))
-	r.Method(http.MethodGet, "/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	r.Method(http.MethodGet, "/static/*", staticHandler(o.Static))
 
+	a := &authHandlers{auth: o.Auth, log: o.Logger, proxies: o.TrustedProxies}
+	csrf := newCSRF(o.SecretKey).middleware
 	r.Group(func(r chi.Router) {
-		r.Use(newCSRF(o.SecretKey).middleware)
-		if o.App != nil {
-			o.App(r)
-		}
+		r.Use(csrf)
+		r.Get(loginPath, a.loginForm)
+		r.Post(loginPath, a.login)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(a.requireSession)
+		r.Method(http.MethodGet, "/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+		r.Group(func(r chi.Router) {
+			r.Use(csrf)
+			r.Post("/logout", a.logout)
+			for _, p := range web.Pages() {
+				r.Get(p.Path, a.page(p))
+			}
+			if o.App != nil {
+				o.App(r)
+			}
+		})
 	})
 	return r
 }

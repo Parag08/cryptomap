@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/httpapi"
+	"github.com/Parag08/cryptomap/internal/service"
 	"github.com/Parag08/cryptomap/internal/store/postgres"
 	"github.com/Parag08/cryptomap/internal/version"
 	"github.com/Parag08/cryptomap/internal/web"
@@ -45,11 +47,20 @@ func newServeCmd() *cobra.Command {
 				gen config.General
 				db  config.Database
 				srv config.Server
+				ac  config.Auth
 			)
-			if err := config.Load(src, &gen, &db, &srv); err != nil {
+			if err := config.Load(src, &gen, &db, &srv, &ac); err != nil {
 				return err
 			}
 			log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
+			if err != nil {
+				return err
+			}
+			params, err := hashParams(ac)
+			if err != nil {
+				return err
+			}
+			proxies, err := httpapi.ParseTrustedProxies(srv.TrustedProxies)
 			if err != nil {
 				return err
 			}
@@ -68,7 +79,16 @@ func newServeCmd() *cobra.Command {
 			}
 			defer func() { _ = migrator.Close() }()
 
+			authSvc := service.NewAuth(postgres.NewAuthStore(pool), log, service.AuthConfig{
+				SessionTTL:          srv.SessionTTL,
+				LoginRatePerMinute:  srv.LoginRatePerMinute,
+				PasswordMinLength:   ac.PasswordMinLength,
+				MaxConcurrentHashes: ac.MaxConcurrentHashes,
+				Hash:                params,
+			}, time.Now)
 			handler := httpapi.New(httpapi.Options{
+				Auth:           authSvc,
+				TrustedProxies: proxies,
 				Logger:         log,
 				Ready:          postgres.Health{Pool: pool, Migrator: migrator},
 				Static:         web.Static(),
