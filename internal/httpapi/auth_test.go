@@ -61,7 +61,10 @@ func newApp(t *testing.T, mod func(*httpapi.Options)) *app {
 	}
 	o := httpapi.Options{
 		Logger: log, Ready: ready{}, Auth: svc,
-		Static:    fstest.MapFS{"css/app.css": {Data: []byte("body{}")}},
+		Static: fstest.MapFS{
+			"css/app.css": {Data: []byte("body{}")},
+			"home.html":   {Data: []byte("<title>public homepage</title>")},
+		},
 		SecretKey: bytes.Repeat([]byte{7}, 32), RequestTimeout: 5 * time.Second, MaxBodyBytes: 4096,
 	}
 	if mod != nil {
@@ -263,12 +266,50 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
+func TestHomepage(t *testing.T) {
+	a := newApp(t, nil)
+	ck := a.signIn()
+	*a.now = a.now.Add(time.Minute)
+
+	// Without a session, or with a dead one, "/" is the public homepage and
+	// never the dashboard.
+	for name, cookies := range map[string][]*http.Cookie{
+		"visitor":        nil,
+		"made-up cookie": {requestCookie(sessionName, "made-up")},
+	} {
+		res := a.get("/", true, cookies...)
+		page := body(t, res)
+		if res.StatusCode != http.StatusOK || !strings.Contains(page, "public homepage") {
+			t.Errorf("%s: %d %q", name, res.StatusCode, page)
+		}
+		if strings.Contains(page, "Acme Corp") || strings.Contains(page, testEmail) {
+			t.Errorf("%s: dashboard content on the homepage", name)
+		}
+		// One URL, two pages: a cached copy must not be shown to the other audience.
+		if res.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: homepage may be cached", name)
+		}
+		if res.Header.Get("Content-Security-Policy") == "" {
+			t.Errorf("%s: no CSP on the homepage", name)
+		}
+	}
+	// With a session it is the Overview.
+	if page := body(t, a.get("/", true, ck)); !strings.Contains(page, "<h1>Overview</h1>") || strings.Contains(page, "public homepage") {
+		t.Error("a signed-in user does not get the Overview")
+	}
+	// After the session expires it is the homepage again.
+	*a.now = a.now.Add(time.Hour)
+	if page := body(t, a.get("/", true, ck)); !strings.Contains(page, "public homepage") {
+		t.Error("an expired session still shows the dashboard")
+	}
+}
+
 func TestExpiredSession(t *testing.T) {
 	a := newApp(t, nil)
 	ck := a.signIn()
 	*a.now = a.now.Add(time.Hour + time.Second)
 
-	res := a.get("/", true, ck)
+	res := a.get("/findings", true, ck)
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/login" {
 		t.Fatalf("got %d to %q", res.StatusCode, res.Header.Get("Location"))
 	}
@@ -293,10 +334,10 @@ func TestLogout(t *testing.T) {
 		t.Errorf("cookie not cleared: %+v", c)
 	}
 	// The session is gone on the server, not just in the browser.
-	if res := a.get("/", false, ck); res.StatusCode != http.StatusUnauthorized {
+	if res := a.get("/findings", false, ck); res.StatusCode != http.StatusUnauthorized {
 		t.Errorf("old cookie still works: %d", res.StatusCode)
 	}
-	if res := a.get("/", false, other); res.StatusCode != http.StatusOK {
+	if res := a.get("/findings", false, other); res.StatusCode != http.StatusOK {
 		t.Errorf("another session was ended: %d", res.StatusCode)
 	}
 	// Logging out is a state change: GET must not do it.
@@ -343,7 +384,7 @@ func TestCSRFRejection(t *testing.T) {
 		}
 	}
 	// The forged logouts did not end the session.
-	if res := a.get("/", false, session); res.StatusCode != http.StatusOK {
+	if res := a.get("/findings", false, session); res.StatusCode != http.StatusOK {
 		t.Errorf("session ended by a forged request: %d", res.StatusCode)
 	}
 }
@@ -353,6 +394,7 @@ func TestEveryRouteRequiresASessionExceptThePublicOnes(t *testing.T) {
 	public := map[string]bool{
 		"GET /healthz": true, "GET /readyz": true, "GET /static/*": true,
 		"GET /login": true, "POST /login": true,
+		"GET /": true, // the public homepage; TestHomepage checks it shows nothing else
 	}
 	seen := 0
 	err := chi.Walk(a.router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

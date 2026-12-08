@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -152,6 +153,23 @@ func (a *authHandlers) logout(w http.ResponseWriter, r *http.Request) {
 	clearSessionCookie(w)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, loginPath, http.StatusSeeOther)
+}
+
+// home serves "/": the public homepage without a session, the Overview with one.
+func (a *authHandlers) home(static fs.FS, overview http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, err := a.auth.Authenticate(r.Context(), sessionToken(r))
+		switch {
+		case err == nil:
+			overview.ServeHTTP(w, r)
+		case errors.Is(err, service.ErrNoSession):
+			// The same URL shows two different pages, so it must not be cached.
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeFileFS(w, r, static, "home.html")
+		default:
+			a.serverError(w, r, "authenticate", err)
+		}
+	}
 }
 
 // page serves one dashboard page inside the app shell.

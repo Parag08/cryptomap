@@ -28,7 +28,15 @@ const hAsset = (x,z) => { let h=0,s=0;
 const hHill = (x,z) => { let s=0; for(const [hx,hz,r,w] of HILLS){const d2=(x-hx)**2+(z-hz)**2; s+=r*Math.exp(-d2/w);} return s; };
 
 const canvas=document.getElementById('relief');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+let renderer;
+try{ renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true}); }
+catch(e){
+  // No WebGL: the terrain is decoration. Show every page's content as plain text.
+  document.querySelectorAll('.pg').forEach(e=>e.classList.add('on'));
+  document.querySelectorAll('.seq .step').forEach(e=>e.classList.add('lit'));
+  document.querySelector('.seq')?.style.setProperty('--k',4);
+  return;
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setClearColor(0,0);
 const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(32,1,.1,200);
 scene.add(new THREE.AmbientLight(0xffffff,.9));
@@ -82,7 +90,7 @@ addEventListener('pointermove',e=>{
       if(o.y+d.y*s<=hCur(x,z)){cx=x;cz=z;over=Math.abs(x)<W/2&&Math.abs(z)<D/2;break;} } }
   over=over&&!e.target.closest('a,pre,h1,h2,p,.card');
   let best=-1,bd=.7; if(over&&page!==4)A.forEach((a,n)=>{const dd=Math.hypot(cx-px(a),cz-pz(a));if(dd<bd){bd=dd;best=n;}});
-  if(best>=0){const a=A[best];tip.innerHTML=`<b>${a.id}</b><i style="background:var(--${a.st})"></i>${NAME[a.st]}, risk ${a.risk}. ${a.found}.`;
+  if(best>=0){const a=A[best];tip.innerHTML=`<b>${a.id}</b><i class="st-${a.st}"></i>${NAME[a.st]}, risk ${a.risk}. ${a.found}.`;
     tip.style.display='block';tip.style.left=Math.min(e.clientX+16,innerWidth-300)+'px';tip.style.top=(e.clientY+16)+'px';}
   else tip.style.display='none';
 },{passive:true});

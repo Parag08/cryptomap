@@ -35,6 +35,7 @@ jobs:
           if [[ -f deploy/docker/Dockerfile && -f docker-compose.yml ]]; then
             owner="${GITHUB_REPOSITORY_OWNER,,}"
             echo "image=ghcr.io/${owner}/cryptomap:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            echo "branch_image=ghcr.io/${owner}/cryptomap:main" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::No deploy/docker/Dockerfile + docker-compose.yml yet (W2-09); skipping build."
           fi
@@ -58,7 +59,7 @@ jobs:
           push: true
           tags: |
             ${{ steps.meta.outputs.image }}
-            ghcr.io/${{ github.repository_owner }}/cryptomap:main
+            ${{ steps.meta.outputs.branch_image }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

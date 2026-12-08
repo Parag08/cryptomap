@@ -4,10 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cryptomap: find vulnerabilities in your technology now</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="/static/css/home.css">
 </head>
 <body>
 <canvas id="relief" aria-hidden="true"></canvas>
@@ -31,12 +28,12 @@
 
 <section class="pg" id="p1"><div class="wrap"><div class="wide">
   <div class="head"><p class="tag">How a scan works</p><h2>Four steps, the same day</h2></div>
-  <div class="grid g4 seq"><span class="run"></span><div class="step"><span class="no">01</span><div class="card"><div class="il" aria-hidden="true"><span class="ln ">_cryptomap.example.com</span><span class="ln ">TXT &nbsp;"cm-verify=8f3a…"</span><span class="ln s"><i></i>verified</span></div><h3>Prove it is yours</h3><p>Add one DNS record.</p></div></div><div class="step"><span class="no">02</span><div class="card"><div class="il" aria-hidden="true"><span class="ln "><i></i>payments :443<em>TLS</em></span><span class="ln "><i></i>bastion :22<em>SSH</em></span><span class="ln "><i></i>mail :25<em>SMTP</em></span></div><h3>We read it</h3><p>From outside. Nothing is installed.</p></div></div><div class="step"><span class="no">03</span><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>X25519<em>breaks</em></span><span class="ln w"><i></i>AES-128<em>weakened</em></span><span class="ln h"><i></i>X25519MLKEM768<em>holds</em></span></div><h3>We check it</h3><p>Every key and algorithm found.</p></div></div><div class="step"><span class="no">04</span><div class="card"><div class="il" aria-hidden="true"><span class="ln v">1&nbsp;payments<u style="--w:78%"></u></span><span class="ln v">2&nbsp;vpn&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u style="--w:66%"></u></span><span class="ln w">3&nbsp;kms&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u style="--w:48%"></u></span></div><h3>You get a list</h3><p>What to replace first.</p></div></div></div>
+  <div class="grid g4 seq"><span class="run"></span><div class="step"><span class="no">01</span><div class="card"><div class="il" aria-hidden="true"><span class="ln ">_cryptomap.example.com</span><span class="ln ">TXT &nbsp;"cm-verify=8f3a…"</span><span class="ln s"><i></i>verified</span></div><h3>Prove it is yours</h3><p>Add one DNS record.</p></div></div><div class="step"><span class="no">02</span><div class="card"><div class="il" aria-hidden="true"><span class="ln "><i></i>payments :443<em>TLS</em></span><span class="ln "><i></i>bastion :22<em>SSH</em></span><span class="ln "><i></i>mail :25<em>SMTP</em></span></div><h3>We read it</h3><p>From outside. Nothing is installed.</p></div></div><div class="step"><span class="no">03</span><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>X25519<em>breaks</em></span><span class="ln w"><i></i>AES-128<em>weakened</em></span><span class="ln h"><i></i>X25519MLKEM768<em>holds</em></span></div><h3>We check it</h3><p>Every key and algorithm found.</p></div></div><div class="step"><span class="no">04</span><div class="card"><div class="il" aria-hidden="true"><span class="ln v">1&nbsp;payments<u class="w78"></u></span><span class="ln v">2&nbsp;vpn&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u class="w66"></u></span><span class="ln w">3&nbsp;kms&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u class="w48"></u></span></div><h3>You get a list</h3><p>What to replace first.</p></div></div></div>
 </div></div></section>
 
 <section class="pg" id="p2"><div class="wrap"><div class="wide">
   <div class="head"><p class="tag">Phase 1, in development</p><h2>Everything visible from outside</h2></div>
-  <div class="grid g3"><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>payments.example.com</span><span class="ln h"><i></i>api.example.com</span><span class="ln v"><i></i>mail.example.com</span></div><h3>Domains</h3><p>Web, SSH and mail servers on every subdomain.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>kms/ledger-signing<em>RSA 2048</em></span><span class="ln v"><i></i>acm/*.example.com<em>P-256</em></span><span class="ln s"><i></i>s3/archive<em>AES-256</em></span></div><h3>AWS</h3><p>Keys, certificates and load balancers, read-only.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln ">sign.go:88</span><span class="ln del">rsa.SignPKCS1v15(…)</span><span class="ln" style="color:var(--weakened)">openssl 1.1.1 in lockfile</span></div><h3>Code</h3><p>Cryptography calls and library versions.</p></div></div>
+  <div class="grid g3"><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>payments.example.com</span><span class="ln h"><i></i>api.example.com</span><span class="ln v"><i></i>mail.example.com</span></div><h3>Domains</h3><p>Web, SSH and mail servers on every subdomain.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>kms/ledger-signing<em>RSA 2048</em></span><span class="ln v"><i></i>acm/*.example.com<em>P-256</em></span><span class="ln s"><i></i>s3/archive<em>AES-256</em></span></div><h3>AWS</h3><p>Keys, certificates and load balancers, read-only.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln ">sign.go:88</span><span class="ln del">rsa.SignPKCS1v15(…)</span><span class="ln warn">openssl 1.1.1 in lockfile</span></div><h3>Code</h3><p>Cryptography calls and library versions.</p></div></div>
 </div></div></section>
 
 <section class="pg" id="p3"><div class="wrap"><div class="wide">
@@ -46,7 +43,7 @@
 
 <section class="pg" id="p4"><div class="wrap"><div class="wide">
   <div class="head"><p class="tag">Phase 3</p><h2>Then it fixes what it finds</h2></div>
-  <div class="grid g4"><div class="card"><div class="il" aria-hidden="true"><span class="ln ">nginx.conf</span><span class="ln del">- ssl_ecdh_curve X25519;</span><span class="ln add">+ X25519MLKEM768:X25519;</span></div><h3>Fixes</h3><p>Pull requests for configs and libraries.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>New RSA-1024 key in prod</span><span class="ln w"><i></i>api lost hybrid support</span></div><h3>Alerts</h3><p>When something gets worse.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>payroll provider</span><span class="ln h"><i></i>card processor</span><span class="ln "><i></i>HSM vendor<em>asked</em></span></div><h3>Vendors</h3><p>Their side of the connection too.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v">ECDHE&nbsp;<u style="--w:70%"></u></span><span class="ln v">RSA&nbsp;&nbsp;&nbsp;<u style="--w:22%"></u></span><span class="ln h">hybrid<u style="--w:8%"></u></span></div><h3>Network</h3><p>What internal traffic really uses.</p></div></div>
+  <div class="grid g4"><div class="card"><div class="il" aria-hidden="true"><span class="ln ">nginx.conf</span><span class="ln del">- ssl_ecdh_curve X25519;</span><span class="ln add">+ X25519MLKEM768:X25519;</span></div><h3>Fixes</h3><p>Pull requests for configs and libraries.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>New RSA-1024 key in prod</span><span class="ln w"><i></i>api lost hybrid support</span></div><h3>Alerts</h3><p>When something gets worse.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v"><i></i>payroll provider</span><span class="ln h"><i></i>card processor</span><span class="ln "><i></i>HSM vendor<em>asked</em></span></div><h3>Vendors</h3><p>Their side of the connection too.</p></div><div class="card"><div class="il" aria-hidden="true"><span class="ln v">ECDHE&nbsp;<u class="w70"></u></span><span class="ln v">RSA&nbsp;&nbsp;&nbsp;<u class="w22"></u></span><span class="ln h">hybrid<u class="w8"></u></span></div><h3>Network</h3><p>What internal traffic really uses.</p></div></div>
 </div></div></section>
 
 <section class="pg" id="p5"><div class="wrap"><div class="box">
@@ -56,7 +53,7 @@
 </div></div></section>
 </main>
 
-<script src="vendor/three.min.js"></script>
-<script src="js/home.js"></script>
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/js/home.js"></script>
 </body>
 </html>

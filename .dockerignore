@@ -1,0 +1,17 @@
+# Keep the build context small and keep secrets out of image layers.
+.git
+.github
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+bin
+dist
+docs
+plan
+deploy
+coverage.out
+a1-retry.env
+a1-result.txt
+a1-retry.log

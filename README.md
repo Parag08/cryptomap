@@ -99,7 +99,7 @@ make build
 
 cp .env.example .env          # set the three required values; everything else has a default
 export CRYPTOMAP_ENV=development   # makes the binary read .env
-docker compose up -d --wait postgres
+docker compose up -d --wait postgres   # needs .env (cp .env.example .env)
 make migrate
 ./bin/cryptomap admin create-user --email you@example.com
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR

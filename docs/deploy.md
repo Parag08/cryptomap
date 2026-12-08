@@ -14,9 +14,40 @@
 1. **build**: if `deploy/docker/Dockerfile` and `docker-compose.yml` exist, builds a `linux/amd64` image and pushes it to GHCR as `ghcr.io/parag08/cryptomap:<commit sha>` and `:main`.
 2. **deploy**: SSHes to the VM with a dedicated deploy key, copies `docker-compose.yml` (and `deploy/caddy/` if present) to `/opt/cryptomap`, writes `CRYPTOMAP_IMAGE=<image>` into `/opt/cryptomap/.env`, then `docker compose pull && docker compose up -d`.
 
-Until W2-09 adds the Dockerfile and compose file, the build is skipped and the deploy job only verifies it can reach the VM.
+### What runs on the VM
 
-### Contract the app must follow (W2-09)
+`docker-compose.yml` starts four containers, sized for 1 GB RAM:
+
+| Service | What it does | Memory limit |
+|---|---|---|
+| `postgres` | Postgres 16 with `shared_buffers=128MB`, 30 connections | 384 MB |
+| `migrate` | Runs `cryptomap migrate up`, then exits. The app starts only after it succeeds | 128 MB |
+| `cryptomap` | The app, non-root (uid 10001), read-only filesystem. Healthcheck: `/readyz` | 384 MB |
+| `proxy` | Caddy on ports 80 and 443, terminates TLS and forwards to the app | 128 MB |
+
+The app is reachable only through the proxy. It needs HTTPS because its cookies are `Secure`.
+
+### One-time values in `/opt/cryptomap/.env` (set by hand)
+
+The first deploy fails until these exist. They are never committed.
+
+```bash
+CRYPTOMAP_SECRET_KEY=<openssl rand -base64 32>
+POSTGRES_PASSWORD=<openssl rand -hex 24>
+CRYPTOMAP_SITE_ADDRESS=<hostname pointing at the VM, or its public IP>
+```
+
+- With a hostname, Caddy gets a Let's Encrypt certificate. With an IP address it uses its own local CA, so browsers show a certificate warning.
+- `CRYPTOMAP_DATABASE_URL`, `CRYPTOMAP_HTTP_ADDR` and `CRYPTOMAP_HTTP_TRUSTED_PROXIES` are set by `docker-compose.yml` inside the containers; do not set them on the VM.
+- `POSTGRES_PASSWORD` takes effect only when the database volume is first created.
+
+Then create the first user (the password is read from the prompt, never a flag):
+
+```bash
+cd /opt/cryptomap && docker compose exec cryptomap cryptomap admin create-user --email you@example.com
+```
+
+### Contract the app follows (W2-09)
 
 - Dockerfile at `deploy/docker/Dockerfile`, build context = repo root.
 - Root `docker-compose.yml`; the app service has `image: ${CRYPTOMAP_IMAGE}` and `build:` (for local dev, where `.env` sets `CRYPTOMAP_IMAGE=cryptomap:dev`). The VM never builds: it runs `docker compose up -d --no-build`.
