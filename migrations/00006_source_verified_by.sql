@@ -7,4 +7,7 @@ ALTER TABLE sources
 UPDATE sources SET verified_by = 'dns' WHERE verified_at IS NOT NULL AND kind = 'domain';
 
 -- +goose Down
+-- Without the column a file-proved source would pass for one proved by DNS
+-- and be scanned with its subdomains, so it goes back to unverified.
+UPDATE sources SET verified_at = NULL WHERE verified_by = 'file';
 ALTER TABLE sources DROP COLUMN verified_by;
