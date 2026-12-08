@@ -156,7 +156,7 @@ Host names and certificate fields are chosen by whoever runs the scanned server,
 | Any other asset (a repository, a cloud resource) | `application`, with dependencies on its algorithms |
 
 - `bom-ref` is `asset:<type>:<natural key>` for an asset and `algorithm:<id>` for an algorithm, so references are stable between exports.
-- `dependencies` link an endpoint to the certificate it presents and the algorithms it uses, and a certificate to its key, its issuer and its algorithms.
+- `dependencies` link an endpoint to the certificate it presents and the algorithms it uses, and a certificate to its key, its issuer and its algorithms. A component with no dependencies, such as an algorithm, is listed with none, so it is not read as unknown.
 - `nistQuantumSecurityLevel` is 0 for an algorithm a quantum computer breaks, the registry's `nist_level` where it has one, and absent otherwise (including algorithms the registry does not know).
 - Properties named `cryptomap:*` carry what CycloneDX has no field for: the asset type, natural key and exposure, and an algorithm's quantum status (`vulnerable`, `weakened`, `safe`, `hybrid`, `unknown`).
 - `serialNumber` is derived from the target and the time of the report, so rendering one report twice gives the same document. Findings and risk scores are not part of a CBOM; use the JSON or CSV export for those.
