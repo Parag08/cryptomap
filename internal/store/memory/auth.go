@@ -14,6 +14,11 @@ import (
 	"github.com/Parag08/cryptomap/internal/store"
 )
 
+type apiToken struct {
+	auth.APIToken
+	hash []byte
+}
+
 type session struct {
 	userID    uuid.UUID
 	tokenHash []byte
@@ -30,6 +35,7 @@ type Auth struct {
 	orgOrder []uuid.UUID
 	users    map[uuid.UUID]auth.User
 	sessions []session
+	tokens   []apiToken
 }
 
 // NewAuth returns an empty store. now is the clock sessions expire against.
@@ -178,4 +184,75 @@ func (a *Auth) dropSessions(drop func(session) bool) {
 		}
 	}
 	a.sessions = kept
+}
+
+// CreateAPIToken stores a token by its hash. The creator must be a user of
+// the organization.
+func (a *Auth) CreateAPIToken(_ context.Context, orgID, userID uuid.UUID, name string, tokenHash []byte, scopes []string, expiresAt *time.Time, at time.Time) (auth.APIToken, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u, ok := a.users[userID]
+	if !ok || u.OrgID != orgID {
+		return auth.APIToken{}, store.ErrNotFound
+	}
+	t := auth.APIToken{
+		ID: uuid.New(), OrgID: orgID, CreatedBy: userID, CreatedByEmail: u.Email, Name: name,
+		Scopes: append([]string(nil), scopes...), ExpiresAt: expiresAt, CreatedAt: at,
+	}
+	a.tokens = append(a.tokens, apiToken{APIToken: t, hash: tokenHash})
+	return t, nil
+}
+
+// APITokens lists the organization's tokens, newest first.
+func (a *Auth) APITokens(_ context.Context, orgID uuid.UUID) ([]auth.APIToken, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []auth.APIToken
+	for i := len(a.tokens) - 1; i >= 0; i-- {
+		if t := a.tokens[i].APIToken; t.OrgID == orgID {
+			t.Scopes = append([]string(nil), t.Scopes...)
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// RevokeAPIToken revokes a token of the organization. Revoking again keeps
+// the first time.
+func (a *Auth) RevokeAPIToken(_ context.Context, orgID, id uuid.UUID, at time.Time) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i, t := range a.tokens {
+		if t.ID == id && t.OrgID == orgID {
+			if t.RevokedAt == nil {
+				a.tokens[i].RevokedAt = &at
+			}
+			return nil
+		}
+	}
+	return store.ErrNotFound
+}
+
+// APITokenIdentity resolves a token hash to the user it acts for and stamps
+// its use. Revoked and expired tokens and disabled users do not match.
+func (a *Auth) APITokenIdentity(_ context.Context, tokenHash []byte) (auth.Identity, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	for i, t := range a.tokens {
+		if !bytes.Equal(t.hash, tokenHash) {
+			continue
+		}
+		u := a.users[t.CreatedBy]
+		if !t.Live(now) || u.DisabledAt != nil {
+			break
+		}
+		a.tokens[i].LastUsedAt = &now
+		id := t.ID
+		return auth.Identity{
+			UserID: u.ID, OrgID: t.OrgID, OrgName: a.orgs[t.OrgID], Email: u.Email, Role: u.Role,
+			TokenID: &id, Scopes: append([]string(nil), t.Scopes...),
+		}, nil
+	}
+	return auth.Identity{}, store.ErrNotFound
 }

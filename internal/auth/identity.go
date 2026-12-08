@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,16 @@ type Identity struct {
 	OrgName string
 	Email   string
 	Role    string
+	// TokenID is set when the request came with an API token, not a session.
+	// The request then acts for the user who created the token, within Scopes.
+	TokenID *uuid.UUID
+	Scopes  []string
+}
+
+// Can reports whether the request may do what scope covers. A session may do
+// everything its user may; a token only what its scopes say.
+func (id Identity) Can(scope string) bool {
+	return id.TokenID == nil || slices.Contains(id.Scopes, scope)
 }
 
 type ctxKey struct{}

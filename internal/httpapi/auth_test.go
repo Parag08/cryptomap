@@ -528,6 +528,10 @@ func (failingAuth) Authenticate(_ context.Context, token string) (auth.Identity,
 	}
 	return auth.Identity{}, errAuthDown
 }
+
+func (failingAuth) AuthenticateToken(context.Context, string) (auth.Identity, error) {
+	return auth.Identity{}, errAuthDown
+}
 func (failingAuth) Logout(context.Context, string) error { return errAuthDown }
 
 func TestAuthOutageIsA500NotALoginFailure(t *testing.T) {

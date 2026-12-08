@@ -10,6 +10,19 @@ import (
 	"github.com/google/uuid"
 )
 
+type ApiToken struct {
+	ID         uuid.UUID
+	OrgID      uuid.UUID
+	CreatedBy  uuid.UUID
+	Name       string
+	TokenHash  []byte
+	Scopes     []string
+	ExpiresAt  *time.Time
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+	RevokedAt  *time.Time
+}
+
 type Asset struct {
 	ID           uuid.UUID
 	OrgID        uuid.UUID

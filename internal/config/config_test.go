@@ -253,7 +253,7 @@ func TestDefaultsFieldsAndExampleAgree(t *testing.T) {
 	}
 
 	known := map[string]bool{}
-	for _, f := range fields(reflect.TypeFor[Config]()) {
+	for _, f := range append(fields(reflect.TypeFor[Config]()), fields(reflect.TypeFor[Push]())...) {
 		if known[f.env] {
 			t.Errorf("%s is used by two fields", f.env)
 		}
@@ -292,5 +292,25 @@ func TestAllDefaultsAreValid(t *testing.T) {
 	var c Config
 	if err := Load(source(t, serverEnv()), &c); err != nil {
 		t.Fatalf("defaults.env does not load: %v", err)
+	}
+}
+
+func TestPushSection(t *testing.T) {
+	var p Push
+	err := Load(source(t, nil), &p)
+	for _, name := range []string{"CRYPTOMAP_SERVER_URL", "CRYPTOMAP_API_TOKEN"} {
+		if err == nil || !strings.Contains(err.Error(), name+" is required") {
+			t.Errorf("%s missing: %v", name, err)
+		}
+	}
+	const token = "cmt_not-a-real-token"
+	if err := Load(source(t, map[string]string{"CRYPTOMAP_SERVER_URL": "https://cryptomap.example.com", "CRYPTOMAP_API_TOKEN": token}), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.ServerURL != "https://cryptomap.example.com" || p.APIToken.Reveal() != token || p.Timeout <= 0 {
+		t.Errorf("loaded %+v", p)
+	}
+	if shown := fmt.Sprintf("%v %+v %s", p, p, p.APIToken); strings.Contains(shown, token) {
+		t.Errorf("the token is printed: %s", shown)
 	}
 }

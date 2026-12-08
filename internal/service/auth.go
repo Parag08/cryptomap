@@ -45,6 +45,16 @@ type AuthStore interface {
 	SessionIdentity(ctx context.Context, tokenHash []byte) (auth.Identity, error)
 	DeleteSession(ctx context.Context, tokenHash []byte) error
 	DeleteExpiredSessions(ctx context.Context) error
+
+	// CreateAPIToken returns store.ErrNotFound if the user is not in the
+	// organization.
+	CreateAPIToken(ctx context.Context, orgID, userID uuid.UUID, name string, tokenHash []byte, scopes []string, expiresAt *time.Time, at time.Time) (auth.APIToken, error)
+	APITokens(ctx context.Context, orgID uuid.UUID) ([]auth.APIToken, error)
+	// RevokeAPIToken returns store.ErrNotFound for a token of another
+	// organization. Revoking a revoked token changes nothing.
+	RevokeAPIToken(ctx context.Context, orgID, id uuid.UUID, at time.Time) error
+	// APITokenIdentity resolves a live token and stamps its use.
+	APITokenIdentity(ctx context.Context, tokenHash []byte) (auth.Identity, error)
 }
 
 // AuthConfig is the tunable part of authentication; every value comes from

@@ -24,6 +24,7 @@ import (
 
 	"github.com/Parag08/cryptomap/data"
 	"github.com/Parag08/cryptomap/internal/core/classify"
+	"github.com/Parag08/cryptomap/internal/core/pipeline"
 	"github.com/Parag08/cryptomap/internal/httpapi"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/secrets"
@@ -63,6 +64,8 @@ type api struct {
 	session *http.Cookie
 	org     uuid.UUID
 	scores  *service.Readiness
+	// bearer, when set, is sent as the API token of every request.
+	bearer string
 	// operations seen, for the every-endpoint check
 	seen map[string]bool
 }
@@ -84,7 +87,7 @@ func loadSpec(t *testing.T) (*openapi3.T, routers.Router) {
 	return doc, router
 }
 
-func newAPI(t *testing.T) *api {
+func newAPI(t *testing.T, mods ...func(*httpapi.Options)) *api {
 	t.Helper()
 	st := memory.New()
 	dns := fakeDNS{}
@@ -113,8 +116,19 @@ func newAPI(t *testing.T) *api {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := &httpapi.API{Sources: sources, Inventory: inv, Readiness: scores, Algorithms: reg, Logger: o.Logger, Now: now}
-		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Readiness: scores, Logger: o.Logger, Now: now}
+		engine, err := pipeline.New(data.FS(""), reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs := service.NewScanRuns(st, o.Logger, service.RunsConfig{RegistryVersion: 3, RulesVersion: 2, MaxStoredErrors: 2}, now).WithReadiness(scores)
+		pushes := service.NewPushes(runs, service.NewScan(nil, engine, o.Logger, service.ScanConfig{CertExpiryWarnDays: 30, DefaultSecrecyYears: 10}, now))
+		tokens := o.Auth.(*service.Auth)
+		o.MaxPushBytes = 4 * o.MaxBodyBytes
+		for _, mod := range mods {
+			mod(o)
+		}
+		h := &httpapi.API{Sources: sources, Inventory: inv, Readiness: scores, Pushes: pushes, Algorithms: reg, Logger: o.Logger, Now: now}
+		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Readiness: scores, Tokens: tokens, Logger: o.Logger, Now: now}
 		o.Home = d.Overview
 		o.App = func(r chi.Router) {
 			h.Routes(r)
@@ -125,6 +139,15 @@ func newAPI(t *testing.T) *api {
 	a.session = a.signIn()
 	a.org = a.user.OrgID
 	return a
+}
+
+// callWith sends a request with an API token and nothing else: no session
+// and no CSRF token.
+func (a *api) callWith(token, method, path string, in any) (int, map[string]any) {
+	a.t.Helper()
+	a.bearer = token
+	defer func() { a.bearer = "" }()
+	return a.callAs(method, path, in, nil, false)
 }
 
 // call sends a request as the signed-in user and validates the request and
@@ -169,6 +192,9 @@ func (a *api) exchange(method, path string, in any, session *http.Cookie, csrf b
 	}
 	if session != nil {
 		req.AddCookie(requestCookie(session.Name, session.Value))
+	}
+	if a.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+a.bearer)
 	}
 	if csrf {
 		token, ck := a.form()
@@ -813,6 +839,9 @@ func TestAPIEveryOperationIsContractTested(t *testing.T) {
 	a.call("GET", "/api/v1/sources/"+s.source.String()+"/scans", nil)
 	scan := a.want(202, "")(a.call("POST", "/api/v1/sources/"+s.source.String()+"/scans", nil))
 	a.call("GET", "/api/v1/scans/"+scan["id"].(string), nil)
+	a.want(201, "")(a.call("POST", "/api/v1/scans", map[string]any{
+		"kind": "domain", "ref": "pushed.example", "started_at": until, "probed": 0, "observations": []any{},
+	}))
 	a.call("GET", "/api/v1/assets", nil)
 	a.call("GET", "/api/v1/assets/"+s.shop.ID.String(), nil)
 	a.call("PATCH", "/api/v1/assets/"+s.shop.ID.String(), `{"secrecy_years":5}`)

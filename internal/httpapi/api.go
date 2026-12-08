@@ -54,22 +54,56 @@ type ReadinessService interface {
 	Estate(ctx context.Context, orgID uuid.UUID) (service.Estate, error)
 }
 
+// PushService stores scans that ran somewhere else (service.Pushes).
+type PushService interface {
+	Store(ctx context.Context, orgID uuid.UUID, in service.Push) (model.ScanRun, error)
+}
+
+// PushPath is where `cryptomap scan --push` sends a scan.
+const PushPath = "/api/v1/scans"
+
 // API is the JSON API (api/openapi.yaml). Handlers call the use cases and
 // never a store.
 type API struct {
 	Sources   SourceService
 	Inventory InventoryService
 	Readiness ReadinessService
+	// Pushes is optional: without it a pushed scan is answered 404.
+	Pushes PushService
 	// Algorithms describes algorithms for the CBOM export (classify.Registry).
 	Algorithms export.Algorithms
 	Logger     *slog.Logger
 	Now        func() time.Time
 }
 
+// requireScope refuses an API token that does not hold the scope a request
+// needs: push for storing a scan, read for GET, write for the rest. A
+// session is not limited.
+func requireScope(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope := auth.ScopeWrite
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == PushPath:
+			scope = auth.ScopePush
+		case safeMethod(r.Method):
+			scope = auth.ScopeRead
+		}
+		if id, _ := auth.FromContext(r.Context()); !id.Can(scope) {
+			writeError(w, r, http.StatusForbidden, codeForbidden, fmt.Sprintf("this API token does not have the %q scope", scope))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Routes registers the API. The router it is given already requires a
-// session and a CSRF token.
+// session and a CSRF token, or an API token.
 func (a *API) Routes(r chi.Router) {
 	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(requireScope)
+		if a.Pushes != nil {
+			r.Post(PushPath[len("/api/v1"):], a.pushScan)
+		}
 		r.Get("/summary", a.summary)
 		r.Get(ExportCBOMPath[len("/api/v1"):], a.export(a.cbom, "application/vnd.cyclonedx+json; version=1.6", "cbom", "cdx.json"))
 		r.Get(ExportJSONPath[len("/api/v1"):], a.export(export.WriteJSON, "application/json; charset=utf-8", "findings", "json"))
@@ -326,6 +360,27 @@ func (a *API) startScan(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/api/v1/scans/"+run.ID.String())
 	writeJSON(w, http.StatusAccepted, toScanJSON(run))
+}
+
+// pushScan stores a scan that ran somewhere else. The server scores the
+// observations itself; the answer is the finished run.
+func (a *API) pushScan(w http.ResponseWriter, r *http.Request) {
+	var in service.Push
+	if err := decode(r, &in); err != nil {
+		a.serviceError(w, r, err)
+		return
+	}
+	run, err := a.Pushes.Store(r.Context(), org(r).OrgID, in)
+	if errors.Is(err, service.ErrStalePush) {
+		conflict(w, r, "a newer scan of this source is already stored")
+		return
+	}
+	if err != nil {
+		a.serviceError(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/scans/"+run.ID.String())
+	writeJSON(w, http.StatusCreated, toScanJSON(run))
 }
 
 func (a *API) getScan(w http.ResponseWriter, r *http.Request) {

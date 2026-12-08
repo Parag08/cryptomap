@@ -29,6 +29,7 @@ type RunStore interface {
 	StartScanRun(ctx context.Context, orgID, runID uuid.UUID, at time.Time) (model.ScanRun, error)
 	FinishScanRun(ctx context.Context, orgID, runID uuid.UUID, f store.FinishScan) (model.ScanRun, error)
 	ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error)
+	ScanRuns(ctx context.Context, orgID, sourceID uuid.UUID) ([]model.ScanRun, error)
 	Assets(ctx context.Context, orgID uuid.UUID, t model.AssetType) ([]model.Asset, error)
 }
 

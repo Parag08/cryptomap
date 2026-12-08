@@ -6,6 +6,7 @@ sql:
     schema:
       - migrations/00001_orgs_users_sessions.sql
       - migrations/00002_scan_data.sql
+      - migrations/00005_api_tokens.sql
     queries: internal/store/postgres/queries
     gen:
       go:

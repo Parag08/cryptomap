@@ -23,6 +23,7 @@ Configuration comes from `CRYPTOMAP_*` environment variables, all listed in [`.e
 | `--out file` | Write the report to a file instead of standard output. Logs always go to standard error |
 | `--fail-on <severity\|rule id>` | Exit 2 when a finding has that severity or worse (`critical`, `high`, `medium`, `low`, `info`), or that rule id (such as `pq.kex.classical-only`). Repeat it or separate values with commas |
 | `--db` | Also store the scan in the database at `CRYPTOMAP_DATABASE_URL`, where the dashboard shows it. On by default when that variable is set; `--db=false` prints the report only. Not on `scan all` |
+| `--push` | Also send the scan to a Cryptomap server, which stores it for its dashboard. See [Sending a scan to a server](#sending-a-scan-to-a-server). Not on `scan all`, and not together with `--db` |
 
 Exit codes:
 
@@ -142,6 +143,24 @@ repos:                         # each as `scan repo`
 - A target that cannot be scanned at all (credentials refused, a repository that does not exist) is listed under `errors` with source `scan`, and the others are still scanned.
 - In the JSON report `scan.target_kind` is `all` and `scan.target` lists the targets.
 - The result is not stored in the database, and there is no `--db`: a stored scan run belongs to one source. To fill the dashboard, use the per-source commands or add the sources there.
+
+## Sending a scan to a server
+
+`--push` sends what the scan observed to a Cryptomap server, for hosts, accounts and repositories the server cannot reach itself (a CI job, an internal network).
+
+```sh
+export CRYPTOMAP_SERVER_URL=https://cryptomap.example.com
+export CRYPTOMAP_API_TOKEN=cmt_...   # from the dashboard: Settings, scope "push"
+cryptomap scan repo . --push --fail-on high
+```
+
+- Create the token on the server's **Settings** page with the `push` scope. It is shown once. Keep it in the CI system's secret store, not in a file in the repository.
+- The server classifies and scores the observations with its own rules and stores them as a scan run of the source (created when it is new) in the token's organization. The report printed locally is scored by the CLI's rules, so the two can differ when the versions do.
+- A domain created by a push is not verified: the server shows its results but does not scan it itself until the TXT record is verified.
+- The server must be reached over `https`. Plain `http` is accepted only for `localhost` and loopback addresses. A redirect is not followed.
+- When the push fails the report is still written and the command exits 1. `CRYPTOMAP_PUSH_TIMEOUT` (2m) bounds the request; the server refuses a scan larger than its `CRYPTOMAP_HTTP_MAX_PUSH_BYTES`.
+- The server refuses (409) a scan that started before one it already holds for the same source, so a late upload cannot close findings a newer scan reported. Re-run the scan.
+- With `--push` the scan is not also written to `CRYPTOMAP_DATABASE_URL`.
 
 ## The same scans from the dashboard
 

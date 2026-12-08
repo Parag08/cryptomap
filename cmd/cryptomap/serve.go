@@ -56,10 +56,10 @@ func newLogger(w io.Writer, level string) (*slog.Logger, error) {
 //
 // connectors builds the targets of AWS and repository sources from their
 // stored credentials; the scan.aws and scan.repo workers use it.
-func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS, reg *classify.Registry, gen config.General, scan config.Scan, ac config.AWS, cc config.Code, connectors *service.Connectors, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, error) {
+func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS, reg *classify.Registry, gen config.General, scan config.Scan, ac config.AWS, cc config.Code, connectors *service.Connectors, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, *service.Pushes, error) {
 	engine, err := pipeline.New(fsys, reg)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	deps := collector.Deps{Scan: scan, AWS: ac, Code: cc, DataDir: gen.DataDir, RulesDir: gen.RulesDir, Algorithms: reg, Logger: log}
 	scanCfg := service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}
@@ -72,45 +72,48 @@ func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS,
 	}
 	domainScan, err := scanOf(collector.TargetDomain)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	awsScan, err := scanOf(collector.TargetAWSAccount)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	repoScan, err := scanOf(collector.TargetRepo)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	discoverer, err := discover.New(scan)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	st := postgres.NewStore(pool)
 	retention, err := service.NewRetention(st, retentionDays, log)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	scores, err := service.NewReadiness(st, engine, service.ReadinessConfig{TopFindings: ov.TopFindings, TrendRuns: ov.TrendRuns}, time.Now)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	ports := make([]string, len(scan.Ports))
 	for i, p := range scan.Ports {
 		ports[i] = strconv.Itoa(p)
 	}
+	runs := service.NewScanRuns(st, log, service.RunsConfig{
+		RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jc.MaxStoredErrors,
+	}, time.Now).WithReadiness(scores)
+	// A pushed scan is scored here, with this server's rules; nothing is collected.
+	pushes := service.NewPushes(runs, service.NewScan(nil, engine, log, scanCfg, time.Now))
 	queue, err := jobs.New(pool, jobs.Config{
 		Workers: workers, Concurrency: jc.WorkerConcurrency, ScanTimeout: jc.ScanTimeout, ScanMaxAttempts: jc.ScanMaxAttempts,
 		RescueAfter: jc.RescueAfter, RetentionInterval: jc.RetentionInterval, Ports: strings.Join(ports, ","),
 	}, jobs.Deps{
-		Runs: service.NewScanRuns(st, log, service.RunsConfig{
-			RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jc.MaxStoredErrors,
-		}, time.Now).WithReadiness(scores),
+		Runs:   runs,
 		Domain: domainScan.WithDiscovery(discoverer),
 		AWS:    awsScan, Repo: repoScan, Targets: connectors,
 		Retention: retention,
 	}, log)
-	return queue, scores, err
+	return queue, scores, pushes, err
 }
 
 func newServeCmd() *cobra.Command {
@@ -201,7 +204,7 @@ func newServeCmd() *cobra.Command {
 			// used here it would open the operator's private repositories to
 			// any organization that names them.
 			cc.GitHubToken = ""
-			queue, scores, err := newJobQueue(pool, log, workers, fsys, reg, gen, sc, awc, cc, connectors, rk, jc, ov, srv.ObservationRetentionDays)
+			queue, scores, pushes, err := newJobQueue(pool, log, workers, fsys, reg, gen, sc, awc, cc, connectors, rk, jc, ov, srv.ObservationRetentionDays)
 			if err != nil {
 				return err
 			}
@@ -214,8 +217,8 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			sources := service.NewSources(st, queue, resolver, log, time.Now).WithConnectors(connectors)
-			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Algorithms: reg, Logger: log, Now: time.Now}
-			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Logger: log, Now: time.Now}
+			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Pushes: pushes, Algorithms: reg, Logger: log, Now: time.Now}
+			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Tokens: authSvc, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{
 				Home: dashboard.Overview,
 				App: func(r chi.Router) {
@@ -230,6 +233,7 @@ func newServeCmd() *cobra.Command {
 				SecretKey:      srv.SecretKey.Bytes(),
 				RequestTimeout: srv.RequestTimeout,
 				MaxBodyBytes:   int64(srv.MaxBodyBytes),
+				MaxPushBytes:   int64(srv.MaxPushBytes),
 			})
 			if err := queue.Start(ctx); err != nil {
 				return err

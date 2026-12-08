@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
+
+	"github.com/Parag08/cryptomap/internal/auth"
 )
 
 // CSRF protection is a signed double-submit token. The token lives in a
@@ -62,6 +64,12 @@ func safeMethod(m string) bool {
 
 func (c *csrf) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A request with an API token carries no cookie a browser would add
+		// on its own, so there is nothing for another site to ride on.
+		if id, ok := auth.FromContext(r.Context()); ok && id.TokenID != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		token := ""
 		if ck, err := r.Cookie(csrfCookie); err == nil && c.valid(ck.Value) {
 			token = ck.Value

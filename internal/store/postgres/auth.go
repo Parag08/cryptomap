@@ -162,3 +162,72 @@ func (s *AuthStore) DeleteExpiredSessions(ctx context.Context) error {
 	}
 	return nil
 }
+
+// CreateAPIToken stores a token by its hash. It returns store.ErrNotFound if
+// the creator is not a user of the organization.
+func (s *AuthStore) CreateAPIToken(ctx context.Context, orgID, userID uuid.UUID, name string, tokenHash []byte, scopes []string, expiresAt *time.Time, at time.Time) (auth.APIToken, error) {
+	row, err := s.q.CreateAPIToken(ctx, sqlcgen.CreateAPITokenParams{
+		OrgID: orgID, CreatedBy: userID, Name: name, TokenHash: tokenHash, Scopes: scopes, ExpiresAt: expiresAt, CreatedAt: at,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return auth.APIToken{}, store.ErrNotFound
+	}
+	if err != nil {
+		return auth.APIToken{}, fmt.Errorf("insert api token: %w", err)
+	}
+	u, err := s.q.GetUser(ctx, sqlcgen.GetUserParams{OrgID: orgID, ID: userID})
+	if err != nil {
+		return auth.APIToken{}, fmt.Errorf("get the token's user: %w", err)
+	}
+	return auth.APIToken{
+		ID: row.ID, OrgID: row.OrgID, CreatedBy: row.CreatedBy, CreatedByEmail: u.Email, Name: row.Name, Scopes: row.Scopes,
+		ExpiresAt: row.ExpiresAt, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt, RevokedAt: row.RevokedAt,
+	}, nil
+}
+
+// APITokens lists the organization's tokens, newest first.
+func (s *AuthStore) APITokens(ctx context.Context, orgID uuid.UUID) ([]auth.APIToken, error) {
+	rows, err := s.q.ListAPITokens(ctx, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("list api tokens: %w", err)
+	}
+	out := make([]auth.APIToken, len(rows))
+	for i, r := range rows {
+		out[i] = auth.APIToken{
+			ID: r.ID, OrgID: r.OrgID, CreatedBy: r.CreatedBy, CreatedByEmail: r.CreatedByEmail, Name: r.Name, Scopes: r.Scopes,
+			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, RevokedAt: r.RevokedAt,
+		}
+	}
+	return out, nil
+}
+
+// RevokeAPIToken revokes a token of the organization; revoking again keeps
+// the first time. A token of another organization is store.ErrNotFound.
+func (s *AuthStore) RevokeAPIToken(ctx context.Context, orgID, id uuid.UUID, at time.Time) error {
+	n, err := s.q.RevokeAPIToken(ctx, sqlcgen.RevokeAPITokenParams{OrgID: orgID, ID: id, RevokedAt: at})
+	if err != nil {
+		return fmt.Errorf("revoke api token: %w", err)
+	}
+	if n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+// APITokenIdentity resolves a token hash to the user it acts for and stamps
+// its use. Revoked and expired tokens and disabled users return
+// store.ErrNotFound.
+func (s *AuthStore) APITokenIdentity(ctx context.Context, tokenHash []byte) (auth.Identity, error) {
+	row, err := s.q.UseAPIToken(ctx, tokenHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return auth.Identity{}, store.ErrNotFound
+	}
+	if err != nil {
+		return auth.Identity{}, fmt.Errorf("use api token: %w", err)
+	}
+	id := row.TokenID
+	return auth.Identity{
+		UserID: row.UserID, OrgID: row.OrgID, OrgName: row.OrgName, Email: row.Email, Role: row.Role,
+		TokenID: &id, Scopes: row.Scopes,
+	}, nil
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Parag08/cryptomap/internal/auth"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/service"
 )
@@ -458,4 +459,57 @@ func kindLabel(kind string) string {
 		return "Code"
 	}
 	return kind
+}
+
+// SettingsView is the Settings page: the organization's API tokens.
+type SettingsView struct {
+	Shell   ShellView
+	Form    TokenForm
+	Scopes  []ScopeOption
+	Tokens  []auth.APIToken // newest first; never the tokens themselves
+	Now     time.Time
+	MinDate string // earliest expiry the form takes
+	Notice  string
+}
+
+// TokenForm is what was typed into the "create a token" form, shown again
+// when it is refused, or the token that was just created.
+type TokenForm struct {
+	Name    string
+	Scopes  []string
+	Expires string
+	Error   string
+	// Created is the new token. It is on the page once and nowhere after.
+	Created     string
+	CreatedName string
+}
+
+// ScopeOption is one scope checkbox of the form.
+type ScopeOption struct {
+	Scope   string
+	Checked bool
+}
+
+// Label says what the scope allows.
+func (o ScopeOption) Label() string {
+	switch o.Scope {
+	case auth.ScopeRead:
+		return "Read the inventory, findings, scans and exports"
+	case auth.ScopeWrite:
+		return "Add sources, start scans, edit assets and accept findings"
+	case auth.ScopePush:
+		return "Store scans run with the command line (scan --push)"
+	}
+	return o.Scope
+}
+
+// tokenState is "active", "revoked" or "expired" at now.
+func tokenState(t auth.APIToken, now time.Time) string {
+	switch {
+	case t.RevokedAt != nil:
+		return "revoked"
+	case !t.Live(now):
+		return "expired"
+	}
+	return "active"
 }

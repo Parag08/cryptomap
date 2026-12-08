@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,8 +46,18 @@ type Dashboard struct {
 	Sources   DashboardSources
 	Inventory DashboardInventory
 	Readiness ReadinessService
-	Logger    *slog.Logger
-	Now       func() time.Time
+	// Tokens is optional: without it there is no Settings page to manage
+	// API tokens on.
+	Tokens TokenService
+	Logger *slog.Logger
+	Now    func() time.Time
+}
+
+// TokenService manages the organization's API tokens (service.Auth).
+type TokenService interface {
+	CreateToken(ctx context.Context, by auth.Identity, name string, scopes []string, expiresAt *time.Time) (string, auth.APIToken, error)
+	Tokens(ctx context.Context, orgID uuid.UUID) ([]auth.APIToken, error)
+	RevokeToken(ctx context.Context, by auth.Identity, id uuid.UUID) error
 }
 
 // Dashboard paths.
@@ -58,6 +69,7 @@ const (
 	assetsPath    = "/assets"
 	roadmapPath   = "/roadmap"
 	exportsPath   = "/exports"
+	settingsPath  = "/settings"
 )
 
 // Routes registers the pages. The router it is given already requires a
@@ -78,6 +90,11 @@ func (d *Dashboard) Routes(r chi.Router) {
 	r.Post(assetsPath+"/{id}", d.updateAsset)
 	r.Get(roadmapPath, d.roadmap)
 	r.Get(exportsPath, d.exports)
+	if d.Tokens != nil {
+		r.Get(settingsPath, d.settings)
+		r.Post(settingsPath+"/tokens", d.createToken)
+		r.Post(settingsPath+"/tokens/{id}/revoke", d.revokeToken)
+	}
 }
 
 // shell builds the frame of a page. A failure to read the last scan only
@@ -163,6 +180,7 @@ func seeOther(w http.ResponseWriter, r *http.Request, path, notice string) {
 var notices = map[string]string{
 	"added":     "Domain added. Publish the TXT record below, then verify.",
 	"connected": "Source added. You can scan it now.",
+	"revoked":   "Token revoked. Requests that use it are refused from now on.",
 	"verified":  "Ownership verified. You can scan this domain now.",
 	"queued":    "Scan queued. Reload this page to follow it.",
 	"saved":     "Saved. Risk scores change at the next scan.",
@@ -599,4 +617,84 @@ func (d *Dashboard) roadmap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.render(w, r, http.StatusOK, web.Roadmap(web.RoadmapView{Shell: shell, Roadmap: rm}))
+}
+
+// --- settings ---
+
+func (d *Dashboard) settings(w http.ResponseWriter, r *http.Request) {
+	d.settingsPage(w, r, http.StatusOK, web.TokenForm{})
+}
+
+// settingsPage shows the Settings page; form is what was typed into a
+// refused form with the reason, or the token that was just created.
+func (d *Dashboard) settingsPage(w http.ResponseWriter, r *http.Request, status int, form web.TokenForm) {
+	shell, id := d.shell(r, settingsPath, "")
+	tokens, err := d.Tokens.Tokens(r.Context(), id.OrgID)
+	if err != nil {
+		d.userError(w, r, err)
+		return
+	}
+	now := d.Now()
+	v := web.SettingsView{
+		Shell: shell, Form: form, Tokens: tokens, Now: now, Notice: notice(r),
+		MinDate: now.UTC().AddDate(0, 0, 1).Format(time.DateOnly),
+	}
+	for _, s := range auth.Scopes() {
+		v.Scopes = append(v.Scopes, web.ScopeOption{Scope: s, Checked: slices.Contains(form.Scopes, s)})
+	}
+	// The page may hold a token: never cached.
+	w.Header().Set("Cache-Control", "no-store")
+	d.render(w, r, status, web.Settings(v))
+}
+
+func (d *Dashboard) createToken(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	form := web.TokenForm{Name: r.PostFormValue("name"), Scopes: r.PostForm["scope"], Expires: r.PostFormValue("expires")}
+	refuse := func(text string) {
+		form.Error = text
+		d.settingsPage(w, r, http.StatusBadRequest, form)
+	}
+	// The token works through the day the user picked, in UTC.
+	var expiresAt *time.Time
+	if form.Expires != "" {
+		day, err := time.Parse(time.DateOnly, form.Expires)
+		if err != nil {
+			refuse("Give the expiry as a date, or leave it empty for a token that does not expire.")
+			return
+		}
+		end := day.AddDate(0, 0, 1).Add(-time.Second)
+		expiresAt = &end
+	}
+	token, created, err := d.Tokens.CreateToken(r.Context(), id, form.Name, form.Scopes, expiresAt)
+	var input service.InputError
+	switch {
+	case errors.As(err, &input):
+		refuse(sentence(input.Error()))
+	case err != nil:
+		d.userError(w, r, err)
+	default:
+		// Shown in this response only: a redirect would put the token in a URL.
+		d.settingsPage(w, r, http.StatusCreated, web.TokenForm{Created: token, CreatedName: created.Name})
+	}
+}
+
+func (d *Dashboard) revokeToken(w http.ResponseWriter, r *http.Request) {
+	tokenID, ok := pageID(w, r)
+	if !ok {
+		return
+	}
+	id, _ := auth.FromContext(r.Context())
+	err := d.Tokens.RevokeToken(r.Context(), id, tokenID)
+	switch {
+	case errors.Is(err, service.ErrUnknownToken):
+		http.Error(w, "not found", http.StatusNotFound)
+	case err != nil:
+		d.userError(w, r, err)
+	default:
+		seeOther(w, r, settingsPath, "revoked")
+	}
 }

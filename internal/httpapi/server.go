@@ -32,6 +32,7 @@ type Options struct {
 	SecretKey      []byte        // signs CSRF tokens
 	RequestTimeout time.Duration // handlers are cancelled after this
 	MaxBodyBytes   int64
+	MaxPushBytes   int64 // body of a pushed scan (POST /api/v1/scans)
 
 	Auth           Authenticator
 	TrustedProxies []netip.Prefix // reverse proxies whose X-Forwarded-For is believed
@@ -41,7 +42,8 @@ type Options struct {
 	Home http.HandlerFunc
 
 	// App registers further routes. They require a session and sit behind
-	// CSRF protection, like the dashboard pages.
+	// CSRF protection, like the dashboard pages; under /api/ an API token
+	// does instead of both.
 	App func(r chi.Router)
 }
 
@@ -59,7 +61,7 @@ func New(o Options) http.Handler {
 		requestLogger(o.Logger),
 		recoverer(o.Logger),
 		secureHeaders,
-		limitBody(o.MaxBodyBytes),
+		limitBody(o.MaxBodyBytes, o.MaxPushBytes),
 		middleware.Timeout(o.RequestTimeout),
 		middleware.Compress(5),
 	)
