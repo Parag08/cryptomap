@@ -117,7 +117,7 @@ type Target struct {
     Kind   TargetKind        // Domain, HostList, AWSAccount, Repo
     Ref    string            // "example.com", "123456789012", "github.com/org/repo"
     Params map[string]string // connector-specific
-    OwnershipProven bool     // set by the caller: --i-own-this, or DNS TXT verification
+    OwnershipProven bool     // set by the caller: --i-own-this, or the source's verification (TXT record or file)
 }
 
 type Emitter interface {
@@ -240,7 +240,7 @@ api_tokens      (id, org_id, created_by, name, token_hash UNIQUE, scopes text[],
 
 -- sources and scans
 sources         (id, org_id, kind, ref, display_name, config_encrypted bytea, default_secrecy_years,
-                 verify_token, verified_at, created_at, UNIQUE(org_id, kind, ref))
+                 verify_token, verified_at, verified_by, created_at, UNIQUE(org_id, kind, ref))
 scan_runs       (id, org_id, source_id, status, created_at, started_at, finished_at, counts jsonb,
                  error text, registry_version, rules_version)
                  -- status: queued -> running -> succeeded | failed | partial
@@ -285,7 +285,7 @@ Rules the schema must uphold:
 - **Explainable, recomputable results.** `crypto_uses.registry_version`, `scan_runs.registry_version` / `rules_version` and `findings.risk_factors` record what produced a status or score. When `data/*.yaml` changes, a re-classify job recomputes from stored crypto uses without re-scanning.
 - **Finding history.** Every status change (opened, resolved, reopened, accepted, acceptance expired) is a `finding_events` row with who, when and why, written in the same transaction as the change. Accepting a finding requires a note and an expiry date, kept in `findings.accepted_until`.
 - **Stable order.** Tables that are listed carry a `seq` identity column; "oldest first" means insertion order.
-- **Domain verification** lives on the source (`verify_token`, `verified_at`); there is no separate table.
+- **Domain verification** lives on the source (`verify_token`, `verified_at`, and `verified_by`: `dns` or `file`); there is no separate table.
 - **Score history.** `readiness_snapshots` holds one row per scope (`org`, `source`, `surface`) after each completed run; the Overview trend reads from it.
 
 ### 5.3 Observation payloads (Phase 1)
@@ -393,7 +393,7 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 | POST | `/login`, `/logout` | Dashboard session (form post, CSRF-protected) |
 | GET | `/api/v1/sources`, `/api/v1/sources/{id}` | List sources; one source with its verification record |
 | POST | `/api/v1/sources` | Add a domain, an AWS account (`role_arn`, `external_id`) or a GitHub organization or repository (optional `token`). Credentials are stored encrypted and never returned |
-| POST | `/api/v1/sources/{id}/verify` | Check DNS TXT ownership |
+| POST | `/api/v1/sources/{id}/verify` | Check ownership: DNS TXT record, or the file the host serves |
 | GET | `/api/v1/sources/{id}/scans` | Scans of a source, newest first |
 | POST | `/api/v1/sources/{id}/scans` | Start a scan; 403 until a domain is verified. AWS and GitHub sources need no DNS record: reading them with the stored credentials is the proof |
 | GET | `/api/v1/scans/{id}` | Scan status and counts |
@@ -418,7 +418,7 @@ Rules that hold for every `/api/` endpoint:
 - **Errors are JSON**: `{"error": {"code", "message", "request_id"}}`, including 401, CSRF 403 and 404 raised by middleware. A 500 never carries the cause; it is logged with the request id.
 - **Writes need the CSRF token** in `X-CSRF-Token`, because the session cookie authenticates them.
 - **Lists** are filtered, sorted and paged in the service over the organization's rows. The cursor encodes the sort key and id of the last row, so a page is stable when rows change between requests. Page sizes: `CRYPTOMAP_API_PAGE_SIZE`, `CRYPTOMAP_API_MAX_PAGE_SIZE`.
-- **Domain verification.** A new domain gets a random token; its owner publishes the TXT record `cryptomap-verify=<token>` on the domain, and the verify endpoint looks it up through `CRYPTOMAP_DNS_RESOLVERS`. `service.Sources.StartScan` refuses an unverified source before anything is queued, and the worker checks again.
+- **Domain verification.** A new domain gets a random token; its owner publishes the TXT record `cryptomap-verify=<token>` on the domain, and the verify endpoint looks it up through `CRYPTOMAP_DNS_RESOLVERS`. An owner who cannot publish DNS records on the name (a host name lent by a hosting provider, such as one under `vercel.app`) serves the same value as a file at `https://<domain>/.well-known/cryptomap-verify.txt`; the verify endpoint looks for the record first, then the file. `internal/ownerfile` reads it over HTTPS on port 443 with a certificate valid for the name, from public addresses only (checked on the address connected to, after resolution), without following redirects, within `CRYPTOMAP_VERIFY_FILE_TIMEOUT` and `CRYPTOMAP_VERIFY_FILE_MAX_BYTES`. The file must hold the record and nothing else. A file proves the one host, so a scan of a source with `verified_by = file` does not run subdomain discovery ([decision 0007](decisions/0007-ownership-by-file.md)). `service.Sources.StartScan` refuses an unverified source before anything is queued, and the worker checks again.
 - **What a user sets survives a scan.** An asset's owner and secrecy lifetime are written only by `SetAssetAttributes`; a scan's upsert keeps them. The next scan of the source scores with the asset's secrecy lifetime, then the source's default, then `CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS`.
 
 Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) sit behind the same session and CSRF middleware and call the same `service.Sources` and `service.Inventory` methods as the API, so both show the same rows:
@@ -426,7 +426,7 @@ Dashboard pages (`internal/httpapi/dashboard.go`, templates in `internal/web`) s
 | Path | Page |
 |---|---|
 | `/` | Overview: achievable readiness first, total and blocked count beside it, trend, status breakdown, per-source and per-surface tiles, top priorities, quick wins |
-| `/sources`, `/sources/{id}` | Add a domain, an AWS account (role ARN, external ID, link to the read-only policy JSON) or a GitHub organization; TXT record to publish and verify for a domain; scan now; scan history |
+| `/sources`, `/sources/{id}` | Add a domain, an AWS account (role ARN, external ID, link to the read-only policy JSON) or a GitHub organization; TXT record to publish, or file to serve, and verify for a domain; scan now; scan history |
 | `/findings`, `/findings/{id}` | Filtered, risk-sorted table; one finding with its score factors, history, and the accept form |
 | `/assets`, `/assets/{id}` | Asset table; one asset with crypto uses, evidence, findings, and the owner and secrecy-lifetime form |
 | `/roadmap` | Open findings grouped by rule under Now, Next and Blocked |
@@ -480,7 +480,7 @@ CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES, CRYPTOM
 CRYPTOMAP_CODE_MANIFEST_MAX_BYTES
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
 CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STORED_ERRORS
-CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_HOME_SCAN_COUNT_TTL, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_HOME_SCAN_COUNT_TTL, CRYPTOMAP_VERIFY_FILE_TIMEOUT, CRYPTOMAP_VERIFY_FILE_MAX_BYTES, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
 CRYPTOMAP_OVERVIEW_TOP_FINDINGS, CRYPTOMAP_OVERVIEW_TREND_RUNS
 # optional, no default
 CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES

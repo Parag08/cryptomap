@@ -2,15 +2,17 @@
 -- of another organization matches nothing and returns no row.
 
 -- name: CreateSource :one
-INSERT INTO sources (org_id, kind, ref, display_name, default_secrecy_years, verify_token, verified_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sources (org_id, kind, ref, display_name, default_secrecy_years, verify_token, verified_at, verified_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING *;
 
 -- name: GetSource :one
 SELECT * FROM sources WHERE org_id = $1 AND id = $2;
 
 -- name: VerifySource :one
-UPDATE sources SET verified_at = COALESCE(verified_at, sqlc.arg(at)::timestamptz)
+UPDATE sources SET
+    verified_by = CASE WHEN verified_at IS NULL THEN sqlc.arg(verified_by)::text ELSE verified_by END,
+    verified_at = COALESCE(verified_at, sqlc.arg(at)::timestamptz)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
 RETURNING *;
 

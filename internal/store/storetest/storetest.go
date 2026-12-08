@@ -1422,23 +1422,25 @@ func testSourceConfig(t *testing.T, f fixture) {
 
 func testVerifySource(t *testing.T, f fixture) {
 	src := need(f.CreateSource(f.ctx, f.org, model.Source{Kind: "domain", Ref: "example.com", VerifyToken: "tok"}, t1))(t)
-	if src.VerifiedAt != nil {
+	if src.VerifiedAt != nil || src.VerifiedBy != "" {
 		t.Fatalf("a new source is verified: %+v", src)
 	}
-	got := need(f.VerifySource(f.ctx, f.org, src.ID, t2))(t)
-	if got.VerifiedAt == nil || !got.VerifiedAt.Equal(t2) || got.VerifyToken != "tok" {
+	got := need(f.VerifySource(f.ctx, f.org, src.ID, model.VerifiedByFile, t2))(t)
+	if got.VerifiedAt == nil || !got.VerifiedAt.Equal(t2) || got.VerifyToken != "tok" || got.VerifiedBy != model.VerifiedByFile {
 		t.Fatalf("verified source: %+v", got)
 	}
-	// Verifying again keeps the first time.
-	if again := need(f.VerifySource(f.ctx, f.org, src.ID, t2.Add(time.Hour)))(t); !again.VerifiedAt.Equal(t2) {
-		t.Errorf("second verification moved the time to %s", again.VerifiedAt)
+	// Verifying again keeps the first time and method.
+	if again := need(f.VerifySource(f.ctx, f.org, src.ID, model.VerifiedByDNS, t2.Add(time.Hour)))(t); !again.VerifiedAt.Equal(t2) || again.VerifiedBy != model.VerifiedByFile {
+		t.Errorf("second verification changed the source to %+v", again)
 	}
-	_, err := f.VerifySource(f.ctx, f.other, src.ID, t2)
+	_, err := f.VerifySource(f.ctx, f.other, src.ID, model.VerifiedByFile, t2)
 	wantErr(t, "another organization's source", err, store.ErrNotFound)
-	_, err = f.VerifySource(f.ctx, f.org, uuid.New(), t2)
+	_, err = f.VerifySource(f.ctx, f.org, uuid.New(), model.VerifiedByFile, t2)
 	wantErr(t, "unknown source", err, store.ErrNotFound)
-	_, err = f.VerifySource(f.ctx, f.org, src.ID, time.Time{})
+	_, err = f.VerifySource(f.ctx, f.org, src.ID, model.VerifiedByFile, time.Time{})
 	wantErr(t, "zero time", err, store.ErrInvalid)
+	_, err = f.VerifySource(f.ctx, f.org, src.ID, "email", t2)
+	wantErr(t, "unknown method", err, store.ErrInvalid)
 }
 
 // Only scans that produced a result count, in every organization together.

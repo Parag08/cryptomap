@@ -187,6 +187,39 @@ func TestDashboardEmptyStates(t *testing.T) {
 	}
 }
 
+// The source page offers the file next to the TXT record, and says what a
+// file-proved source covers.
+func TestDashboardVerifyByFile(t *testing.T) {
+	a := newAPI(t)
+	res := a.submit("/sources", url.Values{"kind": {"domain"}, "ref": {"shop.vercel.app"}})
+	path, _, _ := strings.Cut(res.Header.Get("Location"), "?")
+	doc := a.page(path, 200)
+	record := text(doc, "#file-record")
+	if record == "" || record != text(doc, "#txt-record") || doc.Find("button[data-copy='file-record']").Length() != 1 ||
+		!strings.Contains(text(doc, "main"), "https://shop.vercel.app/.well-known/cryptomap-verify.txt") {
+		t.Fatalf("the page does not offer the file: record %q", record)
+	}
+	doc = a.parse(a.submit(path+"/verify", nil), "verify without the file", 403)
+	if got := text(doc, "[role='alert']"); !strings.Contains(got, "no file at") {
+		t.Errorf("verify without the file: %q", got)
+	}
+	a.files["shop.vercel.app"] = "<html>" + record + "</html>"
+	a.parse(a.submit(path+"/verify", nil), "verify with a page around the token", 403)
+
+	a.files["shop.vercel.app"] = record
+	if res = a.submit(path+"/verify", nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("verify: %d", res.StatusCode)
+	}
+	doc = a.page(res.Header.Get("Location"), 200)
+	if !strings.Contains(text(doc, ".notice"), "Ownership verified") || doc.Find("#file-record").Length() != 0 ||
+		!strings.Contains(text(doc, "main"), "does not look for subdomains") {
+		t.Errorf("after verifying by file: %q", text(doc, "main"))
+	}
+	if res = a.submit(path+"/scans", nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("scan: %d", res.StatusCode)
+	}
+}
+
 func TestDashboardSources(t *testing.T) {
 	a := newAPI(t)
 

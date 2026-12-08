@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -56,6 +57,9 @@ func TestScanDomainWorker(t *testing.T) {
 	}
 	var cancelled *river.JobCancelError
 
+	byFile := verified
+	byFile.VerifiedBy = model.VerifiedByFile
+	verified.VerifiedBy = model.VerifiedByDNS
 	tests := []struct {
 		name      string
 		runs      *fakeRuns
@@ -64,8 +68,10 @@ func TestScanDomainWorker(t *testing.T) {
 		cancelled bool // not retried
 		abandoned bool
 		proven    bool
+		single    bool // no subdomain discovery
 	}{
 		{name: "verified source is scanned with proof", runs: &fakeRuns{src: verified}, attempt: 1, proven: true},
+		{name: "a source proved by file is scanned without discovery", runs: &fakeRuns{src: byFile}, attempt: 1, proven: true, single: true},
 		{name: "unverified source is scanned without proof", runs: &fakeRuns{src: domain}, attempt: 1},
 		{name: "a failed scan is not retried", runs: &fakeRuns{err: service.ErrScanFailed}, attempt: 1, wantErr: true, cancelled: true},
 		{name: "a missing run is not retried", runs: &fakeRuns{err: store.ErrNotFound}, attempt: 1, wantErr: true, cancelled: true},
@@ -84,7 +90,7 @@ func TestScanDomainWorker(t *testing.T) {
 				t.Errorf("abandoned: %q", tt.runs.abandoned)
 			}
 			if tt.runs.err == nil && (sc.got.Ref != "example.com" || sc.got.OwnershipProven != tt.proven ||
-				sc.got.Params[collector.ParamPorts] != "443" || sc.got.Params[collector.ParamDiscover] != "true") {
+				sc.got.Params[collector.ParamPorts] != "443" || sc.got.Params[collector.ParamDiscover] != strconv.FormatBool(!tt.single)) {
 				t.Errorf("target %+v", sc.got)
 			}
 		})

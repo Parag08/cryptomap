@@ -43,8 +43,8 @@ type Target struct {
 	Ref    string            // "example.com", "123456789012", "github.com/org/repo"
 	Params map[string]string // connector-specific
 	// OwnershipProven is set by the caller once the operator has proved or
-	// asserted ownership: --i-own-this in the CLI, DNS TXT verification in
-	// server mode. Collectors that connect to the target refuse without it.
+	// asserted ownership: --i-own-this in the CLI, verification of the
+	// source (TXT record or file) in server mode. Collectors that connect to the target refuse without it.
 	OwnershipProven bool
 }
 

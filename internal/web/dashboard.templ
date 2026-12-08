@@ -224,6 +224,11 @@ templ Source(v SourceView) {
 						@when(*v.Source.VerifiedAt)
 					</span>
 				</p>
+				if v.Source.VerifiedBy == model.VerifiedByFile {
+					<p class="muted small">
+						Proved by the file this host serves, so a scan covers <span class="mono">{ v.Source.Ref }</span> only and does not look for subdomains.
+					</p>
+				}
 				<form method="post" action={ templ.SafeURL("/sources/" + v.Source.ID.String() + "/scans") }>
 					<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
 					<button class="btn btn-primary" type="submit">Scan now</button>
@@ -248,11 +253,25 @@ templ Source(v SourceView) {
 						</li>
 						<li>Wait a few minutes for the record to appear, then verify.</li>
 					</ol>
+					if v.FileURL != "" {
+						<p>
+							<strong>No access to the DNS settings</strong>, for example a name your hosting provider gave you? Serve a file instead, at
+							<span class="mono">{ v.FileURL }</span>, with this content, then verify:
+						</p>
+						<div class="evidence">
+							<div class="evidence-head">
+								<span>File content</span>
+								<button class="btn btn-small" type="button" data-copy="file-record">Copy</button>
+							</div>
+							<pre id="file-record">{ v.Record }</pre>
+						</div>
+						<p class="muted small">A file proves this one host: its scans do not look for subdomains.</p>
+					}
 					<form method="post" action={ templ.SafeURL("/sources/" + v.Source.ID.String() + "/verify") }>
 						<input type="hidden" name={ v.Shell.CSRFField } value={ v.Shell.CSRFToken }/>
 						<button class="btn btn-primary" type="submit">Verify</button>
 					</form>
-					<p class="muted small">Scans stay off until the record is found.</p>
+					<p class="muted small">Scans stay off until the record or the file is found.</p>
 				}
 			}
 		</section>

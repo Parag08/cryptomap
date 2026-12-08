@@ -105,9 +105,9 @@ func (q *Queries) CreateScanRun(ctx context.Context, arg CreateScanRunParams) (S
 
 const createSource = `-- name: CreateSource :one
 
-INSERT INTO sources (org_id, kind, ref, display_name, default_secrecy_years, verify_token, verified_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq
+INSERT INTO sources (org_id, kind, ref, display_name, default_secrecy_years, verify_token, verified_at, verified_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq, verified_by
 `
 
 type CreateSourceParams struct {
@@ -118,6 +118,7 @@ type CreateSourceParams struct {
 	DefaultSecrecyYears *int32
 	VerifyToken         string
 	VerifiedAt          *time.Time
+	VerifiedBy          string
 	CreatedAt           time.Time
 }
 
@@ -132,6 +133,7 @@ func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (Sou
 		arg.DefaultSecrecyYears,
 		arg.VerifyToken,
 		arg.VerifiedAt,
+		arg.VerifiedBy,
 		arg.CreatedAt,
 	)
 	var i Source
@@ -147,6 +149,7 @@ func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (Sou
 		&i.VerifiedAt,
 		&i.CreatedAt,
 		&i.Seq,
+		&i.VerifiedBy,
 	)
 	return i, err
 }
@@ -323,7 +326,7 @@ func (q *Queries) GetScanRun(ctx context.Context, arg GetScanRunParams) (ScanRun
 }
 
 const getSource = `-- name: GetSource :one
-SELECT id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq FROM sources WHERE org_id = $1 AND id = $2
+SELECT id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq, verified_by FROM sources WHERE org_id = $1 AND id = $2
 `
 
 type GetSourceParams struct {
@@ -346,6 +349,7 @@ func (q *Queries) GetSource(ctx context.Context, arg GetSourceParams) (Source, e
 		&i.VerifiedAt,
 		&i.CreatedAt,
 		&i.Seq,
+		&i.VerifiedBy,
 	)
 	return i, err
 }
@@ -745,7 +749,7 @@ func (q *Queries) ListScanRuns(ctx context.Context, arg ListScanRunsParams) ([]S
 }
 
 const listSources = `-- name: ListSources :many
-SELECT id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq FROM sources WHERE org_id = $1 ORDER BY seq
+SELECT id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq, verified_by FROM sources WHERE org_id = $1 ORDER BY seq
 `
 
 func (q *Queries) ListSources(ctx context.Context, orgID uuid.UUID) ([]Source, error) {
@@ -769,6 +773,7 @@ func (q *Queries) ListSources(ctx context.Context, orgID uuid.UUID) ([]Source, e
 			&i.VerifiedAt,
 			&i.CreatedAt,
 			&i.Seq,
+			&i.VerifiedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -1092,19 +1097,27 @@ func (q *Queries) UpsertOwner(ctx context.Context, arg UpsertOwnerParams) (Owner
 }
 
 const verifySource = `-- name: VerifySource :one
-UPDATE sources SET verified_at = COALESCE(verified_at, $1::timestamptz)
-WHERE org_id = $2 AND id = $3
-RETURNING id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq
+UPDATE sources SET
+    verified_by = CASE WHEN verified_at IS NULL THEN $1::text ELSE verified_by END,
+    verified_at = COALESCE(verified_at, $2::timestamptz)
+WHERE org_id = $3 AND id = $4
+RETURNING id, org_id, kind, ref, display_name, config_encrypted, default_secrecy_years, verify_token, verified_at, created_at, seq, verified_by
 `
 
 type VerifySourceParams struct {
-	At    time.Time
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	VerifiedBy string
+	At         time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
 }
 
 func (q *Queries) VerifySource(ctx context.Context, arg VerifySourceParams) (Source, error) {
-	row := q.db.QueryRow(ctx, verifySource, arg.At, arg.OrgID, arg.ID)
+	row := q.db.QueryRow(ctx, verifySource,
+		arg.VerifiedBy,
+		arg.At,
+		arg.OrgID,
+		arg.ID,
+	)
 	var i Source
 	err := row.Scan(
 		&i.ID,
@@ -1118,6 +1131,7 @@ func (q *Queries) VerifySource(ctx context.Context, arg VerifySourceParams) (Sou
 		&i.VerifiedAt,
 		&i.CreatedAt,
 		&i.Seq,
+		&i.VerifiedBy,
 	)
 	return i, err
 }

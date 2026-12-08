@@ -65,8 +65,9 @@ type Store interface {
 	UpsertOwner(ctx context.Context, orgID uuid.UUID, name, email string) (model.Owner, error)
 
 	// VerifySource records that ownership of the source was proven at the
-	// given time. A source already verified keeps its first time.
-	VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error)
+	// given time, by model.VerifiedByDNS or model.VerifiedByFile. A source
+	// already verified keeps its first time and method.
+	VerifySource(ctx context.Context, orgID, id uuid.UUID, by string, at time.Time) (model.Source, error)
 	// SetSourceConfig stores the source's connector credentials, already
 	// encrypted (internal/secrets); nil removes them. The store never sees
 	// the plaintext.

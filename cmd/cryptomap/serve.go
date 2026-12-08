@@ -29,6 +29,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/core/classify"
 	"github.com/Parag08/cryptomap/internal/core/pipeline"
 	"github.com/Parag08/cryptomap/internal/jobs"
+	"github.com/Parag08/cryptomap/internal/ownerfile"
 
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/httpapi"
@@ -220,7 +221,11 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sources := service.NewSources(st, queue, resolver, log, time.Now).WithConnectors(connectors)
+			files, err := ownerfile.New(service.VerifyFilePath, srv.VerifyFileTimeout, srv.VerifyFileMaxBytes)
+			if err != nil {
+				return err
+			}
+			sources := service.NewSources(st, queue, resolver, log, time.Now).WithConnectors(connectors).WithFileCheck(files)
 			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Pushes: pushes, Algorithms: reg, Logger: log, Now: time.Now}
 			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Tokens: authSvc, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{

@@ -71,9 +71,12 @@ func (s *Store) Source(_ context.Context, orgID, id uuid.UUID) (model.Source, er
 }
 
 // VerifySource implements store.Store.
-func (s *Store) VerifySource(_ context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error) {
+func (s *Store) VerifySource(_ context.Context, orgID, id uuid.UUID, by string, at time.Time) (model.Source, error) {
 	if at.IsZero() {
 		return model.Source{}, fmt.Errorf("%w: verification time is zero", store.ErrInvalid)
+	}
+	if by != model.VerifiedByDNS && by != model.VerifiedByFile {
+		return model.Source{}, fmt.Errorf("%w: verification method %q", store.ErrInvalid, by)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,7 +85,7 @@ func (s *Store) VerifySource(_ context.Context, orgID, id uuid.UUID, at time.Tim
 		return model.Source{}, notFound("source", id)
 	}
 	if src.VerifiedAt == nil {
-		src.VerifiedAt = &at
+		src.VerifiedAt, src.VerifiedBy = &at, by
 	}
 	return copySource(src), nil
 }
