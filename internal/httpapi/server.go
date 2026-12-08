@@ -90,13 +90,14 @@ func New(o Options) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(csrf)
 			r.Post("/logout", a.logout)
-			for _, p := range web.Pages() {
-				if p.Path != homePath {
-					r.Get(p.Path, a.page(p))
-				}
-			}
 			if o.App != nil {
 				o.App(r)
+			}
+			// A page the app has not built yet shows its empty state.
+			for _, p := range web.Pages() {
+				if p.Path != homePath && !r.Match(chi.NewRouteContext(), http.MethodGet, p.Path) {
+					r.Get(p.Path, a.page(p))
+				}
 			}
 		})
 	})

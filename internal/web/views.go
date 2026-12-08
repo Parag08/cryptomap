@@ -1,5 +1,7 @@
 package web
 
+import "time"
+
 // NavItem is one entry of the sidebar.
 type NavItem struct {
 	Path  string
@@ -44,4 +46,24 @@ type ShellView struct {
 	UserEmail string
 	Pages     []Page
 	Current   Page
+	Title     string     // heading of a detail page; "" uses the page's label
+	LastScan  *time.Time // when the latest scan was queued; nil before the first
+}
+
+// Heading is the page's h1 and document title.
+func (v ShellView) Heading() string {
+	if v.Title != "" {
+		return v.Title
+	}
+	return v.Current.Label
+}
+
+// PageAt returns the dashboard page served at path.
+func PageAt(path string) Page {
+	for _, p := range Pages() {
+		if p.Path == path {
+			return p
+		}
+	}
+	return Page{}
 }

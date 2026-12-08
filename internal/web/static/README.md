@@ -8,7 +8,9 @@
 | `css/home.css` | All styling. Colours are the variables at the top of the file |
 | `js/home.js` | The cube terrain (three.js), page snapping and the four-step sequence |
 | `css/tokens.css` | Dashboard design tokens from `docs/DESIGN.md`, light and dark. The only place dashboard colours, type and spacing are set |
-| `css/app.css` | Sign-in page and app shell (sidebar, top bar, empty states). Uses the tokens only |
+| `css/app.css` | Sign-in page, app shell and dashboard pages (tables, filters, pills, evidence blocks, roadmap). Uses the tokens only |
+| `js/app.js` | Dashboard script: sends the CSRF token with htmx requests and runs the copy buttons. Every page works without it |
+| `vendor/htmx.min.js` | htmx 2.0.4, vendored. Do not edit |
 | `fonts/*.woff2` | Archivo and Spline Sans Mono (SIL Open Font License), Latin subset, self-hosted because the CSP allows same-origin fonts only |
 | `vendor/three.min.js` | three.js, vendored like htmx. Do not edit |
 
