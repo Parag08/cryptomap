@@ -51,7 +51,7 @@ func TestScanRuns(t *testing.T) {
 		})
 	}
 	returns := func(res ScanResult, err error) ScanFunc {
-		return func(context.Context, model.Source) (ScanResult, error) { return res, err }
+		return func(context.Context, model.Source, ScanOverrides) (ScanResult, error) { return res, err }
 	}
 
 	setup := func(t *testing.T) (*ScanRuns, *brokenStore, model.ScanRun) {
@@ -66,7 +66,8 @@ func TestScanRuns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if again, err := runs.EnsureSource(ctx, org, "domain", "example.com"); err != nil || again.ID != src.ID || src.VerifiedAt != nil {
+		if again, err := runs.EnsureSource(ctx, org, "domain", "example.com"); err != nil || again.ID != src.ID || src.VerifiedAt != nil ||
+			len(src.VerifyToken) != 32 || again.VerifyToken != src.VerifyToken {
 			t.Fatalf("second EnsureSource: %+v, %v", again, err)
 		}
 		run, err := runs.Create(ctx, org, src.ID)
@@ -90,7 +91,7 @@ func TestScanRuns(t *testing.T) {
 	t.Run("a clean scan succeeds and is stored", func(t *testing.T) {
 		runs, st, run := setup(t)
 		var scanned model.Source
-		done, err := runs.Execute(ctx, org, run.ID, func(_ context.Context, src model.Source) (ScanResult, error) {
+		done, err := runs.Execute(ctx, org, run.ID, func(_ context.Context, src model.Source, _ ScanOverrides) (ScanResult, error) {
 			scanned = src
 			return seen, nil
 		})
@@ -167,7 +168,7 @@ func TestScanRuns(t *testing.T) {
 	t.Run("an interrupted scan stays running and is picked up again", func(t *testing.T) {
 		runs, st, run := setup(t)
 		stopped, cancel := context.WithCancel(ctx)
-		_, err := runs.Execute(stopped, org, run.ID, func(ctx context.Context, _ model.Source) (ScanResult, error) {
+		_, err := runs.Execute(stopped, org, run.ID, func(ctx context.Context, _ model.Source, _ ScanOverrides) (ScanResult, error) {
 			cancel() // the worker is killed mid-scan
 			return ScanResult{}, ctx.Err()
 		})
@@ -230,4 +231,56 @@ func TestScanRuns(t *testing.T) {
 			t.Errorf("source without a kind: %v", err)
 		}
 	})
+}
+
+// A scan is scored with the secrecy lifetimes the organization set.
+func TestScanRunsPassOverrides(t *testing.T) {
+	ctx := context.Background()
+	org, other := uuid.New(), uuid.New()
+	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	st := memory.New()
+	runs := NewScanRuns(st, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		RunsConfig{RegistryVersion: 1, RulesVersion: 1, MaxStoredErrors: 1}, func() time.Time { return now })
+	sourceYears, assetYears := 15, 30
+	src, err := st.CreateSource(ctx, org, model.Source{Kind: "domain", Ref: "example.com", DefaultSecrecyYears: &sourceYears}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := model.Asset{Type: model.AssetEndpoint, Natural: "shop.example.com:443", Name: "shop", Exposure: model.ExposureInternet}
+	for _, o := range []uuid.UUID{org, other} {
+		a, err := st.UpsertAsset(ctx, o, endpoint, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		years := assetYears
+		if o == other {
+			years = 99
+		}
+		if _, err := st.SetAssetAttributes(ctx, o, a.ID, store.AssetAttributes{SetSecrecy: true, SecrecyYears: &years}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, err := runs.Create(ctx, org, src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got ScanOverrides
+	if _, err := runs.Execute(ctx, org, run.ID, func(_ context.Context, _ model.Source, ov ScanOverrides) (ScanResult, error) {
+		got = ov
+		return ScanResult{probed: 1}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got.DefaultSecrecyYears == nil || *got.DefaultSecrecyYears != 15 {
+		t.Errorf("source default: %v", got.DefaultSecrecyYears)
+	}
+	if y := got.AssetSecrecy(model.AssetEndpoint, "shop.example.com:443"); y == nil || *y != 30 {
+		t.Errorf("asset secrecy: %v", y)
+	}
+	if y := got.AssetSecrecy(model.AssetEndpoint, "vpn.example.com:443"); y != nil {
+		t.Errorf("an asset nobody set: %v", *y)
+	}
+	if y := got.AssetSecrecy(model.AssetCertificate, "shop.example.com:443"); y != nil {
+		t.Errorf("another type with the same key: %v", *y)
+	}
 }

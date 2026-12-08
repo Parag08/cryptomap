@@ -59,7 +59,9 @@ func New(o Options) http.Handler {
 		middleware.Timeout(o.RequestTimeout),
 		middleware.Compress(5),
 	)
-	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "not found", http.StatusNotFound) })
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		fail(w, r, http.StatusNotFound, codeNotFound, "not found")
+	})
 	// chi's default 405 handler is kept: it sets the Allow header.
 
 	// Public: probes, static files and the login form. Everything else

@@ -22,6 +22,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/collector"
 	_ "github.com/Parag08/cryptomap/internal/collector/all" // registers the collectors
 	"github.com/Parag08/cryptomap/internal/collector/external/discover"
+	"github.com/Parag08/cryptomap/internal/collector/external/dns"
 	"github.com/Parag08/cryptomap/internal/core/classify"
 	"github.com/Parag08/cryptomap/internal/core/pipeline"
 	"github.com/Parag08/cryptomap/internal/jobs"
@@ -148,7 +149,26 @@ func newServeCmd() *cobra.Command {
 				MaxConcurrentHashes: ac.MaxConcurrentHashes,
 				Hash:                params,
 			}, time.Now)
+			queue, err := newJobQueue(pool, log, workers, gen, sc, rk, jc, srv.ObservationRetentionDays)
+			if err != nil {
+				return err
+			}
+			st := postgres.NewStore(pool)
+			resolver, err := dns.New(sc)
+			if err != nil {
+				return err
+			}
+			inventory, err := service.NewInventory(st, service.PageConfig{DefaultSize: srv.APIPageSize, MaxSize: srv.APIMaxPageSize}, time.Now)
+			if err != nil {
+				return err
+			}
+			api := &httpapi.API{
+				Sources:   service.NewSources(st, queue, resolver, log, time.Now),
+				Inventory: inventory,
+				Logger:    log,
+			}
 			handler := httpapi.New(httpapi.Options{
+				App:            api.Routes,
 				Auth:           authSvc,
 				TrustedProxies: proxies,
 				Logger:         log,
@@ -158,10 +178,6 @@ func newServeCmd() *cobra.Command {
 				RequestTimeout: srv.RequestTimeout,
 				MaxBodyBytes:   int64(srv.MaxBodyBytes),
 			})
-			queue, err := newJobQueue(pool, log, workers, gen, sc, rk, jc, srv.ObservationRetentionDays)
-			if err != nil {
-				return err
-			}
 			if err := queue.Start(ctx); err != nil {
 				return err
 			}

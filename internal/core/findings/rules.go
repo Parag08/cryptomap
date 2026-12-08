@@ -52,6 +52,9 @@ type Options struct {
 	Now                 time.Time
 	CertExpiryWarnDays  int // CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
 	DefaultSecrecyYears int // CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+	// Secrecy returns the secrecy lifetime a user set on an asset, or nil.
+	// It wins over what the scan itself found (docs/RISK_MODEL.md §1a).
+	Secrecy func(t model.AssetType, natural string) *int
 }
 
 // Engine evaluates the rules.

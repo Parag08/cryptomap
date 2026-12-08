@@ -9,6 +9,11 @@ RETURNING *;
 -- name: GetSource :one
 SELECT * FROM sources WHERE org_id = $1 AND id = $2;
 
+-- name: VerifySource :one
+UPDATE sources SET verified_at = COALESCE(verified_at, sqlc.arg(at)::timestamptz)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
+RETURNING *;
+
 -- name: ListSources :many
 SELECT * FROM sources WHERE org_id = $1 ORDER BY seq;
 
@@ -53,14 +58,25 @@ SELECT sqlc.arg(org_id)::uuid, sqlc.arg(type)::text, sqlc.arg(natural_key)::text
 WHERE sqlc.narg(owner_id)::uuid IS NULL
    OR EXISTS (SELECT 1 FROM owners o WHERE o.id = sqlc.narg(owner_id)::uuid AND o.org_id = sqlc.arg(org_id)::uuid)
 ON CONFLICT (org_id, type, natural_key) DO UPDATE SET
-    name = EXCLUDED.name, exposure = EXCLUDED.exposure, owner_id = EXCLUDED.owner_id,
-    secrecy_years = EXCLUDED.secrecy_years, labels = EXCLUDED.labels,
+    name = EXCLUDED.name, exposure = EXCLUDED.exposure,
+    owner_id = COALESCE(EXCLUDED.owner_id, assets.owner_id),
+    secrecy_years = COALESCE(EXCLUDED.secrecy_years, assets.secrecy_years), labels = EXCLUDED.labels,
     first_seen = LEAST(assets.first_seen, EXCLUDED.first_seen),
     last_seen = GREATEST(assets.last_seen, EXCLUDED.last_seen)
 RETURNING *;
 
 -- name: GetAsset :one
 SELECT * FROM assets WHERE org_id = $1 AND id = $2;
+
+-- name: SetAssetAttributes :one
+-- Returns no row when the asset or the owner is not one of the organization's.
+UPDATE assets a
+SET owner_id = CASE WHEN sqlc.arg(set_owner)::bool THEN sqlc.narg(owner_id)::uuid ELSE a.owner_id END,
+    secrecy_years = CASE WHEN sqlc.arg(set_secrecy)::bool THEN sqlc.narg(secrecy_years)::int ELSE a.secrecy_years END
+WHERE a.org_id = sqlc.arg(org_id) AND a.id = sqlc.arg(id)
+  AND (NOT sqlc.arg(set_owner)::bool OR sqlc.narg(owner_id)::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM owners o WHERE o.id = sqlc.narg(owner_id)::uuid AND o.org_id = a.org_id))
+RETURNING *;
 
 -- name: ListAssets :many
 SELECT * FROM assets
@@ -80,6 +96,12 @@ ON CONFLICT (asset_id, source_id) DO UPDATE SET last_scan_run_id = EXCLUDED.last
 SELECT s.* FROM asset_sources s
 JOIN assets a ON a.id = s.asset_id
 WHERE a.org_id = $1 AND s.asset_id = $2
+ORDER BY s.seq;
+
+-- name: ListAllAssetSources :many
+SELECT s.* FROM asset_sources s
+JOIN assets a ON a.id = s.asset_id
+WHERE a.org_id = $1
 ORDER BY s.seq;
 
 -- name: LinkAssets :execrows

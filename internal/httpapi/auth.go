@@ -52,7 +52,7 @@ func render(w http.ResponseWriter, r *http.Request, log *slog.Logger, status int
 
 func (a *authHandlers) serverError(w http.ResponseWriter, r *http.Request, what string, err error) {
 	a.log.ErrorContext(r.Context(), what, "error", err.Error(), "request_id", RequestID(r.Context()))
-	http.Error(w, "internal server error", http.StatusInternalServerError)
+	fail(w, r, http.StatusInternalServerError, codeInternal, "internal server error")
 }
 
 func setSessionCookie(w http.ResponseWriter, s auth.Session) {
@@ -90,11 +90,12 @@ func (a *authHandlers) requireSession(next http.Handler) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			// A browser asking for a page goes to the login form; anything else
 			// (htmx, API clients, scrapers) gets a plain 401.
-			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, apiPrefix) &&
+				strings.Contains(r.Header.Get("Accept"), "text/html") {
 				http.Redirect(w, r, loginPath, http.StatusSeeOther)
 				return
 			}
-			http.Error(w, "sign in required", http.StatusUnauthorized)
+			fail(w, r, http.StatusUnauthorized, codeUnauthenticated, "sign in required")
 			return
 		}
 		if err != nil {

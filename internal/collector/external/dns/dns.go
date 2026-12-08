@@ -176,6 +176,25 @@ func follow(name string, answer []mdns.RR) (chain, addrs []string) {
 	return chain, addrs
 }
 
+// TXT returns the TXT records of a name, each record's strings joined. A
+// name without TXT records has none.
+func (r *Resolver) TXT(ctx context.Context, name string) ([]string, error) {
+	answer, err := r.query(ctx, name, mdns.TypeTXT)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("TXT of %s: %w", name, err)
+	}
+	var out []string
+	for _, rr := range answer {
+		if txt, ok := rr.(*mdns.TXT); ok {
+			out = append(out, strings.Join(txt.Txt, ""))
+		}
+	}
+	return out, nil
+}
+
 // MX returns the mail hosts of a domain, most preferred first. A domain
 // without MX records, or with a null MX (RFC 7505), has none.
 func (r *Resolver) MX(ctx context.Context, domain string) ([]string, error) {

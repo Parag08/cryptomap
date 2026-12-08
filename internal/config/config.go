@@ -57,6 +57,8 @@ type Server struct {
 	SessionTTL               Duration  `env:"CRYPTOMAP_SESSION_TTL" min:"1"`
 	LoginRatePerMinute       int       `env:"CRYPTOMAP_LOGIN_RATE_PER_MINUTE" min:"1"`
 	ObservationRetentionDays int       `env:"CRYPTOMAP_OBSERVATION_RETENTION_DAYS" min:"1"`
+	APIPageSize              int       `env:"CRYPTOMAP_API_PAGE_SIZE" min:"1"`
+	APIMaxPageSize           int       `env:"CRYPTOMAP_API_MAX_PAGE_SIZE" min:"1"`
 }
 
 // Auth is the password policy, needed by `serve` and `admin`.

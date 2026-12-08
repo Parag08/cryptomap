@@ -98,7 +98,7 @@ func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 				}
 				log.ErrorContext(r.Context(), "panic in handler",
 					"request_id", RequestID(r.Context()), "panic", rec, "stack", string(debug.Stack()))
-				http.Error(w, "internal server error", http.StatusInternalServerError)
+				fail(w, r, http.StatusInternalServerError, codeInternal, "internal server error")
 			}()
 			next.ServeHTTP(w, r)
 		})

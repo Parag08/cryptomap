@@ -57,6 +57,13 @@ func (e *Engine) Build(observations []model.Observation, o findings.Options) (in
 		batches = append(batches, b)
 	}
 	inv := correlate.Merge(batches, e.risk.Agree)
+	if o.Secrecy != nil {
+		for i := range inv.Assets {
+			if years := o.Secrecy(inv.Assets[i].Type, inv.Assets[i].Natural); years != nil {
+				inv.Assets[i].SecrecyYears = years
+			}
+		}
+	}
 	inv.Findings = e.rules.Evaluate(inv.Assets, inv.Uses, o)
 	inv.Readiness = readiness.Compute(inv.Assets, inv.Uses, inv.Findings, e.risk.ReadinessWeight)
 	inv.Sort()
@@ -97,8 +104,11 @@ func Persist(ctx context.Context, st Store, run Run, observations []model.Observ
 
 	assetIDs := map[inventory.Ref]uuid.UUID{}
 	for _, a := range inv.Assets {
+		// The secrecy lifetime is the user's to set. The inventory carries
+		// the value the scan scored with, for the report; storing it again
+		// would undo an edit made while the scan ran.
 		stored, err := st.UpsertAsset(ctx, run.OrgID, model.Asset{
-			Type: a.Type, Natural: a.Natural, Name: a.Name, Exposure: a.Exposure, SecrecyYears: a.SecrecyYears, Labels: a.Labels,
+			Type: a.Type, Natural: a.Natural, Name: a.Name, Exposure: a.Exposure, Labels: a.Labels,
 		}, run.SeenAt)
 		if err != nil {
 			return fmt.Errorf("store asset %s %s: %w", a.Type, a.Natural, err)

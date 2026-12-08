@@ -75,17 +75,17 @@ type fixtures struct {
 	hosts string
 }
 
-func (f fixtures) Run(ctx context.Context, t collector.Target) (service.ScanResult, error) {
+func (f fixtures) RunWith(ctx context.Context, t collector.Target, ov service.ScanOverrides) (service.ScanResult, error) {
 	t.Params = maps.Clone(t.Params)
 	t.Params[collector.ParamHosts] = f.hosts
 	delete(t.Params, collector.ParamDiscover)
-	return f.scan.Run(ctx, t)
+	return f.scan.RunWith(ctx, t, ov)
 }
 
 // blocked is a scan that never finishes on its own.
 type blocked struct{ started chan struct{} }
 
-func (b blocked) Run(ctx context.Context, _ collector.Target) (service.ScanResult, error) {
+func (b blocked) RunWith(ctx context.Context, _ collector.Target, _ service.ScanOverrides) (service.ScanResult, error) {
 	close(b.started)
 	<-ctx.Done()
 	return service.ScanResult{}, ctx.Err()

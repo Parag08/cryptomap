@@ -368,20 +368,33 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/login`, `/logout` | Dashboard session (form post, CSRF-protected) |
-| POST | `/api/v1/sources` | Add a domain / AWS account / GitHub org |
+| GET | `/api/v1/sources`, `/api/v1/sources/{id}` | List sources; one source with its verification record |
+| POST | `/api/v1/sources` | Add a domain (AWS account / GitHub org in Week 3) |
 | POST | `/api/v1/sources/{id}/verify` | Check DNS TXT ownership |
-| POST | `/api/v1/sources/{id}/scans` | Start a scan |
+| GET | `/api/v1/sources/{id}/scans` | Scans of a source, newest first |
+| POST | `/api/v1/sources/{id}/scans` | Start a scan; 403 until the source is verified |
 | GET | `/api/v1/scans/{id}` | Scan status and counts |
 | GET | `/api/v1/assets` | Filterable asset list |
 | GET | `/api/v1/assets/{id}` | Asset with crypto uses, evidence, findings |
 | PATCH | `/api/v1/assets/{id}` | Set owner and secrecy lifetime |
 | POST | `/api/v1/findings/{id}/accept` | Accept a finding with a note and expiry |
 | GET | `/api/v1/findings` | Filterable, sortable by risk |
-| GET | `/api/v1/summary` | Readiness score and dashboard numbers |
-| GET | `/api/v1/export/cbom` | CycloneDX 1.6 JSON |
-| GET | `/api/v1/export/findings.csv` | CSV |
+| GET | `/api/v1/summary` | Readiness score and dashboard numbers (W2-07) |
+| GET | `/api/v1/export/cbom` | CycloneDX 1.6 JSON (W2-08) |
+| GET | `/api/v1/export/findings.csv` | CSV (W2-08) |
 
-Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients. Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
+Rules that hold for every `/api/` endpoint:
+
+- **Spec first.** `api/openapi.yaml` is the contract; a test sends real requests through the router and validates every response against it, and fails when an operation in the spec has no such test.
+- **Handlers call `internal/service`, never a store.** `service.Sources` and `service.Inventory` hold the use cases.
+- **Organization scope.** The organization comes from the session. Another organization's resource answers 404 with the same body as one that does not exist.
+- **Errors are JSON**: `{"error": {"code", "message", "request_id"}}`, including 401, CSRF 403 and 404 raised by middleware. A 500 never carries the cause; it is logged with the request id.
+- **Writes need the CSRF token** in `X-CSRF-Token`, because the session cookie authenticates them.
+- **Lists** are filtered, sorted and paged in the service over the organization's rows. The cursor encodes the sort key and id of the last row, so a page is stable when rows change between requests. Page sizes: `CRYPTOMAP_API_PAGE_SIZE`, `CRYPTOMAP_API_MAX_PAGE_SIZE`.
+- **Domain verification.** A new domain gets a random token; its owner publishes the TXT record `cryptomap-verify=<token>` on the domain, and the verify endpoint looks it up through `CRYPTOMAP_DNS_RESOLVERS`. `service.Sources.StartScan` refuses an unverified source before anything is queued, and the worker checks again.
+- **What a user sets survives a scan.** An asset's owner and secrecy lifetime are written only by `SetAssetAttributes`; a scan's upsert keeps them. The next scan of the source scores with the asset's secrecy lifetime, then the source's default, then `CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS`.
+
+Auth: session cookie for the dashboard; `Authorization: Bearer <token>` for API clients (W3-08). Users live in the `users` table; there is no self sign-up in Phase 1. The first user is created with `cryptomap admin create-user`, and passwords are reset with `cryptomap admin reset-password`.
 
 ## 9. Configuration
 
@@ -412,7 +425,7 @@ CRYPTOMAP_AWS_REGIONS, CRYPTOMAP_AWS_OWNER_TAG_KEYS
 CRYPTOMAP_SEMGREP_BIN, CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
 CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STORED_ERRORS
-CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
 # optional, no default
 CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES
 ```

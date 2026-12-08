@@ -77,6 +77,15 @@ func TestScanRunCollectsBuildsAndReportsErrors(t *testing.T) {
 	if builder.opts.CertExpiryWarnDays != 30 || builder.opts.DefaultSecrecyYears != 10 || builder.opts.Now.IsZero() {
 		t.Errorf("options not passed to the core: %+v", builder.opts)
 	}
+	years := 3
+	if _, err := newScan(builder, a).RunWith(context.Background(), owned(), service.ScanOverrides{
+		DefaultSecrecyYears: &years, AssetSecrecy: func(model.AssetType, string) *int { return &years },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if builder.opts.DefaultSecrecyYears != 3 || builder.opts.Secrecy == nil || *builder.opts.Secrecy(model.AssetEndpoint, "x") != 3 {
+		t.Errorf("overrides not passed to the core: %+v", builder.opts)
+	}
 	if got := strings.Join(res.Collectors, ","); got != "a,b" {
 		t.Errorf("collectors %q, want a,b", got)
 	}
