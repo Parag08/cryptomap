@@ -480,7 +480,7 @@ CRYPTOMAP_CODE_SNIPPET_MAX_LINES, CRYPTOMAP_CODE_SNIPPET_MAX_LINE_BYTES, CRYPTOM
 CRYPTOMAP_CODE_MANIFEST_MAX_BYTES
 CRYPTOMAP_WORKER_CONCURRENCY, CRYPTOMAP_SCAN_JOB_TIMEOUT, CRYPTOMAP_SCAN_JOB_MAX_ATTEMPTS,
 CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STORED_ERRORS
-CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_HOME_SCAN_COUNT_TTL, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
 CRYPTOMAP_OVERVIEW_TOP_FINDINGS, CRYPTOMAP_OVERVIEW_TREND_RUNS
 # optional, no default
 CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES
@@ -506,6 +506,6 @@ Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a 
   - Login: the session token is 256 random bits in a `__Host-` cookie (Secure, HTTP-only, SameSite=Lax); the database keeps only its SHA-256, so a database leak opens no session. Sessions last `CRYPTOMAP_SESSION_TTL`; a password reset or disabling the user ends them all.
   - Every login failure (wrong password, unknown email, disabled user) gives the same response and costs one argon2id hash, so neither the page nor its timing reveals which emails exist. Failed attempts are limited to `CRYPTOMAP_LOGIN_RATE_PER_MINUTE` per email and per client IP; the counters are in memory, per process. At most `CRYPTOMAP_ARGON2_MAX_CONCURRENT` password checks run at once, so a burst of logins cannot exhaust memory; the rest wait.
   - The client IP is the TCP peer. `X-Forwarded-For` is believed only when the peer is listed in `CRYPTOMAP_HTTP_TRUSTED_PROXIES`; set it to the reverse proxy's address when one sits in front, or every user shares the proxy's limit.
-  - Every route requires a session except `/login`, `/healthz`, `/readyz` and `/static`. That includes `/metrics`. The one exception is `/`: without a session it serves the public homepage (`internal/web/static/home.html`, never cached), with one the Overview. A test walks the router and fails if a new route is reachable without one.
+  - Every route requires a session except `/login`, `/healthz`, `/readyz` and `/static`. That includes `/metrics`. The one exception is `/`: without a session it serves the public homepage (`internal/web/static/home.html`, never cached), with one the Overview. The homepage shows the number of scans finished on the server, in all organizations together and nothing else about them, read at most once per `CRYPTOMAP_HOME_SCAN_COUNT_TTL` ([decision 0008](decisions/0008-public-scan-count.md)); the sign-in page links back to it. A test walks the router and fails if a new route is reachable without one.
   - Passwords are set only through `cryptomap admin`, read from a prompt or stdin and never from a flag. The argon2id costs are configuration and are recorded in each hash, so changing them does not invalidate stored passwords.
   - Request logs carry method, path, matched route, status, size, duration and a server-generated request ID. Query strings, headers and cookies are never logged.

@@ -103,6 +103,15 @@ func (a *app) form() (string, *http.Cookie) {
 	return m[1], ck
 }
 
+// The sign-in page links back to the public homepage.
+func TestLoginLinksHome(t *testing.T) {
+	a := newApp(t, nil)
+	page := body(t, a.do(httptest.NewRequest(http.MethodGet, "/login", nil)))
+	if !strings.Contains(page, `<a id="home-link" href="/">`) {
+		t.Errorf("no link to the homepage on the sign-in page: %q", page)
+	}
+}
+
 // post submits a form with a valid CSRF token, plus any extra cookies.
 func (a *app) post(path string, form url.Values, remoteAddr string, cookies ...*http.Cookie) *http.Response {
 	a.t.Helper()

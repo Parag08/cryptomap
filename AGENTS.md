@@ -19,7 +19,7 @@ This file is for AI coding agents (Devin, Claude Code, Codex, etc.) and human co
 - **Read-only access** to every customer system. Any write call to AWS/GitHub is a bug.
 - **Active scans only with ownership proof** (`--i-own-this` in CLI, DNS TXT verification in server mode).
 - **Collectors emit observations; core classifies.** Keep that boundary.
-- **Every table and query is organization-scoped.** No query without an `org_id` filter.
+- **Every table and query is organization-scoped.** No query without an `org_id` filter; the one exception is the count of finished scans on the public homepage (decision 0008).
 - **Scans are idempotent.** Writes are upserts on the unique keys in ARCHITECTURE §5.2; re-running a scan must not duplicate rows.
 - **Handlers call `internal/service`**, never the store directly, so the API and the dashboard cannot drift apart.
 
