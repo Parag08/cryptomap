@@ -73,6 +73,8 @@ h2{font-size:clamp(2rem,3.8vw,3.1rem);font-weight:780;font-stretch:115%;line-hei
 .step:not(.lit) .card,.step:not(.lit) .no{opacity:.32}
 .step.lit .card{border-color:var(--ink-2)}
 pre{font-family:var(--mono);font-size:.9rem;margin:0 0 1.4rem;padding:1rem 1.1rem;background:rgb(10 26 42 / .85);overflow-x:auto}
+.done{margin:1.4rem 0 0;font-size:.95rem;color:var(--ink-2)}
+.done strong{color:var(--ink);font-variant-numeric:tabular-nums}
 .more{position:absolute;bottom:1.6rem;left:0;right:0;font-size:.85rem;color:var(--ink-2)}
 .tip{position:fixed;z-index:5;pointer-events:none;background:var(--ink);color:var(--deep);padding:.4rem .6rem;font-size:.85rem;max-width:18rem;display:none}
 .tip b{font-family:var(--mono);font-weight:500;display:block}

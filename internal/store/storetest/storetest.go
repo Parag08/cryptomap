@@ -51,6 +51,7 @@ func Run(t *testing.T, newStore func(t *testing.T) (s store.Store, orgA, orgB uu
 		"rows must point into the organization":     testReferences,
 		"a user's asset settings survive a scan":    testAssetAttributes,
 		"a source is verified once":                 testVerifySource,
+		"finished scans are counted":                testCountFinishedScans,
 		"a source keeps its sealed config":          testSourceConfig,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1438,4 +1439,33 @@ func testVerifySource(t *testing.T, f fixture) {
 	wantErr(t, "unknown source", err, store.ErrNotFound)
 	_, err = f.VerifySource(f.ctx, f.org, src.ID, time.Time{})
 	wantErr(t, "zero time", err, store.ErrInvalid)
+}
+
+// Only scans that produced a result count, in every organization together.
+// The store may hold other tests' runs, so the test reads the change.
+func testCountFinishedScans(t *testing.T, f fixture) {
+	before := need(f.CountFinishedScans(f.ctx))(t)
+	finish := func(org uuid.UUID, status model.ScanStatus) {
+		t.Helper()
+		run := need(f.CreateScanRun(f.ctx, org, f.source(t, org), 1, 1, t1))(t)
+		if status == model.ScanQueued {
+			return
+		}
+		need(f.StartScanRun(f.ctx, org, run.ID, t1))(t)
+		if status != model.ScanRunning {
+			need(f.FinishScanRun(f.ctx, org, run.ID, store.FinishScan{Status: status, At: t2}))(t)
+		}
+	}
+	for _, status := range []model.ScanStatus{model.ScanQueued, model.ScanRunning, model.ScanFailed} {
+		finish(f.org, status)
+	}
+	if got := need(f.CountFinishedScans(f.ctx))(t); got != before {
+		t.Errorf("queued, running and failed scans were counted: %d, was %d", got, before)
+	}
+	finish(f.org, model.ScanSucceeded)
+	finish(f.org, model.ScanPartial)
+	finish(f.other, model.ScanSucceeded)
+	if got := need(f.CountFinishedScans(f.ctx))(t); got != before+3 {
+		t.Errorf("count %d, want %d", got, before+3)
+	}
 }

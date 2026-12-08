@@ -42,6 +42,11 @@ SET status = sqlc.arg(status), finished_at = sqlc.arg(finished_at), counts = sql
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND status = 'running'
 RETURNING *;
 
+-- name: CountFinishedScans :one
+-- The one query without an org_id filter: a single number for the public
+-- homepage, which names no organization (docs/decisions/0008).
+SELECT count(*) FROM scan_runs WHERE status IN ('succeeded', 'partial');
+
 -- name: GetScanRun :one
 SELECT * FROM scan_runs WHERE org_id = $1 AND id = $2;
 

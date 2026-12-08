@@ -121,6 +121,10 @@ type Store interface {
 	Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error)
 	// ScanRun returns one run.
 	ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error)
+	// CountFinishedScans is the number of scans that produced a result
+	// (succeeded or partial) in every organization together. It is the only
+	// read that crosses organizations, and it returns nothing but the number.
+	CountFinishedScans(ctx context.Context) (int64, error)
 	// ScanRuns lists the runs of a source, oldest first.
 	ScanRuns(ctx context.Context, orgID, sourceID uuid.UUID) ([]model.ScanRun, error)
 	// Owners lists owners, oldest first.

@@ -353,6 +353,15 @@ func (s *Store) ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun
 	return toRun(row), nil
 }
 
+// CountFinishedScans implements store.Store.
+func (s *Store) CountFinishedScans(ctx context.Context) (int64, error) {
+	n, err := s.q.CountFinishedScans(ctx)
+	if err != nil {
+		return 0, wrap(err, "count finished scans", "")
+	}
+	return n, nil
+}
+
 // ScanRuns implements store.Store.
 func (s *Store) ScanRuns(ctx context.Context, orgID, sourceID uuid.UUID) ([]model.ScanRun, error) {
 	if _, err := s.Source(ctx, orgID, sourceID); err != nil {
