@@ -144,10 +144,12 @@ Nothing else should need editing. If it does, fix the seam instead of adding a s
 
 ```go
 type Observation struct {     // raw fact from one collector
+    ID         uuid.UUID       // set by the store
     Source     string          // collector name
     ObservedAt time.Time
     Subject    SubjectRef      // what was observed (endpoint, cloud resource, file+line)
     Kind       ObsKind         // TLSHandshake, Certificate, SSHKexInit, KMSKey, ACMCert, LBPolicy, CodeMatch, Dependency, ...
+    PayloadVersion int         // version of the payload struct for Kind, see 5.3
     Payload    json.RawMessage // kind-specific struct, see 5.3
 }
 
@@ -173,7 +175,17 @@ type CryptoUse struct {       // one use of one algorithm by one asset
     Context     string         // "negotiated", "supported", "configured", "code-call", "cert-key", "cert-sig"
     Confidence  float64        // 0..1, see RISK_MODEL.md
     RegistryVersion int        // version of algorithms.yaml that produced Status
-    EvidenceIDs []uuid.UUID
+    FirstSeen, LastSeen time.Time
+    LastScanRunID uuid.UUID
+}
+
+type Evidence struct {        // latest proof for a crypto use from one source
+    ID            uuid.UUID
+    CryptoUseID   uuid.UUID
+    Source        string
+    ObservationID uuid.UUID    // soft reference; the observation may be pruned
+    ObservedAt    time.Time
+    Excerpt       json.RawMessage
 }
 
 type Finding struct {         // actionable item shown to users
@@ -188,8 +200,11 @@ type Finding struct {         // actionable item shown to users
     CryptoUseIDs []uuid.UUID
     Status      FindingStatus  // Open, Resolved (no longer observed), Accepted
     FirstSeen, LastSeen time.Time
+    LastScanRunID uuid.UUID
 }
 ```
+
+The store interface (`internal/store`) takes the organization on every method, and its writes are idempotent on the unique keys in §5.2. `internal/store/storetest` is the conformance suite both the memory and the Postgres store must pass.
 
 Natural keys, unique per organization and asset type:
 
