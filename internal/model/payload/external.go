@@ -29,7 +29,13 @@ type TLSHandshake struct {
 	DefaultNegotiation *Negotiation `json:"default_negotiation,omitempty"`
 	GroupsSupported    []string     `json:"groups_supported"` // from per-group probes
 	ALPN               string       `json:"alpn,omitempty"`
-	Error              string       `json:"error,omitempty"`
+	// ChainError is why the presented chain does not verify for this host
+	// against the system roots; empty when it does. The chain is recorded
+	// either way.
+	ChainError string `json:"chain_error,omitempty"`
+	// Error is why the default handshake failed although the endpoint speaks
+	// TLS (some other probe succeeded).
+	Error string `json:"error,omitempty"`
 }
 
 // Certificate positions in a chain.

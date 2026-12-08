@@ -1,0 +1,7 @@
+// Package all registers every collector. Import it for its side effect
+// wherever collectors are looked up by name or target kind.
+package all
+
+import (
+	_ "github.com/Parag08/cryptomap/internal/collector/external/tlsprobe" // external.tls
+)

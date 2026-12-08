@@ -310,6 +310,40 @@ func TestUnknownLogIsBounded(t *testing.T) {
 	}
 }
 
+func TestTLSGroup(t *testing.T) {
+	r := load(t)
+	for raw, want := range map[string]struct {
+		id   string
+		code uint16
+	}{
+		"X25519MLKEM768":     {"x25519mlkem768", 0x11ec},
+		"SecP256r1MLKEM768":  {"secp256r1mlkem768", 0x11eb},
+		"SecP384r1MLKEM1024": {"secp384r1mlkem1024", 0x11ed},
+		"X25519":             {"ecdhe-x25519", 0x001d},
+		"p-256":              {"ecdhe-p256", 0x0017},
+		"secp384r1":          {"ecdhe-p384", 0x0018},
+		"0x0019":             {"ecdhe-p521", 0x0019},
+		"29":                 {"ecdhe-x25519", 0x001d},
+		"ML-KEM-768":         {"mlkem768", 0x0201},
+	} {
+		id, code, ok := r.TLSGroup(raw)
+		if !ok || id != want.id || code != want.code {
+			t.Errorf("TLSGroup(%q) = %s, %#04x, %v; want %s, %#04x", raw, id, code, ok, want.id, want.code)
+		}
+	}
+	for _, raw := range []string{
+		"", "rot13",
+		"ffdhe2048",             // dh has several codepoints
+		"mlkem768x25519-sha256", // an SSH key exchange, no TLS codepoint
+		"RSA", "sha256",         // not key exchange
+		"TLS_RSA_WITH_AES_128_GCM_SHA256", // matched by prefix only
+	} {
+		if id, code, ok := r.TLSGroup(raw); ok {
+			t.Errorf("TLSGroup(%q) = %s, %#04x; want not a group", raw, id, code)
+		}
+	}
+}
+
 func TestNilLogger(t *testing.T) {
 	r, err := classify.Load(data.FS(""), nil)
 	if err != nil {

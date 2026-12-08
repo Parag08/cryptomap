@@ -48,7 +48,13 @@ jobs:
         with:
           go-version-file: go.mod
       - run: docker version
+      # The TLS probe's integration tests scan the fixtures (W1-09).
+      - run: make fixtures-up
       - run: make test-integration
+      - if: failure()
+        run: docker compose -f test/fixtures/docker-compose.yml logs
+      - if: always()
+        run: make fixtures-down
 
   # W2-09 "Done when": `docker compose up` from a clean clone reaches the login page.
   image:

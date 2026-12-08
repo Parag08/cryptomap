@@ -84,7 +84,7 @@ cryptomap/
 └── AGENTS.md
 ```
 
-Dependency direction: `httpapi` and `web` → `service` → `core`, `store`, `auth`, `jobs`. `collector` imports only `model` and `config`. `core` never imports `collector`, `store/postgres` or `httpapi`.
+Dependency direction: `httpapi` and `web` → `service` → `core`, `store`, `auth`, `jobs`. `collector` imports only `model`, `config` and `core/classify` (to turn configured algorithm names into wire codepoints, never to classify). `core` never imports `collector`, `store/postgres` or `httpapi`.
 
 ## 3. Key libraries
 
@@ -115,17 +115,23 @@ type Target struct {
     Kind   TargetKind        // Domain, HostList, AWSAccount, Repo
     Ref    string            // "example.com", "123456789012", "github.com/org/repo"
     Params map[string]string // connector-specific
+    OwnershipProven bool     // set by the caller: --i-own-this, or DNS TXT verification
+}
+
+type Emitter interface {
+    Observation(model.Observation)
+    Error(model.ScanError) // one host, region or file failed; the collector carries on
 }
 
 type Collector interface {
     Name() string                                   // "external.tls", "aws.kms", "code.semgrep"
-    Collect(ctx context.Context, t Target, emit func(model.Observation)) error
+    Collect(ctx context.Context, t Target, emit Emitter) error
 }
 ```
 
-Collectors only emit **Observations** (raw facts). They never classify or score. Errors for a single host/region/file are emitted as `model.ScanError` and do not abort the collector.
+Collectors only emit **Observations** (raw facts). They never classify or score. Errors for a single host/region/file are emitted as `model.ScanError` and do not abort the collector. A collector that connects to the target returns `ErrOwnershipNotProven` unless `OwnershipProven` is set, so the ownership rule holds for every caller, not only the CLI.
 
-Each collector registers itself in `collector/registry.go` under its name and the target kinds it handles. Jobs and CLI commands resolve collectors through the registry, so they do not change when a collector is added.
+Each collector registers itself in `collector/registry.go` under its name and the target kinds it handles; `collector/all` imports every collector package so the registrations run. Jobs and CLI commands resolve collectors through the registry, so they do not change when a collector is added.
 
 ### 4.1 Adding a collector (checklist)
 
@@ -306,10 +312,12 @@ Each payload struct carries a version, stored in `observations.payload_version`.
 
 For each `host:port`:
 
-1. **Default handshake** with the Go client's default preferences (TLS 1.2–1.3). Record version, cipher, `CurveID` and the certificate chain (`VerifyConnection` callback; record chain even if verification fails, with `InsecureSkipVerify` + manual verification so expired/self-signed certs are still inventoried).
-2. **Per-group probes:** for each group in `CRYPTOMAP_TLS_PROBE_GROUPS`, a TLS 1.3 handshake with `CurvePreferences = []tls.CurveID{g}`. Success means the server supports that group. A `HelloRetryRequest` is handled by the stdlib; a handshake failure means unsupported.
-3. **Version probes:** TLS 1.0, 1.1, 1.2 with `MinVersion = MaxVersion = v` (TLS 1.0/1.1 may need `tls.Config` overrides; record "unknown" if the client cannot attempt it).
-4. Total handshakes per endpoint ≈ 1 + groups + versions; respect the per-host rate limit.
+1. **Default handshake** with the Go client's default preferences (TLS 1.2–1.3). Record version, cipher, `CurveID`, ALPN and the certificate chain. The handshake accepts any certificate (`InsecureSkipVerify`) and the chain is verified afterwards against the system roots, so expired and self-signed certificates are still inventoried; the reason a chain does not verify is recorded as `chain_error`. If nothing answers (connection refused, timeout), the endpoint is reported as a `ScanError` and the remaining probes are skipped.
+2. **Per-group probes:** for each group in `CRYPTOMAP_TLS_PROBE_GROUPS`, a handshake with `CurvePreferences = []tls.CurveID{g}`, TLS 1.2 or 1.3, ECDHE cipher suites only. Success with that group negotiated means the server supports it. TLS 1.2 is allowed so that a server without TLS 1.3 still reports its classical groups. A `HelloRetryRequest` is handled by the stdlib; a handshake failure means unsupported. Group names are resolved to codepoints through the algorithm registry. A group `crypto/tls` cannot offer (X448, ffdhe, pure ML-KEM) is a configuration error at start-up, not a silent "unsupported".
+3. **Version probes:** TLS 1.0, 1.1, 1.2 and 1.3 with `MinVersion = MaxVersion = v`, offering every cipher suite `crypto/tls` implements, including the ones it no longer enables by default, since those servers are what the probe is looking for.
+4. Every handshake offers ALPN `h2, http/1.1` and goes to the address the first one reached, so one observation describes one server. If the default handshake is refused it is retried once without ALPN, and a TLS service that is not HTTP is then probed without it.
+5. Total handshakes per endpoint = 1 + groups + 4 versions (11 with the default groups), plus the one retry, spaced by the per-host rate limit; `CRYPTOMAP_SCAN_CONCURRENCY` caps endpoints probed at once.
+6. A probe that gets no answer (timeout) is reported as a `ScanError` and is not counted as "unsupported". A cancelled scan emits nothing for the endpoints it had not finished.
 
 ### 6.2 SSH probe
 

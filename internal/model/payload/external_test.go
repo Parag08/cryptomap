@@ -29,9 +29,9 @@ func TestFieldNames(t *testing.T) {
 			`"versions_supported":["TLS1.2","TLS1.3"],"default_negotiation":{"version":"TLS1.3","cipher":"TLS_AES_128_GCM_SHA256","group":"X25519MLKEM768"},` +
 			`"groups_supported":["X25519MLKEM768","X25519"],"alpn":"h2"}`},
 		"TLSHandshake error": {
-			payload.TLSHandshake{Host: "down.example.com", Port: 443, Error: "connection refused"},
+			payload.TLSHandshake{Host: "down.example.com", Port: 443, ChainError: "x509: certificate has expired", Error: "connection refused"},
 			&payload.TLSHandshake{},
-			`{"host":"down.example.com","ip":"","port":443,"sni":"","versions_supported":null,"groups_supported":null,"error":"connection refused"}`,
+			`{"host":"down.example.com","ip":"","port":443,"sni":"","versions_supported":null,"groups_supported":null,"chain_error":"x509: certificate has expired","error":"connection refused"}`,
 		},
 		"Certificate": {
 			payload.Certificate{
