@@ -95,7 +95,7 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```bash
 make build
-./bin/cryptomap scan domain example.com --i-own-this            # no configuration needed; prints a summary and findings
+./bin/cryptomap scan domain example.com --i-own-this            # no configuration needed; finds subdomains, prints a summary and findings
 ./bin/cryptomap scan domain example.com --i-own-this --hosts hosts.txt --format json --out report.json
 ./bin/cryptomap scan domain example.com --i-own-this --fail-on high   # exit code 2 for CI when a high or critical finding exists
 
@@ -107,7 +107,7 @@ make migrate
 ./bin/cryptomap serve          # log in on CRYPTOMAP_HTTP_ADDR
 ```
 
-`scan domain` probes the TLS endpoints you list (or the domain itself); subdomain discovery, SSH and mail arrive in Week 2. The JSON report is described in [docs/output-schema.md](docs/output-schema.md); `cryptomap scan domain --help` covers flags and exit codes.
+`scan domain` finds subdomains in certificate transparency logs and probes their TLS endpoints, or probes the hosts you list with `--hosts`; SSH and mail arrive later in Week 2. The JSON report is described in [docs/output-schema.md](docs/output-schema.md); `cryptomap scan domain --help` covers flags and exit codes.
 
 ## Responsible use
 

@@ -118,3 +118,34 @@ func TestScanDomainFixturesTableAndFailOn(t *testing.T) {
 		})
 	}
 }
+
+// The whole path with discovery: the CT log and DNS name the host, the probe
+// scans it. "localhost" is the one name that resolves to the fixtures.
+func TestScanDomainDiscoveryToFindings(t *testing.T) {
+	t.Setenv("CRYPTOMAP_ENV", "production")
+	t.Setenv("CRYPTOMAP_SCAN_RATE_PER_HOST", "1000")
+	discoveryServers(t, `[{"common_name":"localhost","name_value":"gone.localhost"}]`, "localhost")
+	_, pq, classic, _ := fixtureHosts(t)
+	_, pqPort, _ := net.SplitHostPort(pq)
+	_, classicPort, _ := net.SplitHostPort(classic)
+	out, err := run(t, "scan", "domain", "localhost", "--i-own-this", "--ports", pqPort+","+classicPort, "--format", "json")
+	if err != nil {
+		t.Fatalf("scan (start the fixtures with `make fixtures-up`): %v", err)
+	}
+	var rep export.Report
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Scan.HostsDiscovered) != 1 || len(rep.Errors) != 0 || rep.Scan.Readiness == nil {
+		t.Fatalf("scan %+v, errors %+v", rep.Scan, rep.Errors)
+	}
+	var classical []string
+	for _, f := range rep.Findings {
+		if f.RuleID == "pq.kex.classical-only" {
+			classical = append(classical, f.Asset.Natural)
+		}
+	}
+	if len(classical) != 1 || classical[0] != "localhost:"+classicPort {
+		t.Errorf("classical-only findings on %v, want only localhost:%s", classical, classicPort)
+	}
+}

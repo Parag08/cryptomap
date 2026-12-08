@@ -20,6 +20,7 @@ import (
 	"github.com/Parag08/cryptomap/data"
 	"github.com/Parag08/cryptomap/internal/collector"
 	_ "github.com/Parag08/cryptomap/internal/collector/all" // registers the collectors
+	"github.com/Parag08/cryptomap/internal/collector/external/discover"
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/core/classify"
 	"github.com/Parag08/cryptomap/internal/core/pipeline"
@@ -64,12 +65,13 @@ type scanFlags struct {
 	out       string
 	format    string
 	failOn    []string
+	discover  bool
 }
 
 func newScanDomainCmd() *cobra.Command {
 	var f scanFlags
 	cmd := &cobra.Command{
-		Use:   "domain <root> --i-own-this [--hosts file] [--ports 443,8443] [--format table|json] [--out file] [--fail-on high]",
+		Use:   "domain <root> --i-own-this [--hosts file] [--discover] [--ports 443,8443] [--format table|json] [--out file] [--fail-on high]",
 		Short: "Probe the TLS endpoints of a domain you own",
 		Long: `Connects to each endpoint, records the key exchange, TLS versions and
 certificate chain it offers, and reports what a quantum computer will break,
@@ -78,11 +80,14 @@ with a risk score for each finding and two readiness scores for the whole.
 The scan opens real connections, so it runs only with --i-own-this: your
 statement that you own, or are authorized to assess, every host scanned.
 
-Targets. Without --hosts, <root> itself is the only host. With --hosts, the
-file lists the hosts, one "host" or "host:port" per line; blank lines and
-lines starting with # are skipped. A host without a port is probed on each
-port of --ports, or of CRYPTOMAP_SCAN_PORTS when the flag is absent.
-Subdomain discovery is not built yet.
+Targets. Without --hosts, the hosts are discovered: <root> itself plus every
+name under it found in certificate transparency logs that still resolves.
+Discovery asks the CT log and the DNS resolvers only, never the hosts. With
+--hosts, the file replaces discovery and lists the hosts, one "host" or
+"host:port" per line; blank lines and lines starting with # are skipped.
+--hosts with --discover scans both; --discover=false without --hosts scans
+<root> alone. A host without a port is probed on each port of --ports, or of
+CRYPTOMAP_SCAN_PORTS when the flag is absent.
 
 Output. --format table (the default) prints a summary and the findings,
 highest risk first. --format json prints the full inventory; its schema is
@@ -95,7 +100,9 @@ Exit codes. 0: the scan ran. 1: it could not run, or no endpoint answered.
 (such as pq.kex.classical-only), and may be repeated or comma-separated.
 
 No configuration is needed. Probe timeout, rate, concurrency, ports and TLS
-groups come from the CRYPTOMAP_SCAN_* variables (see .env.example).`,
+groups come from the CRYPTOMAP_SCAN_* variables; the CT log, DNS resolvers
+and the cap on discovered hosts from CRYPTOMAP_CTLOG_*, CRYPTOMAP_DNS_RESOLVERS
+and CRYPTOMAP_SCAN_MAX_HOSTS (see .env.example).`,
 		Example: `  cryptomap scan domain example.com --i-own-this
   cryptomap scan domain example.com --i-own-this --hosts hosts.txt --format json --out report.json
   cryptomap scan domain example.com --i-own-this --fail-on high`,
@@ -103,6 +110,7 @@ groups come from the CRYPTOMAP_SCAN_* variables (see .env.example).`,
 		RunE: func(cmd *cobra.Command, args []string) error { return runScanDomain(cmd, args[0], f) },
 	}
 	cmd.Flags().StringVar(&f.hostsFile, "hosts", "", `file of hosts to probe, one "host" or "host:port" per line`)
+	cmd.Flags().BoolVar(&f.discover, "discover", false, "find subdomains in certificate transparency logs (default: on without --hosts, off with it)")
 	cmd.Flags().StringVar(&f.ports, "ports", "", "comma-separated ports for hosts given without one (default: CRYPTOMAP_SCAN_PORTS)")
 	cmd.Flags().BoolVar(&f.owned, "i-own-this", false, "confirm you own, or are authorized to assess, every host scanned")
 	cmd.Flags().StringVar(&f.out, "out", "", "write the report to this file instead of standard output")
@@ -161,6 +169,16 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 		}
 		target.Params[collector.ParamHosts] = strings.Join(hosts, ",")
 	}
+	if !cmd.Flags().Changed("discover") {
+		f.discover = f.hostsFile == ""
+	}
+	var discoverer *discover.Discoverer
+	if f.discover {
+		target.Params[collector.ParamDiscover] = "true"
+		if discoverer, err = discover.New(scan); err != nil {
+			return err
+		}
+	}
 
 	fsys := data.FS(gen.DataDir)
 	reg, err := classify.Load(fsys, log)
@@ -184,6 +202,9 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	defer stop()
 	svc := service.NewScan(collectors, engine, log,
 		service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}, time.Now)
+	if discoverer != nil {
+		svc.WithDiscovery(discoverer)
+	}
 	res, err := svc.Run(ctx, target)
 	if err != nil {
 		return err

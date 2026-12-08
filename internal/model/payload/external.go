@@ -6,10 +6,11 @@ import "time"
 // way old readers cannot handle; normalizers must keep accepting every version
 // still inside the observation retention window.
 const (
-	TLSHandshakeVersion = 1
-	CertificateVersion  = 1
-	SSHKexInitVersion   = 1
-	SMTPStartTLSVersion = 1
+	TLSHandshakeVersion  = 1
+	CertificateVersion   = 1
+	SSHKexInitVersion    = 1
+	SMTPStartTLSVersion  = 1
+	DNSResolutionVersion = 1
 )
 
 // Negotiation is what a server picked when the client offered its defaults.
@@ -97,4 +98,11 @@ type SMTPStartTLS struct {
 	Port            int           `json:"port"`
 	StartTLSOffered bool          `json:"starttls_offered"`
 	TLS             *TLSHandshake `json:"tls,omitempty"`
+}
+
+// DNSResolution is what a discovered name resolves to.
+type DNSResolution struct {
+	Name      string   `json:"name"`
+	CNAMEs    []string `json:"cnames,omitempty"` // the chain, in order
+	Addresses []string `json:"addresses"`
 }

@@ -32,14 +32,17 @@ type Report struct {
 
 // Scan describes the run and summarises its result.
 type Scan struct {
-	SchemaVersion int        `json:"schema_version"`
-	Tool          string     `json:"tool"`
-	Target        string     `json:"target"`
-	TargetKind    string     `json:"target_kind"`
-	Collectors    []string   `json:"collectors"`
-	StartedAt     time.Time  `json:"started_at"`
-	FinishedAt    time.Time  `json:"finished_at"`
-	Readiness     *Readiness `json:"readiness"` // null when nothing with cryptography was found
+	SchemaVersion int      `json:"schema_version"`
+	Tool          string   `json:"tool"`
+	Target        string   `json:"target"`
+	TargetKind    string   `json:"target_kind"`
+	Collectors    []string `json:"collectors"`
+	// HostsDiscovered is what subdomain discovery found, the root included;
+	// null when discovery did not run.
+	HostsDiscovered []string   `json:"hosts_discovered"`
+	StartedAt       time.Time  `json:"started_at"`
+	FinishedAt      time.Time  `json:"finished_at"`
+	Readiness       *Readiness `json:"readiness"` // null when nothing with cryptography was found
 	// StatusCounts counts crypto uses by quantum status, SeverityCounts
 	// findings by severity. Every status and severity is present.
 	StatusCounts   map[model.QuantumStatus]int `json:"status_counts"`
@@ -88,7 +91,8 @@ func NewReport(r service.ScanResult) Report {
 		Scan: Scan{
 			SchemaVersion: SchemaVersion, Tool: version.String(),
 			Target: r.Target.Ref, TargetKind: string(r.Target.Kind), Collectors: emptyIfNil(r.Collectors),
-			StartedAt: r.StartedAt.UTC(), FinishedAt: r.FinishedAt.UTC(),
+			HostsDiscovered: r.Hosts,
+			StartedAt:       r.StartedAt.UTC(), FinishedAt: r.FinishedAt.UTC(),
 			StatusCounts: map[model.QuantumStatus]int{}, SeverityCounts: map[model.Severity]int{},
 		},
 		Assets: emptyIfNil(inv.Assets), Uses: usesUTC(inv.Uses), Links: emptyIfNil(inv.Links),
@@ -160,6 +164,9 @@ func WriteJSON(w io.Writer, rep Report) error {
 func WriteTable(w io.Writer, rep Report) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Target      %s\n", rep.Scan.Target)
+	if rep.Scan.HostsDiscovered != nil {
+		fmt.Fprintf(&b, "Discovered  %d host(s) from certificate transparency and DNS\n", len(rep.Scan.HostsDiscovered))
+	}
 	if r := rep.Scan.Readiness; r != nil {
 		fmt.Fprintf(&b, "Readiness   %.1f / 100   (achievable now: %.1f; %d asset(s), %d blocked finding(s))\n",
 			r.Readiness, r.Achievable, r.Assets, r.Blocked)
@@ -202,8 +209,11 @@ func WriteTable(w io.Writer, rep Report) error {
 		fmt.Fprintf(&b, "\n%d error(s):\n", len(rep.Errors))
 		for _, e := range rep.Errors {
 			where := e.Source
-			if e.Host != "" {
+			switch {
+			case e.Host != "" && e.Port != 0:
 				where = fmt.Sprintf("%s:%d", e.Host, e.Port)
+			case e.Host != "": // discovery fails for a name, not a port
+				where = e.Host
 			}
 			fmt.Fprintf(&b, "  %s  %s\n", clean(where), clean(e.Message))
 		}

@@ -32,6 +32,9 @@ const (
 	ParamHosts = "hosts"
 	// ParamPorts is a comma-separated list of ports for hosts given without one.
 	ParamPorts = "ports"
+	// ParamDiscover set to "true" adds the hosts found by subdomain discovery
+	// to a domain target before the collectors run.
+	ParamDiscover = "discover"
 )
 
 // Target is what one scan covers.

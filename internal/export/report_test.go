@@ -52,6 +52,7 @@ func TestJSONReport(t *testing.T) {
 			Target         string         `json:"target"`
 			TargetKind     string         `json:"target_kind"`
 			Collectors     []string       `json:"collectors"`
+			Discovered     []string       `json:"hosts_discovered"`
 			StartedAt      string         `json:"started_at"`
 			FinishedAt     string         `json:"finished_at"`
 			Readiness      map[string]any `json:"readiness"`
@@ -108,7 +109,7 @@ func TestJSONReportEmpty(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		`"assets": []`, `"crypto_uses": []`, `"links": []`, `"findings": []`, `"errors": []`,
-		`"collectors": []`, `"readiness": null`, `"vulnerable": 0`, `"critical": 0`,
+		`"collectors": []`, `"hosts_discovered": null`, `"readiness": null`, `"vulnerable": 0`, `"critical": 0`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s in\n%s", want, out)
@@ -160,5 +161,28 @@ func TestWriteErrors(t *testing.T) {
 	}
 	if err := export.WriteTable(failingWriter{}, rep); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("table: %v", err)
+	}
+}
+
+func TestReportListsDiscoveredHosts(t *testing.T) {
+	res := result()
+	res.Hosts = []string{"example.com", "shop.example.com"}
+	rep := export.NewReport(res)
+	var js, table bytes.Buffer
+	if err := export.WriteJSON(&js, rep); err != nil {
+		t.Fatal(err)
+	}
+	if err := export.WriteTable(&table, rep); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js.String(), `"hosts_discovered": [`) || !strings.Contains(js.String(), `"shop.example.com"`) {
+		t.Errorf("JSON does not list the hosts:\n%s", js.String())
+	}
+	if !strings.Contains(table.String(), "Discovered  2 host(s)") {
+		t.Errorf("table does not count the hosts:\n%s", table.String())
+	}
+	table.Reset()
+	if err := export.WriteTable(&table, export.NewReport(result())); err != nil || strings.Contains(table.String(), "Discovered") {
+		t.Errorf("without discovery the table has no such line (%v):\n%s", err, table.String())
 	}
 }

@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/collector/external/discover"
 	"github.com/Parag08/cryptomap/internal/core/findings"
 	"github.com/Parag08/cryptomap/internal/core/inventory"
 	"github.com/Parag08/cryptomap/internal/model"
@@ -29,9 +32,16 @@ type ScanConfig struct {
 	DefaultSecrecyYears int // CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
 }
 
+// Discoverer finds the hosts of a domain without connecting to them
+// (discover.Discoverer).
+type Discoverer interface {
+	Discover(ctx context.Context, root string) (discover.Result, error)
+}
+
 // Scan runs collectors against one target and scores what they find.
 type Scan struct {
 	collectors []collector.Collector
+	discoverer Discoverer // nil when discovery is not available
 	builder    Builder
 	log        *slog.Logger
 	cfg        ScanConfig
@@ -43,6 +53,13 @@ func NewScan(collectors []collector.Collector, b Builder, log *slog.Logger, cfg 
 	return &Scan{collectors: collectors, builder: b, log: log, cfg: cfg, now: now}
 }
 
+// WithDiscovery lets the scan expand a domain target that asks for it
+// (collector.ParamDiscover).
+func (s *Scan) WithDiscovery(d Discoverer) *Scan {
+	s.discoverer = d
+	return s
+}
+
 // ScanResult is one finished scan.
 type ScanResult struct {
 	Target       collector.Target
@@ -52,6 +69,11 @@ type ScanResult struct {
 	Observations []model.Observation
 	Inventory    inventory.Inventory
 	Errors       []model.ScanError
+	// Hosts is what subdomain discovery found, including hosts over the
+	// scan cap that were not probed; nil when it did not run.
+	Hosts []string
+	// probed counts the observations made by collectors, as opposed to discovery.
+	probed int
 }
 
 type recorder struct {
@@ -86,6 +108,20 @@ func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) 
 	}
 	res := ScanResult{Target: t, StartedAt: s.now()}
 	var rec recorder
+	if t.Kind == collector.TargetDomain && t.Params[collector.ParamDiscover] == "true" {
+		if s.discoverer == nil {
+			return ScanResult{}, errors.New("subdomain discovery was asked for but is not set up")
+		}
+		found, err := s.discoverer.Discover(ctx, t.Ref)
+		if err != nil {
+			return ScanResult{}, fmt.Errorf("subdomain discovery: %w", err)
+		}
+		rec.observations, rec.errors = found.Observations, found.Errors
+		res.Hosts = found.Hosts
+		t = withHosts(t, found.Scan)
+		s.log.DebugContext(ctx, "discovery finished", "target", t.Ref, "hosts", len(found.Hosts), "errors", len(found.Errors))
+	}
+	discovered := len(rec.observations)
 	for _, c := range s.collectors {
 		res.Collectors = append(res.Collectors, c.Name())
 		s.log.DebugContext(ctx, "collector started", "collector", c.Name(), "target", t.Ref)
@@ -94,6 +130,7 @@ func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) 
 		}
 	}
 	res.Observations, res.Errors = rec.observations, rec.errors
+	res.probed = len(res.Observations) - discovered
 
 	inv, errs := s.builder.Build(res.Observations, findings.Options{
 		Now: s.now(), CertExpiryWarnDays: s.cfg.CertExpiryWarnDays, DefaultSecrecyYears: s.cfg.DefaultSecrecyYears,
@@ -108,13 +145,30 @@ func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) 
 	return res, nil
 }
 
+// withHosts returns t with hosts added to those it already lists. The caller's
+// Params map is left alone.
+func withHosts(t collector.Target, hosts []string) collector.Target {
+	var all []string
+	seen := map[string]bool{}
+	for _, h := range append(strings.Split(t.Params[collector.ParamHosts], ","), hosts...) {
+		if h = strings.TrimSpace(h); h != "" && !seen[h] {
+			seen[h] = true
+			all = append(all, h)
+		}
+	}
+	params := maps.Clone(t.Params)
+	params[collector.ParamHosts] = strings.Join(all, ",")
+	t.Params = params
+	return t
+}
+
 // ErrNothingScanned is returned by Checked when a scan saw nothing at all.
 var ErrNothingScanned = errors.New("no endpoint could be scanned")
 
 // Checked returns ErrNothingScanned for a scan that produced errors and no
 // observation: every host was down or spoke no protocol a collector knows.
 func (r ScanResult) Checked() error {
-	if len(r.Observations) == 0 && len(r.Errors) > 0 {
+	if r.probed == 0 && len(r.Errors) > 0 {
 		return fmt.Errorf("%w: %d error(s), the first: %s", ErrNothingScanned, len(r.Errors), r.Errors[0].Message)
 	}
 	return nil

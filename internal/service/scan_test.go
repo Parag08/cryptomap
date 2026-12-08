@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/collector/external/discover"
 	"github.com/Parag08/cryptomap/internal/core/findings"
 	"github.com/Parag08/cryptomap/internal/core/inventory"
 	"github.com/Parag08/cryptomap/internal/model"
@@ -137,5 +138,100 @@ func TestScanResultChecked(t *testing.T) {
 	res, err = newScan(&fakeBuilder{}, &fakeCollector{name: "a"}).Run(context.Background(), owned())
 	if err != nil || res.Checked() != nil {
 		t.Errorf("empty scan: %v, %v", err, res.Checked())
+	}
+}
+
+type fakeDiscoverer struct {
+	hosts []string
+	scan  []string // nil: all of hosts
+	obs   []model.Observation
+	errs  []model.ScanError
+	err   error
+	root  string
+}
+
+func (f *fakeDiscoverer) Discover(_ context.Context, root string) (discover.Result, error) {
+	f.root = root
+	scan := f.hosts
+	if f.scan != nil {
+		scan = f.scan
+	}
+	return discover.Result{Hosts: f.hosts, Scan: scan, Observations: f.obs, Errors: f.errs}, f.err
+}
+
+// targetRecorder is a collector that remembers the target it was given.
+type targetRecorder struct {
+	fakeCollector
+	target collector.Target
+}
+
+func (r *targetRecorder) Collect(ctx context.Context, t collector.Target, emit collector.Emitter) error {
+	r.target = t
+	return r.fakeCollector.Collect(ctx, t, emit)
+}
+
+func TestScanDiscovery(t *testing.T) {
+	dnsObs := model.Observation{Source: "external.dns", Kind: model.ObsDNSResolution}
+	disc := &fakeDiscoverer{
+		hosts: []string{"example.com", "shop.example.com"}, obs: []model.Observation{dnsObs},
+		errs: []model.ScanError{{Source: "external.ctlog", Message: "slow"}},
+	}
+	c := &targetRecorder{fakeCollector: fakeCollector{name: "external.tls", observations: []model.Observation{{Source: "external.tls"}}}}
+	b := &fakeBuilder{}
+	target := owned()
+	target.Params = map[string]string{collector.ParamHosts: "10.0.0.1:8443, shop.example.com", collector.ParamDiscover: "true"}
+
+	res, err := newScan(b, c).WithDiscovery(disc).Run(context.Background(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Listed hosts first, discovered ones added, nothing twice.
+	if got := c.target.Params[collector.ParamHosts]; got != "10.0.0.1:8443,shop.example.com,example.com" || disc.root != "example.com" {
+		t.Errorf("hosts %q for root %q", got, disc.root)
+	}
+	if target.Params[collector.ParamHosts] != "10.0.0.1:8443, shop.example.com" {
+		t.Error("the caller's target was changed")
+	}
+	if len(res.Hosts) != 2 || len(res.Observations) != 2 || len(b.got) != 2 || len(res.Errors) != 1 || res.Checked() != nil {
+		t.Errorf("hosts %v, %d observations, errors %+v, checked %v", res.Hosts, len(res.Observations), res.Errors, res.Checked())
+	}
+
+	// Hosts over the cap are reported as found but not handed to the collectors.
+	capped := &fakeDiscoverer{hosts: []string{"example.com", "a.example.com", "b.example.com"}, scan: []string{"example.com", "a.example.com"}}
+	capTarget := owned()
+	capTarget.Params = map[string]string{collector.ParamDiscover: "true"}
+	res, err = newScan(&fakeBuilder{}, c).WithDiscovery(capped).Run(context.Background(), capTarget)
+	if err != nil || len(res.Hosts) != 3 || c.target.Params[collector.ParamHosts] != "example.com,a.example.com" {
+		t.Errorf("found %v, scanned %q, %v", res.Hosts, c.target.Params[collector.ParamHosts], err)
+	}
+
+	// DNS answers alone are not a scan: with every probe failing it is empty.
+	dead := &fakeCollector{name: "external.tls", errors: []model.ScanError{{Message: "connection refused"}}}
+	res, err = newScan(&fakeBuilder{}, dead).WithDiscovery(disc).Run(context.Background(), target)
+	if err != nil || !errors.Is(res.Checked(), service.ErrNothingScanned) {
+		t.Errorf("got %v, checked %v; want ErrNothingScanned", err, res.Checked())
+	}
+}
+
+func TestScanDiscoveryRefusals(t *testing.T) {
+	target := owned()
+	target.Params = map[string]string{collector.ParamDiscover: "true"}
+	c := &fakeCollector{name: "external.tls"}
+
+	if _, err := newScan(&fakeBuilder{}, c).Run(context.Background(), target); err == nil || !strings.Contains(err.Error(), "not set up") {
+		t.Errorf("no discoverer: got %v", err)
+	}
+	failing := &fakeDiscoverer{err: context.Canceled}
+	if _, err := newScan(&fakeBuilder{}, c).WithDiscovery(failing).Run(context.Background(), target); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled discovery: got %v", err)
+	}
+	// Not asked for, or not proven: discovery does not run.
+	disc := &fakeDiscoverer{}
+	if _, err := newScan(&fakeBuilder{}, c).WithDiscovery(disc).Run(context.Background(), owned()); err != nil || disc.root != "" {
+		t.Errorf("discovery ran unasked (%v)", err)
+	}
+	target.OwnershipProven = false
+	if _, err := newScan(&fakeBuilder{}, c).WithDiscovery(disc).Run(context.Background(), target); !errors.Is(err, collector.ErrOwnershipNotProven) || disc.root != "" || c.calls != 1 {
+		t.Errorf("unproven target: got %v, discovery root %q, %d collector calls", err, disc.root, c.calls)
 	}
 }

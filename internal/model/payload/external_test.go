@@ -53,6 +53,11 @@ func TestFieldNames(t *testing.T) {
 			`{"host":"bastion.example.com","port":22,"banner":"SSH-2.0-OpenSSH_9.9","kex":["mlkem768x25519-sha256"],` +
 				`"hostkey":["ssh-ed25519"],"ciphers_c2s":["aes256-gcm@openssh.com"],"macs_c2s":["hmac-sha2-256"]}`,
 		},
+		"DNSResolution": {
+			payload.DNSResolution{Name: "shop.example.com", CNAMEs: []string{"lb-1.eu-west-1.elb.amazonaws.com"}, Addresses: []string{"192.0.2.10"}},
+			&payload.DNSResolution{},
+			`{"name":"shop.example.com","cnames":["lb-1.eu-west-1.elb.amazonaws.com"],"addresses":["192.0.2.10"]}`,
+		},
 		"SMTPStartTLS without STARTTLS": {
 			payload.SMTPStartTLS{Host: "mail.example.com", Port: 25},
 			&payload.SMTPStartTLS{},
