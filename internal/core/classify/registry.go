@@ -126,7 +126,7 @@ type entry struct {
 
 // primitives are the values of `primitive:`, the CycloneDX 1.6 names.
 var primitives = []string{
-	"drbg", "mac", "block-cipher", "stream-cipher", "signature", "hash", "pke", "xof", "kdf", "key-agree", "kem", "ae", "combiner", "other",
+	"drbg", "mac", "block-cipher", "stream-cipher", "signature", "hash", "pke", "xof", "kdf", "key-agree", "kem", "ae", "combiner", "other", "unknown",
 }
 
 // purposes reads `purpose: x` and `purpose: [x, y]`.

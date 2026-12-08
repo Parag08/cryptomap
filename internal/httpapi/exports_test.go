@@ -125,8 +125,8 @@ func TestExports(t *testing.T) {
 		if err := json.Unmarshal(raw, &bom); err != nil {
 			t.Fatal(err)
 		}
-		// Three endpoints and their three algorithms.
-		if bom.SpecVersion != "1.6" || len(bom.Components) != 6 || len(bom.Dependencies) != 3 {
+		// Three endpoints and their three algorithms, each in the graph.
+		if bom.SpecVersion != "1.6" || len(bom.Components) != 6 || len(bom.Dependencies) != 6 {
 			t.Fatalf("CBOM: %s", raw)
 		}
 		for _, c := range bom.Components {

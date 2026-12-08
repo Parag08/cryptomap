@@ -448,6 +448,10 @@ algorithms:
     status: vulnerable
     aliases: [TLS_EXACT]
     prefixes: [TLS_RSA_]
+  - id: mystery
+    purpose: encryption
+    status: safe
+    primitive: unknown
 `), nil)
 	if err != nil {
 		t.Fatal(err)
