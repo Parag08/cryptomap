@@ -103,8 +103,9 @@ In under one hour of setup, give a security lead:
 
 ```
 cryptomap scan domain <root> [--hosts file] [--discover] [--ports list] [--i-own-this] [--out file] [--format json|cbom|csv|table] [--fail-on severity|rule]
-cryptomap scan aws [--profile p | --role-arn arn --external-id id] [--regions ...]
-cryptomap scan repo <path|github-url>
+cryptomap scan aws <account-id> [--profile p] [--role-arn arn --external-id id] [--regions ...]
+cryptomap scan repo <path|github.com/org/repo|github.com/org>
+cryptomap scan all --config scan.yaml [--i-own-this]
 cryptomap serve
 cryptomap migrate
 cryptomap admin create-user | reset-password

@@ -29,6 +29,8 @@ const apiPrefix = "/api/"
 // SourceService is the sources use case (service.Sources).
 type SourceService interface {
 	CreateDomain(ctx context.Context, orgID uuid.UUID, domain, displayName string) (model.Source, error)
+	CreateAWS(ctx context.Context, orgID uuid.UUID, account, roleARN, externalID, displayName string) (model.Source, error)
+	CreateGitHub(ctx context.Context, orgID uuid.UUID, ref, token, displayName string) (model.Source, error)
 	List(ctx context.Context, orgID uuid.UUID) ([]model.Source, error)
 	Get(ctx context.Context, orgID, id uuid.UUID) (model.Source, error)
 	Verify(ctx context.Context, orgID, id uuid.UUID) (model.Source, error)
@@ -232,18 +234,38 @@ func (a *API) createSource(w http.ResponseWriter, r *http.Request) {
 		Kind        string `json:"kind"`
 		Ref         string `json:"ref"`
 		DisplayName string `json:"display_name"`
+		RoleARN     string `json:"role_arn"`
+		ExternalID  string `json:"external_id"`
+		Token       string `json:"token"`
 	}
 	if err := decode(r, &in); err != nil {
 		a.serviceError(w, r, err)
 		return
 	}
-	if in.Kind != service.KindDomain {
-		writeError(w, r, http.StatusBadRequest, codeInvalid, `kind must be "domain"`)
+	var (
+		src model.Source
+		err error
+	)
+	orgID := org(r).OrgID
+	// A field of another kind is refused, not dropped: a token sent with
+	// kind "domain" would otherwise look stored.
+	switch {
+	case in.Kind == service.KindDomain && in.RoleARN+in.ExternalID+in.Token == "":
+		src, err = a.Sources.CreateDomain(r.Context(), orgID, in.Ref, in.DisplayName)
+	case in.Kind == service.KindAWS && in.Token == "":
+		src, err = a.Sources.CreateAWS(r.Context(), orgID, in.Ref, in.RoleARN, in.ExternalID, in.DisplayName)
+	case in.Kind == service.KindRepo && in.RoleARN+in.ExternalID == "":
+		src, err = a.Sources.CreateGitHub(r.Context(), orgID, in.Ref, in.Token, in.DisplayName)
+	case in.Kind == service.KindDomain, in.Kind == service.KindAWS, in.Kind == service.KindRepo:
+		writeError(w, r, http.StatusBadRequest, codeInvalid,
+			`role_arn and external_id go with kind "aws", token with kind "repo"`)
+		return
+	default:
+		writeError(w, r, http.StatusBadRequest, codeInvalid, `kind must be "domain", "aws" or "repo"`)
 		return
 	}
-	src, err := a.Sources.CreateDomain(r.Context(), org(r).OrgID, in.Ref, in.DisplayName)
 	if errors.Is(err, store.ErrConflict) {
-		conflict(w, r, "this domain is already one of your sources")
+		conflict(w, r, "this is already one of your sources")
 		return
 	}
 	if err != nil {

@@ -147,7 +147,12 @@ type Code struct {
 	CloneTimeout     Duration `env:"CRYPTOMAP_CODE_CLONE_TIMEOUT" min:"1"`
 	SemgrepBin       string   `env:"CRYPTOMAP_SEMGREP_BIN"`
 	// SemgrepTimeout bounds the Semgrep run over one repository.
-	SemgrepTimeout     Duration `env:"CRYPTOMAP_SEMGREP_TIMEOUT" min:"1"`
+	SemgrepTimeout Duration `env:"CRYPTOMAP_SEMGREP_TIMEOUT" min:"1"`
+	// SemgrepJobs is the number of Semgrep subprocesses per scan and
+	// SemgrepMaxMemoryMB the memory each may use on one file before the file
+	// is skipped; 0 leaves that to Semgrep.
+	SemgrepJobs        int      `env:"CRYPTOMAP_SEMGREP_JOBS" min:"1"`
+	SemgrepMaxMemoryMB int      `env:"CRYPTOMAP_SEMGREP_MAX_MEMORY_MB" min:"0"`
 	LowConfidenceGlobs []string `env:"CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS"`
 	// A stored snippet holds at most SnippetMaxLines lines of
 	// SnippetMaxLineBytes bytes each.

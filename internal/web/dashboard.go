@@ -82,10 +82,32 @@ func AriaSort(field, current string) string {
 type SourcesView struct {
 	Shell   ShellView
 	Sources []SourceRow
-	Domain  string // typed domain, shown again after a failure
+	Form    SourceForm
+	// PolicyURL is where the read-only IAM policy for an AWS role is served.
+	PolicyURL string
+}
+
+// SourceForm is what was typed into one of the three "add a source" forms,
+// shown again when it is refused. Kind says which form; "" is none. The
+// external id and the token are left out: a secret is not sent back.
+type SourceForm struct {
+	Kind    string // "domain", "aws" or "repo"
+	Ref     string
 	Name    string
+	RoleARN string
 	Error   string
 }
+
+// field returns the typed value for the form of the given kind.
+func (f SourceForm) field(kind, value string) string {
+	if f.Kind != kind {
+		return ""
+	}
+	return value
+}
+
+// errorFor returns the refusal for the form of the given kind.
+func (f SourceForm) errorFor(kind string) string { return f.field(kind, f.Error) }
 
 // SourceRow is one source with its latest run.
 type SourceRow struct {
@@ -423,4 +445,17 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return strconv.Itoa(n) + " " + many
+}
+
+// kindLabel names a source kind for the Sources table.
+func kindLabel(kind string) string {
+	switch kind {
+	case "domain":
+		return "Domain"
+	case "aws":
+		return "AWS account"
+	case "repo":
+		return "Code"
+	}
+	return kind
 }

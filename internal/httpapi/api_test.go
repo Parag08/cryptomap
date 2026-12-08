@@ -26,6 +26,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/core/classify"
 	"github.com/Parag08/cryptomap/internal/httpapi"
 	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/secrets"
 	"github.com/Parag08/cryptomap/internal/service"
 	"github.com/Parag08/cryptomap/internal/store"
 	"github.com/Parag08/cryptomap/internal/store/memory"
@@ -37,7 +38,7 @@ type fakeQueue struct {
 	now   func() time.Time
 }
 
-func (q fakeQueue) EnqueueDomainScan(ctx context.Context, orgID, sourceID uuid.UUID) (model.ScanRun, error) {
+func (q fakeQueue) EnqueueScan(ctx context.Context, orgID, sourceID uuid.UUID, _ string) (model.ScanRun, error) {
 	return q.store.CreateScanRun(ctx, orgID, sourceID, 3, 2, q.now())
 }
 
@@ -94,7 +95,15 @@ func newAPI(t *testing.T) *api {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sources := service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now)
+		box, err := secrets.New(bytes.Repeat([]byte{5}, secrets.KeyLen))
+		if err != nil {
+			t.Fatal(err)
+		}
+		connectors, err := service.NewConnectors(service.NewCredentials(st, box), "github.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources := service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now).WithConnectors(connectors)
 		scores, err := service.NewReadiness(st, testScoring{}, service.ReadinessConfig{TopFindings: 2, TrendRuns: 3}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -330,7 +339,12 @@ func TestAPISourcesAndScans(t *testing.T) {
 	for name, in := range map[string]any{
 		"not a domain":    map[string]any{"kind": "domain", "ref": "not a domain"},
 		"an IP address":   map[string]any{"kind": "domain", "ref": "localhost"},
-		"wrong kind":      map[string]any{"kind": "aws", "ref": "123456789012"},
+		"unknown kind":    map[string]any{"kind": "ldap", "ref": "example.com"},
+		"aws, no role":    map[string]any{"kind": "aws", "ref": "123456789012"},
+		"domain + token":  map[string]any{"kind": "domain", "ref": "b.example.com", "token": "ghp_x"},
+		"aws + token":     map[string]any{"kind": "aws", "ref": "123456789012", "role_arn": "arn:aws:iam::123456789012:role/r", "external_id": "ext-id", "token": "ghp_x"},
+		"repo + role":     map[string]any{"kind": "repo", "ref": "github.com/acme", "role_arn": "arn:aws:iam::123456789012:role/r"},
+		"repo, local":     map[string]any{"kind": "repo", "ref": "/etc"},
 		"unknown field":   map[string]any{"kind": "domain", "ref": "a.example.com", "verified_at": "2026-01-01T00:00:00Z"},
 		"not JSON":        "kind=domain",
 		"two JSON values": `{"kind":"domain","ref":"a.example.com"} {}`,
@@ -815,5 +829,53 @@ func TestAPIEveryOperationIsContractTested(t *testing.T) {
 				t.Errorf("%s %s (%s) has no contract test", method, path, op.OperationID)
 			}
 		}
+	}
+}
+
+// An AWS account and a GitHub organization are added and scanned through the
+// API; what was given to reach them never comes back.
+func TestAPIConnectedSources(t *testing.T) {
+	a := newAPI(t)
+	const role = "arn:aws:iam::123456789012:role/cryptomap-readonly"
+
+	for name, in := range map[string]map[string]any{
+		"aws":  {"kind": "aws", "ref": "123456789012", "role_arn": role, "external_id": "s3cret-ext", "display_name": "Production"},
+		"repo": {"kind": "repo", "ref": "https://github.com/acme", "token": "ghp_s3cret"},
+	} {
+		res, raw := a.exchange("POST", "/api/v1/sources", in, a.session, true)
+		if res.StatusCode != 201 {
+			t.Fatalf("%s: %d %s", name, res.StatusCode, raw)
+		}
+		for _, secret := range []string{"s3cret-ext", "ghp_s3cret", role} {
+			if strings.Contains(string(raw), secret) {
+				t.Errorf("%s: the answer holds %q: %s", name, secret, raw)
+			}
+		}
+		var src map[string]any
+		if err := json.Unmarshal(raw, &src); err != nil {
+			t.Fatal(err)
+		}
+		id := src["id"].(string)
+		if src["kind"] != in["kind"] || src["verified"] != false || src["verification"] != nil || res.Header.Get("Location") != "/api/v1/sources/"+id {
+			t.Errorf("%s: new source %v", name, src)
+		}
+		a.want(409, "conflict")(a.call("POST", "/api/v1/sources", in))
+		// No DNS record is asked for: the scan is queued at once.
+		scan := a.want(202, "")(a.call("POST", "/api/v1/sources/"+id+"/scans", nil))
+		if scan["status"] != "queued" || scan["source_id"] != id {
+			t.Errorf("%s: queued scan %v", name, scan)
+		}
+		// Verifying is for domains.
+		a.want(400, "invalid")(a.call("POST", "/api/v1/sources/"+id+"/verify", nil))
+		if _, raw := a.exchange("GET", "/api/v1/sources/"+id, nil, a.session, false); strings.Contains(string(raw), "s3cret") {
+			t.Errorf("%s: the source holds a secret: %s", name, raw)
+		}
+	}
+	if list := items(a.want(200, "")(a.call("GET", "/api/v1/sources", nil))); names(list, "ref") != "123456789012,github.com/acme" &&
+		names(list, "ref") != "github.com/acme,123456789012" {
+		t.Errorf("sources: %v", list)
+	}
+	if strings.Contains(a.logs.String(), "s3cret") {
+		t.Error("a credential was logged")
 	}
 }

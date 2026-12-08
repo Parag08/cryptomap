@@ -97,6 +97,17 @@ jobs:
           curl -fsSk https://localhost/ | grep -q 'Find vulnerabilities'
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/metrics)" = 401
           test "$(docker compose exec -T cryptomap id -u)" != 0
+      # W3-07: the image carries the pinned Semgrep, and a code scan runs in
+      # the container as it is deployed (non-root, read-only filesystem).
+      - name: The image scans code with the pinned Semgrep
+        run: |
+          pinned=$(sed -n 's/^ARG SEMGREP_VERSION=//p' deploy/docker/Dockerfile)
+          test -n "$pinned" && grep -q "pip install semgrep==$pinned" .github/workflows/ci.yml
+          test "$(docker compose exec -T cryptomap semgrep --version)" = "$pinned"
+          docker compose exec -T cryptomap git --version
+          docker compose cp test/semgrep/testdata cryptomap:/tmp/sample
+          docker compose exec -T cryptomap cryptomap scan repo /tmp/sample --db=false --format json > code.json
+          jq -e '.scan.target_kind == "repo" and (.findings | length) > 100 and (.errors | length) == 0' code.json
       - name: The server path works without building
         run: docker compose up -d --no-build --wait
       - if: failure()

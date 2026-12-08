@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -190,7 +191,7 @@ func TestDashboardSources(t *testing.T) {
 	a := newAPI(t)
 
 	// Add a domain: the page that follows shows the TXT record to publish.
-	res := a.submit("/sources", url.Values{"domain": {" Example.COM. "}, "name": {"Main site"}})
+	res := a.submit("/sources", url.Values{"kind": {"domain"}, "ref": {" Example.COM. "}, "name": {"Main site"}})
 	loc := res.Header.Get("Location")
 	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/sources/") {
 		t.Fatalf("add domain: %d %q", res.StatusCode, loc)
@@ -214,15 +215,17 @@ func TestDashboardSources(t *testing.T) {
 		status int
 		want   string
 	}{
-		"duplicate":    {url.Values{"domain": {"example.com"}}, 409, "already one of your sources"},
-		"not a domain": {url.Values{"domain": {"not a domain"}, "name": {"Typed"}}, 400, "domain"},
-		"empty":        {url.Values{}, 400, "domain"},
+		"duplicate":    {url.Values{"kind": {"domain"}, "ref": {"example.com"}}, 409, "already one of your sources"},
+		"not a domain": {url.Values{"kind": {"domain"}, "ref": {"not a domain"}, "name": {"Typed"}}, 400, "domain"},
+		"empty":        {url.Values{"kind": {"domain"}}, 400, "domain"},
+		"no kind":      {url.Values{"ref": {"example.org"}}, 400, "Choose what to add"},
+		"unknown kind": {url.Values{"kind": {"ldap"}, "ref": {"example.org"}}, 400, "Choose what to add"},
 	} {
 		doc := a.parse(a.submit("/sources", tc.form), name, tc.status)
 		if got := text(doc, "[role='alert']"); !strings.Contains(got, tc.want) {
 			t.Errorf("%s: error %q", name, got)
 		}
-		if got, _ := doc.Find("#domain").Attr("value"); got != tc.form.Get("domain") {
+		if got, _ := doc.Find("#domain").Attr("value"); got != tc.form.Get("ref") {
 			t.Errorf("%s: the domain field lost %q", name, got)
 		}
 		if doc.Find("#sources tbody tr").Length() != 1 {
@@ -630,7 +633,7 @@ func TestDashboardNeedsSessionAndCSRF(t *testing.T) {
 		}
 	}
 	// A form without the token changes nothing.
-	req := httptest.NewRequest(http.MethodPost, "/sources", strings.NewReader("domain=evil.example"))
+	req := httptest.NewRequest(http.MethodPost, "/sources", strings.NewReader("kind=domain&ref=evil.example"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(requestCookie(a.session.Name, a.session.Value))
 	if res := a.do(req); res.StatusCode != http.StatusForbidden {
@@ -665,5 +668,122 @@ func TestDashboardInternalError(t *testing.T) {
 	}
 	if !strings.Contains(inner.logs.String(), "password authentication failed") {
 		t.Error("the cause was not logged")
+	}
+}
+
+// W3-07 "Done when": an AWS account and a GitHub organization can be added
+// and scanned from the dashboard.
+func TestDashboardAWSAndGitHubSources(t *testing.T) {
+	a := newAPI(t)
+	const role = "arn:aws:iam::123456789012:role/cryptomap-readonly"
+
+	// The Sources page links the policy to attach to the role, and serves it.
+	doc := a.page("/sources", 200)
+	href, _ := doc.Find("section[aria-labelledby='add-aws'] a").Attr("href")
+	res := a.get(href, true, a.session)
+	policy := body2(t, res)
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/json" || !json.Valid([]byte(policy)) ||
+		!strings.Contains(policy, "kms:ListKeys") {
+		t.Fatalf("policy at %q: %d %s", href, res.StatusCode, policy)
+	}
+	if res := a.get(href, true); res.StatusCode == 200 {
+		t.Error("the policy is served without a session")
+	}
+
+	// Refusals are shown in the AWS form, with what was typed but not the secret.
+	for name, tc := range map[string]struct {
+		form   url.Values
+		status int
+		want   string
+	}{
+		"bad account": {url.Values{"kind": {"aws"}, "ref": {"1234"}, "role_arn": {role}, "external_id": {"s3cret-ext"}}, 400, "12 digits"},
+		"bad role":    {url.Values{"kind": {"aws"}, "ref": {"123456789012"}, "role_arn": {"cryptomap"}, "external_id": {"s3cret-ext"}}, 400, "role ARN"},
+		"no id":       {url.Values{"kind": {"aws"}, "ref": {"123456789012"}, "role_arn": {role}}, 400, "external id"},
+	} {
+		doc := a.parse(a.submit("/sources", tc.form), name, tc.status)
+		if got := text(doc, "section[aria-labelledby='add-aws'] [role='alert']"); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: error %q", name, got)
+		}
+		if doc.Find("[role='alert']").Length() != 1 {
+			t.Errorf("%s: the error is shown in more than one form", name)
+		}
+		if got, _ := doc.Find("#aws-account").Attr("value"); got != tc.form.Get("ref") {
+			t.Errorf("%s: the account field lost %q", name, got)
+		}
+		if got, _ := doc.Find("#aws-role").Attr("value"); got != tc.form.Get("role_arn") {
+			t.Errorf("%s: the role field lost %q", name, got)
+		}
+		html, _ := doc.Html()
+		if strings.Contains(html, "s3cret-ext") {
+			t.Errorf("%s: the external id was sent back", name)
+		}
+		if got, _ := doc.Find("#domain").Attr("value"); got != "" {
+			t.Errorf("%s: the domain form was filled with %q", name, got)
+		}
+	}
+
+	// Add the account: its page offers a scan at once, with no DNS record.
+	res = a.submit("/sources", url.Values{"kind": {"aws"}, "ref": {"123456789012"}, "role_arn": {role}, "external_id": {"s3cret-ext"}, "name": {"Production"}})
+	loc := res.Header.Get("Location")
+	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/sources/") {
+		t.Fatalf("add AWS account: %d %q", res.StatusCode, loc)
+	}
+	doc = a.page(loc, 200)
+	if text(doc, "h1") != "Production" || !strings.Contains(text(doc, ".notice"), "You can scan it now") ||
+		doc.Find("#txt-record").Length() != 0 || doc.Find("form[action$='/verify']").Length() != 0 || doc.Find("form[action$='/scans'] button").Length() != 1 {
+		t.Errorf("AWS source page: h1 %q, notice %q", text(doc, "h1"), text(doc, ".notice"))
+	}
+	html, _ := doc.Html()
+	if strings.Contains(html, "s3cret-ext") || strings.Contains(html, role) {
+		t.Error("the source page shows the credentials")
+	}
+	awsPath, _, _ := strings.Cut(loc, "?")
+	res = a.submit(awsPath+"/scans", nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("scan AWS: %d", res.StatusCode)
+	}
+	if rows := texts(a.page(res.Header.Get("Location"), 200), "#runs tbody tr"); len(rows) != 1 || !strings.Contains(rows[0], "queued") {
+		t.Errorf("AWS history after a scan: %v", rows)
+	}
+	doc = a.parse(a.submit("/sources", url.Values{"kind": {"aws"}, "ref": {"123456789012"}, "role_arn": {role}, "external_id": {"other-ext"}}), "duplicate", 409)
+	if got := text(doc, "section[aria-labelledby='add-aws'] [role='alert']"); !strings.Contains(got, "already one of your sources") {
+		t.Errorf("duplicate account: %q", got)
+	}
+
+	// A GitHub organization, the same way. A local path is refused.
+	doc = a.parse(a.submit("/sources", url.Values{"kind": {"repo"}, "ref": {"/etc"}, "token": {"ghp_s3cret"}}), "local path", 400)
+	if got := text(doc, "section[aria-labelledby='add-github'] [role='alert']"); !strings.Contains(got, "github.com/<org>") {
+		t.Errorf("local path: %q", got)
+	}
+	if html, _ := doc.Html(); strings.Contains(html, "ghp_s3cret") {
+		t.Error("the token was sent back")
+	}
+	res = a.submit("/sources", url.Values{"kind": {"repo"}, "ref": {"github.com/acme"}, "token": {"ghp_s3cret"}})
+	loc = res.Header.Get("Location")
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add GitHub organization: %d", res.StatusCode)
+	}
+	doc = a.page(loc, 200)
+	if text(doc, "h1") != "github.com/acme" || doc.Find("form[action$='/scans'] button").Length() != 1 {
+		t.Errorf("GitHub source page: h1 %q", text(doc, "h1"))
+	}
+	if html, _ := doc.Html(); strings.Contains(html, "ghp_s3cret") {
+		t.Error("the source page shows the token")
+	}
+	repoPath, _, _ := strings.Cut(loc, "?")
+	res = a.submit(repoPath+"/scans", nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("scan GitHub: %d", res.StatusCode)
+	}
+	if rows := texts(a.page(res.Header.Get("Location"), 200), "#runs tbody tr"); len(rows) != 1 || !strings.Contains(rows[0], "queued") {
+		t.Errorf("GitHub history after a scan: %v", rows)
+	}
+
+	rows := texts(a.page("/sources", 200), "#sources tbody tr")
+	if len(rows) != 2 || !strings.Contains(rows[0], "AWS account") || !strings.Contains(rows[0], "by its credentials") || !strings.Contains(rows[1], "Code") {
+		t.Errorf("sources table: %v", rows)
+	}
+	if a.logs.Len() > 0 && (strings.Contains(a.logs.String(), "s3cret-ext") || strings.Contains(a.logs.String(), "ghp_s3cret")) {
+		t.Error("a credential was logged")
 	}
 }

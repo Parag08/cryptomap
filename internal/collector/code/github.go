@@ -45,12 +45,12 @@ func (c *Collector) githubRef(ref string) (org, repo string, ok bool, err error)
 }
 
 // listRepos returns the names of the repositories of org the token can see.
-func (c *Collector) listRepos(ctx context.Context, org string) ([]string, error) {
+func (c *Collector) listRepos(ctx context.Context, org, token string) ([]string, error) {
 	var names []string
 	for page := 1; ; page++ {
 		u := strings.TrimSuffix(c.cfg.GitHubAPIURL, "/") + "/orgs/" + url.PathEscape(org) + "/repos?per_page=" +
 			strconv.Itoa(githubPageSize) + "&page=" + strconv.Itoa(page)
-		batch, err := c.reposPage(ctx, u)
+		batch, err := c.reposPage(ctx, u, token)
 		if err != nil {
 			return nil, fmt.Errorf("list the repositories of %s: %w", org, err)
 		}
@@ -70,7 +70,7 @@ type githubRepo struct {
 	Name string `json:"name"`
 }
 
-func (c *Collector) reposPage(ctx context.Context, u string) ([]githubRepo, error) {
+func (c *Collector) reposPage(ctx context.Context, u, token string) ([]githubRepo, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.GitHubAPITimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -81,7 +81,7 @@ func (c *Collector) reposPage(ctx context.Context, u string) ([]githubRepo, erro
 	if c.userAgent != "" {
 		req.Header.Set("User-Agent", c.userAgent)
 	}
-	if token := c.cfg.GitHubToken.Reveal(); token != "" {
+	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.http.Do(req)

@@ -53,8 +53,20 @@ type Retention interface {
 type Deps struct {
 	Runs Runs
 	// Domain scans a domain source. Its collectors come from the collector registry.
-	Domain    Scanner
+	Domain Scanner
+	// AWS and Repo scan the sources reached through a connector; Targets
+	// builds their targets from the stored credentials. All three are nil on
+	// a server without connectors, which then has no scan.aws and scan.repo
+	// workers.
+	AWS       Scanner
+	Repo      Scanner
+	Targets   Targets
 	Retention Retention
+}
+
+// Targets builds the scan target of a connected source (service.Connectors).
+type Targets interface {
+	Target(ctx context.Context, src model.Source) (collector.Target, error)
 }
 
 // Queue queues jobs and, when it has workers, runs them.
@@ -85,6 +97,19 @@ func New(pool *pgxpool.Pool, cfg Config, d Deps, log *slog.Logger) (*Queue, erro
 		workers := river.NewWorkers()
 		if err := river.AddWorkerSafely(workers, &scanDomainWorker{runs: d.Runs, scanner: d.Domain, ports: cfg.Ports, timeout: cfg.ScanTimeout}); err != nil {
 			return nil, fmt.Errorf("register the %s worker: %w", KindScanDomain, err)
+		}
+		if d.Targets != nil {
+			if d.AWS == nil || d.Repo == nil {
+				return nil, errors.New("connected sources need both the AWS and the repository scanner")
+			}
+			aws := &scanAWSWorker{connected: connected{runs: d.Runs, scanner: d.AWS, targets: d.Targets, kind: service.KindAWS, timeout: cfg.ScanTimeout}}
+			if err := river.AddWorkerSafely(workers, aws); err != nil {
+				return nil, fmt.Errorf("register the %s worker: %w", KindScanAWS, err)
+			}
+			repo := &scanRepoWorker{connected: connected{runs: d.Runs, scanner: d.Repo, targets: d.Targets, kind: service.KindRepo, timeout: cfg.ScanTimeout}}
+			if err := river.AddWorkerSafely(workers, repo); err != nil {
+				return nil, fmt.Errorf("register the %s worker: %w", KindScanRepo, err)
+			}
 		}
 		if err := river.AddWorkerSafely(workers, &retentionWorker{job: d.Retention, timeout: cfg.ScanTimeout}); err != nil {
 			return nil, fmt.Errorf("register the %s worker: %w", KindRetention, err)
@@ -134,14 +159,25 @@ func (q *Queue) Stop(ctx context.Context) error {
 	return nil
 }
 
-// EnqueueDomainScan queues a scan of a domain source and returns its run.
-// The scan runs only if the source's ownership is verified by then.
-func (q *Queue) EnqueueDomainScan(ctx context.Context, orgID, sourceID uuid.UUID) (model.ScanRun, error) {
+// EnqueueScan queues a scan of a source of the given kind and returns its
+// run. A domain scan runs only if the source's ownership is verified by then.
+func (q *Queue) EnqueueScan(ctx context.Context, orgID, sourceID uuid.UUID, kind string) (model.ScanRun, error) {
+	var args func(runID uuid.UUID) river.JobArgs
+	switch kind {
+	case service.KindDomain:
+		args = func(id uuid.UUID) river.JobArgs { return ScanDomainArgs{OrgID: orgID, RunID: id} }
+	case service.KindAWS:
+		args = func(id uuid.UUID) river.JobArgs { return ScanAWSArgs{OrgID: orgID, RunID: id} }
+	case service.KindRepo:
+		args = func(id uuid.UUID) river.JobArgs { return ScanRepoArgs{OrgID: orgID, RunID: id} }
+	default:
+		return model.ScanRun{}, fmt.Errorf("%w: no scan job for a %s source", store.ErrInvalid, kind)
+	}
 	run, err := q.runs.Create(ctx, orgID, sourceID)
 	if err != nil {
 		return model.ScanRun{}, err
 	}
-	if _, err := q.client.Insert(ctx, ScanDomainArgs{OrgID: orgID, RunID: run.ID}, nil); err != nil {
+	if _, err := q.client.Insert(ctx, args(run.ID), nil); err != nil {
 		err = fmt.Errorf("queue scan run %s: %w", run.ID, err)
 		// Without a job the run would stay queued for ever.
 		if abandonErr := q.runs.Abandon(context.WithoutCancel(ctx), orgID, run.ID, "the scan could not be queued"); abandonErr != nil {
@@ -155,6 +191,8 @@ func (q *Queue) EnqueueDomainScan(ctx context.Context, orgID, sourceID uuid.UUID
 // Job kinds, as stored in river_job.
 const (
 	KindScanDomain = "scan.domain"
+	KindScanAWS    = "scan.aws"
+	KindScanRepo   = "scan.repo"
 	KindRetention  = "maintenance.retention"
 )
 
@@ -166,6 +204,25 @@ type ScanDomainArgs struct {
 
 // Kind implements river.JobArgs.
 func (ScanDomainArgs) Kind() string { return KindScanDomain }
+
+// ScanAWSArgs is the scan.aws job. The role to assume is read from the
+// source's encrypted credentials when the job runs, never queued.
+type ScanAWSArgs struct {
+	OrgID uuid.UUID `json:"org_id"`
+	RunID uuid.UUID `json:"run_id"`
+}
+
+// Kind implements river.JobArgs.
+func (ScanAWSArgs) Kind() string { return KindScanAWS }
+
+// ScanRepoArgs is the scan.repo job; the GitHub token is read when it runs.
+type ScanRepoArgs struct {
+	OrgID uuid.UUID `json:"org_id"`
+	RunID uuid.UUID `json:"run_id"`
+}
+
+// Kind implements river.JobArgs.
+func (ScanRepoArgs) Kind() string { return KindScanRepo }
 
 type scanDomainWorker struct {
 	river.WorkerDefaults[ScanDomainArgs]
@@ -179,8 +236,8 @@ func (w *scanDomainWorker) Timeout(*river.Job[ScanDomainArgs]) time.Duration { r
 
 func (w *scanDomainWorker) Work(ctx context.Context, job *river.Job[ScanDomainArgs]) error {
 	a := job.Args
-	_, err := w.runs.Execute(ctx, a.OrgID, a.RunID, func(ctx context.Context, src model.Source, ov service.ScanOverrides) (service.ScanResult, error) {
-		if src.Kind != string(collector.TargetDomain) {
+	return execute(ctx, w.runs, a.OrgID, a.RunID, job.Attempt, job.MaxAttempts, func(ctx context.Context, src model.Source, ov service.ScanOverrides) (service.ScanResult, error) {
+		if src.Kind != service.KindDomain {
 			return service.ScanResult{}, fmt.Errorf("source %s is a %s, not a domain", src.ID, src.Kind)
 		}
 		// In server mode the proof of ownership is the source's verification.
@@ -189,20 +246,69 @@ func (w *scanDomainWorker) Work(ctx context.Context, job *river.Job[ScanDomainAr
 			Params: map[string]string{collector.ParamPorts: w.ports, collector.ParamDiscover: "true"},
 		}, ov)
 	})
+}
+
+// execute runs one attempt of a scan job and maps its outcome to river's.
+func execute(ctx context.Context, runs Runs, orgID, runID uuid.UUID, attempt, maxAttempts int, scan service.ScanFunc) error {
+	_, err := runs.Execute(ctx, orgID, runID, scan)
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, service.ErrScanFailed), errors.Is(err, store.ErrNotFound):
 		// The run is finished as failed, or gone: another attempt cannot help.
 		return river.JobCancel(err)
-	case job.Attempt >= job.MaxAttempts:
+	case attempt >= maxAttempts:
 		// The last attempt: do not leave the run running for ever.
-		reason := fmt.Sprintf("gave up after %d attempts: %v", job.Attempt, err)
-		if abandonErr := w.runs.Abandon(context.WithoutCancel(ctx), a.OrgID, a.RunID, reason); abandonErr != nil {
+		reason := fmt.Sprintf("gave up after %d attempts: %v", attempt, err)
+		if abandonErr := runs.Abandon(context.WithoutCancel(ctx), orgID, runID, reason); abandonErr != nil {
 			return errors.Join(err, abandonErr)
 		}
 	}
 	return err
+}
+
+// connected is the work shared by the scan.aws and scan.repo workers.
+type connected struct {
+	runs    Runs
+	scanner Scanner
+	targets Targets
+	kind    string
+	timeout time.Duration
+}
+
+func (c connected) work(ctx context.Context, orgID, runID uuid.UUID, attempt, maxAttempts int) error {
+	return execute(ctx, c.runs, orgID, runID, attempt, maxAttempts, func(ctx context.Context, src model.Source, ov service.ScanOverrides) (service.ScanResult, error) {
+		if src.Kind != c.kind {
+			return service.ScanResult{}, fmt.Errorf("source %s is a %s source, not %s", src.ID, src.Kind, c.kind)
+		}
+		t, err := c.targets.Target(ctx, src)
+		if err != nil {
+			return service.ScanResult{}, err
+		}
+		return c.scanner.RunWith(ctx, t, ov)
+	})
+}
+
+type scanAWSWorker struct {
+	river.WorkerDefaults[ScanAWSArgs]
+	connected
+}
+
+func (w *scanAWSWorker) Timeout(*river.Job[ScanAWSArgs]) time.Duration { return w.timeout }
+
+func (w *scanAWSWorker) Work(ctx context.Context, job *river.Job[ScanAWSArgs]) error {
+	return w.work(ctx, job.Args.OrgID, job.Args.RunID, job.Attempt, job.MaxAttempts)
+}
+
+type scanRepoWorker struct {
+	river.WorkerDefaults[ScanRepoArgs]
+	connected
+}
+
+func (w *scanRepoWorker) Timeout(*river.Job[ScanRepoArgs]) time.Duration { return w.timeout }
+
+func (w *scanRepoWorker) Work(ctx context.Context, job *river.Job[ScanRepoArgs]) error {
+	return w.work(ctx, job.Args.OrgID, job.Args.RunID, job.Attempt, job.MaxAttempts)
 }
 
 // RetentionArgs is the periodic maintenance.retention job.
