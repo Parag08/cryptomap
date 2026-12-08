@@ -177,10 +177,11 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 	var (
 		db   config.Database
 		jobs config.Jobs
+		ov   config.Overview
 	)
 	if f.db {
 		// Loaded before the scan, so a missing URL fails before the first connection.
-		if err := config.Load(src, &db, &jobs); err != nil {
+		if err := config.Load(src, &db, &jobs, &ov); err != nil {
 			return fmt.Errorf("--db: %w", err)
 		}
 	}
@@ -242,7 +243,8 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 		// A scan of listed hosts, chosen ports or the root alone says nothing
 		// about the rest of the domain.
 		limited := f.hostsFile != "" || cmd.Flags().Changed("ports") || !f.discover
-		res, err = scanIntoDatabase(ctx, db, versions, log, svc, target, limited)
+		sizes := service.ReadinessConfig{TopFindings: ov.TopFindings, TrendRuns: ov.TrendRuns}
+		res, err = scanIntoDatabase(ctx, db, versions, sizes, engine, log, svc, target, limited)
 	} else {
 		res, err = svc.Run(ctx, target)
 	}
@@ -266,8 +268,9 @@ func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
 
 // scanIntoDatabase runs the scan as a scan run of the organization's source
 // for the domain. A scan that ran is returned even when its run was stored
-// as failed (nothing answered), so the report is still printed.
-func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsConfig, log *slog.Logger, svc *service.Scan, target collector.Target, limited bool) (service.ScanResult, error) {
+// as failed (nothing answered), so the report is still printed. A run that
+// completes also stores the readiness scores, as a run on the server does.
+func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsConfig, sizes service.ReadinessConfig, scoring service.Scoring, log *slog.Logger, svc *service.Scan, target collector.Target, limited bool) (service.ScanResult, error) {
 	pool, err := postgres.Open(ctx, db.URL.Reveal())
 	if err != nil {
 		return service.ScanResult{}, fmt.Errorf("--db (use --db=false to scan without storing): %w", err)
@@ -280,7 +283,12 @@ func scanIntoDatabase(ctx context.Context, db config.Database, cfg service.RunsC
 	if len(orgs) != 1 {
 		return service.ScanResult{}, fmt.Errorf("--db: the database holds %d organizations; storing a scan from the command line needs exactly one", len(orgs))
 	}
-	runs := service.NewScanRuns(postgres.NewStore(pool), log, cfg, time.Now)
+	st := postgres.NewStore(pool)
+	scores, err := service.NewReadiness(st, scoring, sizes, time.Now)
+	if err != nil {
+		return service.ScanResult{}, fmt.Errorf("--db: %w", err)
+	}
+	runs := service.NewScanRuns(st, log, cfg, time.Now).WithReadiness(scores)
 	source, err := runs.EnsureSource(ctx, orgs[0], string(target.Kind), target.Ref)
 	if err != nil {
 		return service.ScanResult{}, fmt.Errorf("--db: %w", err)

@@ -47,45 +47,53 @@ func newLogger(w io.Writer, level string) (*slog.Logger, error) {
 // newJobQueue builds the job queue and the scan stack its workers run:
 // the collectors the registry lists for a domain, subdomain discovery, and
 // the classification and risk data.
-func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, gen config.General, scan config.Scan, rk config.Risk, jc config.Jobs, retentionDays int) (*jobs.Queue, error) {
+//
+// It also returns the readiness scores, which the workers store after each
+// run and the Overview reads: both must score with the same data files.
+func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, gen config.General, scan config.Scan, rk config.Risk, jc config.Jobs, ov config.Overview, retentionDays int) (*jobs.Queue, *service.Readiness, error) {
 	fsys := data.FS(gen.DataDir)
 	reg, err := classify.Load(fsys, log)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	engine, err := pipeline.New(fsys, reg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	collectors, err := collector.For(collector.TargetDomain, collector.Deps{Scan: scan, Algorithms: reg, Logger: log})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	discoverer, err := discover.New(scan)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	st := postgres.NewStore(pool)
 	retention, err := service.NewRetention(st, retentionDays, log)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	scores, err := service.NewReadiness(st, engine, service.ReadinessConfig{TopFindings: ov.TopFindings, TrendRuns: ov.TrendRuns}, time.Now)
+	if err != nil {
+		return nil, nil, err
 	}
 	ports := make([]string, len(scan.Ports))
 	for i, p := range scan.Ports {
 		ports[i] = strconv.Itoa(p)
 	}
-	return jobs.New(pool, jobs.Config{
+	queue, err := jobs.New(pool, jobs.Config{
 		Workers: workers, Concurrency: jc.WorkerConcurrency, ScanTimeout: jc.ScanTimeout, ScanMaxAttempts: jc.ScanMaxAttempts,
 		RescueAfter: jc.RescueAfter, RetentionInterval: jc.RetentionInterval, Ports: strings.Join(ports, ","),
 	}, jobs.Deps{
 		Runs: service.NewScanRuns(st, log, service.RunsConfig{
 			RegistryVersion: reg.Version(), RulesVersion: engine.RulesVersion(), MaxStoredErrors: jc.MaxStoredErrors,
-		}, time.Now),
+		}, time.Now).WithReadiness(scores),
 		Domain: service.NewScan(collectors, engine, log,
 			service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}, time.Now).
 			WithDiscovery(discoverer),
 		Retention: retention,
 	}, log)
+	return queue, scores, err
 }
 
 func newServeCmd() *cobra.Command {
@@ -112,8 +120,9 @@ func newServeCmd() *cobra.Command {
 				sc  config.Scan
 				rk  config.Risk
 				jc  config.Jobs
+				ov  config.Overview
 			)
-			if err := config.Load(src, &gen, &db, &srv, &ac, &sc, &rk, &jc); err != nil {
+			if err := config.Load(src, &gen, &db, &srv, &ac, &sc, &rk, &jc, &ov); err != nil {
 				return err
 			}
 			log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
@@ -150,7 +159,7 @@ func newServeCmd() *cobra.Command {
 				MaxConcurrentHashes: ac.MaxConcurrentHashes,
 				Hash:                params,
 			}, time.Now)
-			queue, err := newJobQueue(pool, log, workers, gen, sc, rk, jc, srv.ObservationRetentionDays)
+			queue, scores, err := newJobQueue(pool, log, workers, gen, sc, rk, jc, ov, srv.ObservationRetentionDays)
 			if err != nil {
 				return err
 			}
@@ -164,9 +173,10 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			sources := service.NewSources(st, queue, resolver, log, time.Now)
-			api := &httpapi.API{Sources: sources, Inventory: inventory, Logger: log}
-			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Logger: log, Now: time.Now}
+			api := &httpapi.API{Sources: sources, Inventory: inventory, Readiness: scores, Logger: log}
+			dashboard := &httpapi.Dashboard{Sources: sources, Inventory: inventory, Readiness: scores, Logger: log, Now: time.Now}
 			handler := httpapi.New(httpapi.Options{
+				Home: dashboard.Overview,
 				App: func(r chi.Router) {
 					api.Routes(r)
 					dashboard.Routes(r)

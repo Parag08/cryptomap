@@ -229,3 +229,73 @@ func toAssetDetailJSON(d service.AssetDetail) assetDetailJSON {
 	}
 	return out
 }
+
+// scoreJSON is the pair of readiness scores of one scope.
+type scoreJSON struct {
+	Readiness  float64 `json:"readiness"`
+	Achievable float64 `json:"readiness_achievable"`
+	Assets     int     `json:"assets"`
+	Blocked    int     `json:"blocked_findings"`
+}
+
+func toScoreJSON(s *service.Score) *scoreJSON {
+	if s == nil {
+		return nil
+	}
+	return &scoreJSON{Readiness: s.Readiness, Achievable: s.Achievable, Assets: s.Assets, Blocked: s.Blocked}
+}
+
+type sourceScoreJSON struct {
+	Source sourceJSON `json:"source"`
+	Score  *scoreJSON `json:"score"` // null: the source has no asset with cryptography
+}
+
+type surfaceScoreJSON struct {
+	Surface string    `json:"surface"`
+	Score   scoreJSON `json:"score"`
+}
+
+type trendPointJSON struct {
+	At         time.Time `json:"at"`
+	Readiness  float64   `json:"readiness"`
+	Achievable float64   `json:"readiness_achievable"`
+}
+
+type summaryJSON struct {
+	Score        *scoreJSON             `json:"score"` // null: nothing scored yet
+	Assets       int                    `json:"assets"`
+	OpenFindings int                    `json:"open_findings"`
+	Statuses     map[string]int         `json:"statuses"`
+	Sources      []sourceScoreJSON      `json:"sources"`
+	Surfaces     []surfaceScoreJSON     `json:"surfaces"`
+	Priorities   []findingWithAssetJSON `json:"priorities"`
+	QuickWins    []findingWithAssetJSON `json:"quick_wins"`
+	Trend        []trendPointJSON       `json:"trend"`
+}
+
+func toSummaryJSON(s service.Summary) summaryJSON {
+	out := summaryJSON{
+		Score: toScoreJSON(s.Score), Assets: s.Assets, OpenFindings: s.OpenFindings, Statuses: map[string]int{},
+		Sources: []sourceScoreJSON{}, Surfaces: []surfaceScoreJSON{},
+		Priorities: []findingWithAssetJSON{}, QuickWins: []findingWithAssetJSON{}, Trend: []trendPointJSON{},
+	}
+	for status, n := range s.Statuses {
+		out.Statuses[string(status)] = n
+	}
+	for _, src := range s.Sources {
+		out.Sources = append(out.Sources, sourceScoreJSON{Source: toSourceJSON(src.Source), Score: toScoreJSON(src.Score)})
+	}
+	for _, sf := range s.Surfaces {
+		out.Surfaces = append(out.Surfaces, surfaceScoreJSON{Surface: sf.Surface, Score: *toScoreJSON(&sf.Score)})
+	}
+	for _, f := range s.Priorities {
+		out.Priorities = append(out.Priorities, toFindingWithAssetJSON(f))
+	}
+	for _, f := range s.QuickWins {
+		out.QuickWins = append(out.QuickWins, toFindingWithAssetJSON(f))
+	}
+	for _, p := range s.Trend {
+		out.Trend = append(out.Trend, trendPointJSON{At: p.At.UTC(), Readiness: p.Readiness, Achievable: p.Achievable})
+	}
+	return out
+}

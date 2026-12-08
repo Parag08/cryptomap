@@ -40,6 +40,20 @@ func New(fsys fs.FS, reg *classify.Registry) (*Engine, error) {
 	return &Engine{normalizer: normalize.New(reg, m.Confidence(risk.EvidenceLive)), risk: m, rules: rules}, nil
 }
 
+// ReadinessWeight is the weight of an asset in the readiness score.
+func (e *Engine) ReadinessWeight(x model.Exposure) float64 { return e.risk.ReadinessWeight(x) }
+
+// RuleKind is the kind (inventory.KindPQ or inventory.KindHygiene) of a
+// finding rule, or "" for a rule that rules.yaml no longer has.
+func (e *Engine) RuleKind(ruleID string) string {
+	for _, r := range e.rules.Rules() {
+		if r.ID == ruleID {
+			return r.Kind
+		}
+	}
+	return ""
+}
+
 // Build normalizes, correlates, evaluates the finding rules and scores. An
 // observation that cannot be normalized is reported in the returned errors
 // and skipped; the rest still count.

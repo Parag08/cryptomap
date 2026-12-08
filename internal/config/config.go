@@ -25,6 +25,7 @@ type Config struct {
 	AWS      AWS
 	Code     Code
 	Risk     Risk
+	Overview Overview
 }
 
 // General applies to every command.
@@ -59,6 +60,13 @@ type Server struct {
 	ObservationRetentionDays int       `env:"CRYPTOMAP_OBSERVATION_RETENTION_DAYS" min:"1"`
 	APIPageSize              int       `env:"CRYPTOMAP_API_PAGE_SIZE" min:"1"`
 	APIMaxPageSize           int       `env:"CRYPTOMAP_API_MAX_PAGE_SIZE" min:"1"`
+}
+
+// Overview sizes the readiness summary, needed by `serve` and by a scan
+// that stores its result.
+type Overview struct {
+	TopFindings int `env:"CRYPTOMAP_OVERVIEW_TOP_FINDINGS" min:"1"`
+	TrendRuns   int `env:"CRYPTOMAP_OVERVIEW_TREND_RUNS" min:"2"`
 }
 
 // Auth is the password policy, needed by `serve` and `admin`.

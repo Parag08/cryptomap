@@ -46,6 +46,21 @@ type ScanRuns struct {
 	log   *slog.Logger
 	cfg   RunsConfig
 	now   func() time.Time
+	snap  Snapshotter
+}
+
+// Snapshotter stores the readiness scores as they are after a scan run.
+// *Readiness implements it.
+type Snapshotter interface {
+	Snapshot(ctx context.Context, orgID, scanRunID uuid.UUID) error
+}
+
+// WithReadiness makes every run that completes (succeeded or partial) store
+// the readiness scores, which is what the trend reads. A failed run stores
+// none: it changed nothing.
+func (r *ScanRuns) WithReadiness(s Snapshotter) *ScanRuns {
+	r.snap = s
+	return r
 }
 
 // NewScanRuns returns the use case.
@@ -106,11 +121,14 @@ type ScanFunc func(ctx context.Context, src model.Source, ov ScanOverrides) (Sca
 // finishes the run. It can be called again for the same run, which is how a
 // run whose worker died is picked up: a run still running is scanned again
 // (results are upserts, so nothing is duplicated except raw observations),
-// and a finished one is returned as it is.
+// and a finished one is returned as it is, after its readiness scores are
+// stored again.
 //
 // The error wraps ErrScanFailed when the scan could not run and the run was
 // finished as failed. Any other error (a cancelled context, a store failure)
-// leaves the run running, to be tried again or given up with Abandon.
+// leaves the run running, to be tried again or given up with Abandon; only
+// a failure to store the readiness scores comes after the run is finished,
+// and trying again stores them.
 func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan ScanFunc) (model.ScanRun, error) {
 	run, err := r.store.ScanRun(ctx, orgID, runID)
 	if err != nil {
@@ -118,6 +136,13 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 	}
 	switch {
 	case run.Status.Finished():
+		// A run that finished but whose scores could not be stored comes
+		// back here; storing them again replaces the run's snapshot.
+		if run.Status != model.ScanFailed {
+			if err := r.snapshot(ctx, run); err != nil {
+				return run, err
+			}
+		}
 		return run, nil
 	case run.Status == model.ScanQueued:
 		if run, err = r.store.StartScanRun(ctx, orgID, runID, r.now()); err != nil {
@@ -160,7 +185,23 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 	if len(res.Errors) > 0 || res.Limited {
 		status = model.ScanPartial
 	}
-	return r.finish(ctx, run, store.FinishScan{Status: status, Counts: r.counts(res)})
+	done, err := r.finish(ctx, run, store.FinishScan{Status: status, Counts: r.counts(res)})
+	if err != nil {
+		return done, err
+	}
+	// After the run is finished, because finishing is what resolves the
+	// findings the run no longer saw, and the scores must show that.
+	return done, r.snapshot(ctx, done)
+}
+
+func (r *ScanRuns) snapshot(ctx context.Context, run model.ScanRun) error {
+	if r.snap == nil {
+		return nil
+	}
+	if err := r.snap.Snapshot(ctx, run.OrgID, run.ID); err != nil {
+		return fmt.Errorf("scan run %s: %w", run.ID, err)
+	}
+	return nil
 }
 
 // overrides loads the secrecy lifetimes set on the source and on its

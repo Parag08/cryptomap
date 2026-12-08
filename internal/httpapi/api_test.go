@@ -59,6 +59,7 @@ type api struct {
 	spec    routers.Router
 	session *http.Cookie
 	org     uuid.UUID
+	scores  *service.Readiness
 	// operations seen, for the every-endpoint check
 	seen map[string]bool
 }
@@ -92,8 +93,14 @@ func newAPI(t *testing.T) *api {
 			t.Fatal(err)
 		}
 		sources := service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now)
-		h := &httpapi.API{Sources: sources, Inventory: inv, Logger: o.Logger}
-		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Logger: o.Logger, Now: now}
+		scores, err := service.NewReadiness(st, testScoring{}, service.ReadinessConfig{TopFindings: 2, TrendRuns: 3}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.scores = scores
+		h := &httpapi.API{Sources: sources, Inventory: inv, Readiness: scores, Logger: o.Logger}
+		d := &httpapi.Dashboard{Sources: sources, Inventory: inv, Readiness: scores, Logger: o.Logger, Now: now}
+		o.Home = d.Overview
 		o.App = func(r chi.Router) {
 			h.Routes(r)
 			d.Routes(r)
@@ -771,6 +778,7 @@ func TestAPIEveryOperationIsContractTested(t *testing.T) {
 	until := time.Now().Add(time.Hour)
 	a.dns["new.example"] = nil
 	src := a.want(201, "")(a.call("POST", "/api/v1/sources", map[string]any{"kind": "domain", "ref": "new.example"}))
+	a.call("GET", "/api/v1/summary", nil)
 	a.call("GET", "/api/v1/sources", nil)
 	a.call("GET", "/api/v1/sources/"+s.source.String(), nil)
 	a.call("POST", "/api/v1/sources/"+src["id"].(string)+"/verify", nil)

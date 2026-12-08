@@ -44,11 +44,17 @@ type InventoryService interface {
 	AcceptFinding(ctx context.Context, orgID, findingID, actor uuid.UUID, note string, expiresAt time.Time) (service.FindingDetail, error)
 }
 
+// ReadinessService is the readiness scores use case (service.Readiness).
+type ReadinessService interface {
+	Summary(ctx context.Context, orgID uuid.UUID) (service.Summary, error)
+}
+
 // API is the JSON API (api/openapi.yaml). Handlers call the use cases and
 // never a store.
 type API struct {
 	Sources   SourceService
 	Inventory InventoryService
+	Readiness ReadinessService
 	Logger    *slog.Logger
 }
 
@@ -56,6 +62,7 @@ type API struct {
 // session and a CSRF token.
 func (a *API) Routes(r chi.Router) {
 	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/summary", a.summary)
 		r.Get("/sources", a.listSources)
 		r.Post("/sources", a.createSource)
 		r.Get("/sources/{id}", a.getSource)
@@ -480,4 +487,13 @@ func (a *API) acceptFinding(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) summary(w http.ResponseWriter, r *http.Request) {
+	sum, err := a.Readiness.Summary(r.Context(), org(r).OrgID)
+	if err != nil {
+		a.serviceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toSummaryJSON(sum))
 }
