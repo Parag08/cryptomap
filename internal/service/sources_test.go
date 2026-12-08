@@ -195,7 +195,7 @@ func TestSourcesVerifyByFile(t *testing.T) {
 		dnsErr  error
 		want    error
 	}{
-		"no file":                  {"", errors.New("answered 404"), nil, ErrNotVerified},
+		"no file":                  {"", errors.New("dial tcp 10.0.0.7:443: not a public address"), nil, ErrNotVerified},
 		"empty file":               {"", nil, nil, ErrNotVerified},
 		"another token":            {VerifyPrefix + "0000", nil, nil, ErrNotVerified},
 		"another organization's":   {VerifyRecord(theirs), nil, nil, ErrNotVerified},
@@ -207,6 +207,8 @@ func TestSourcesVerifyByFile(t *testing.T) {
 		files.body, files.err, dns.err = c.body, c.fileErr, c.dnsErr
 		if _, err := svc.Verify(ctx, org, src.ID); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
+		} else if c.fileErr != nil && strings.Contains(err.Error(), c.fileErr.Error()) {
+			t.Errorf("%s: the reason the file was not read is shown to the user: %v", name, err)
 		}
 		if got, _ := svc.Get(ctx, org, src.ID); got.VerifiedAt != nil || got.VerifiedBy != "" {
 			t.Fatalf("%s verified the source", name)

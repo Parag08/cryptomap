@@ -221,8 +221,11 @@ func (s *Sources) proof(ctx context.Context, src model.Source, want string) (str
 		// The record may be there: the owner can try again.
 		return "", fmt.Errorf("%w: TXT records of %s: %w", ErrLookup, src.Ref, dnsErr)
 	case fileErr != nil:
-		return "", fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear), and no file at %s: %w",
-			ErrNotVerified, want, src.Ref, VerifyFileURL(src), fileErr)
+		// The reason can name the address the server's resolver returned,
+		// which is not the user's to see: it is logged, not shown.
+		s.log.InfoContext(ctx, "ownership file not read", "org", src.OrgID, "source", src.ID, "ref", src.Ref, "error", fileErr)
+		return "", fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear), and no file at %s",
+			ErrNotVerified, want, src.Ref, VerifyFileURL(src))
 	}
 	return "", fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear), and the file at %s holds something else",
 		ErrNotVerified, want, src.Ref, VerifyFileURL(src))
