@@ -1,0 +1,327 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Parag08/cryptomap/data"
+	"github.com/Parag08/cryptomap/internal/collector"
+	_ "github.com/Parag08/cryptomap/internal/collector/all" // registers the collectors
+	"github.com/Parag08/cryptomap/internal/config"
+	"github.com/Parag08/cryptomap/internal/core/classify"
+	"github.com/Parag08/cryptomap/internal/core/pipeline"
+	"github.com/Parag08/cryptomap/internal/export"
+	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/service"
+)
+
+// exitFindings is the exit code of a scan that ran and found something
+// --fail-on names. Every other failure exits 1.
+const exitFindings = 2
+
+// exitCodeError carries the process exit code for main.
+type exitCodeError struct {
+	code int
+	err  error
+}
+
+func (e *exitCodeError) Error() string { return e.err.Error() }
+func (e *exitCodeError) Unwrap() error { return e.err }
+
+const (
+	formatTable = "table"
+	formatJSON  = "json"
+)
+
+func newScanCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "scan",
+		Short: "Scan something you own and report its cryptography",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	cmd.AddCommand(newScanDomainCmd())
+	return cmd
+}
+
+type scanFlags struct {
+	hostsFile string
+	ports     string
+	owned     bool
+	out       string
+	format    string
+	failOn    []string
+}
+
+func newScanDomainCmd() *cobra.Command {
+	var f scanFlags
+	cmd := &cobra.Command{
+		Use:   "domain <root> --i-own-this [--hosts file] [--ports 443,8443] [--format table|json] [--out file] [--fail-on high]",
+		Short: "Probe the TLS endpoints of a domain you own",
+		Long: `Connects to each endpoint, records the key exchange, TLS versions and
+certificate chain it offers, and reports what a quantum computer will break,
+with a risk score for each finding and two readiness scores for the whole.
+
+The scan opens real connections, so it runs only with --i-own-this: your
+statement that you own, or are authorized to assess, every host scanned.
+
+Targets. Without --hosts, <root> itself is the only host. With --hosts, the
+file lists the hosts, one "host" or "host:port" per line; blank lines and
+lines starting with # are skipped. A host without a port is probed on each
+port of --ports, or of CRYPTOMAP_SCAN_PORTS when the flag is absent.
+Subdomain discovery is not built yet.
+
+Output. --format table (the default) prints a summary and the findings,
+highest risk first. --format json prints the full inventory; its schema is
+in docs/output-schema.md. --out writes the report to a file instead of
+standard output. Logs go to standard error.
+
+Exit codes. 0: the scan ran. 1: it could not run, or no endpoint answered.
+2: it ran and a finding matched --fail-on. --fail-on takes a severity
+(critical, high, medium, low, info: that severity or worse) or a rule id
+(such as pq.kex.classical-only), and may be repeated or comma-separated.
+
+No configuration is needed. Probe timeout, rate, concurrency, ports and TLS
+groups come from the CRYPTOMAP_SCAN_* variables (see .env.example).`,
+		Example: `  cryptomap scan domain example.com --i-own-this
+  cryptomap scan domain example.com --i-own-this --hosts hosts.txt --format json --out report.json
+  cryptomap scan domain example.com --i-own-this --fail-on high`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return runScanDomain(cmd, args[0], f) },
+	}
+	cmd.Flags().StringVar(&f.hostsFile, "hosts", "", `file of hosts to probe, one "host" or "host:port" per line`)
+	cmd.Flags().StringVar(&f.ports, "ports", "", "comma-separated ports for hosts given without one (default: CRYPTOMAP_SCAN_PORTS)")
+	cmd.Flags().BoolVar(&f.owned, "i-own-this", false, "confirm you own, or are authorized to assess, every host scanned")
+	cmd.Flags().StringVar(&f.out, "out", "", "write the report to this file instead of standard output")
+	cmd.Flags().StringVar(&f.format, "format", formatTable, "table or json")
+	cmd.Flags().StringSliceVar(&f.failOn, "fail-on", nil, "exit 2 when a finding has this severity or worse, or this rule id")
+	return cmd
+}
+
+func runScanDomain(cmd *cobra.Command, root string, f scanFlags) error {
+	// Everything that can be checked is checked before the first connection.
+	if !f.owned {
+		return fmt.Errorf("%w: pass --i-own-this to confirm you own, or are authorized to assess, %s and every host in --hosts",
+			collector.ErrOwnershipNotProven, root)
+	}
+	if f.format != formatTable && f.format != formatJSON {
+		return fmt.Errorf("--format must be %s or %s, got %q", formatTable, formatJSON, f.format)
+	}
+	// pflag turns --fail-on "" into an empty list, which would gate nothing.
+	if cmd.Flags().Changed("fail-on") && len(f.failOn) == 0 {
+		return errors.New("--fail-on is empty: give a severity or a rule id")
+	}
+	target := collector.Target{Kind: collector.TargetDomain, Ref: strings.ToLower(strings.TrimSuffix(root, ".")), OwnershipProven: true}
+	if target.Ref == "" || strings.ContainsAny(target.Ref, " /:,") {
+		return fmt.Errorf("%q is not a domain name", root)
+	}
+
+	src, err := config.FromOS()
+	if err != nil {
+		return err
+	}
+	var (
+		gen  config.General
+		scan config.Scan
+		rk   config.Risk
+	)
+	if err := config.Load(src, &gen, &scan, &rk); err != nil {
+		return err
+	}
+	log, err := newLogger(cmd.ErrOrStderr(), gen.LogLevel)
+	if err != nil {
+		return err
+	}
+
+	target.Params = map[string]string{collector.ParamPorts: f.ports}
+	if f.ports == "" {
+		ports := make([]string, len(scan.Ports))
+		for i, p := range scan.Ports {
+			ports[i] = strconv.Itoa(p)
+		}
+		target.Params[collector.ParamPorts] = strings.Join(ports, ",")
+	}
+	if f.hostsFile != "" {
+		hosts, err := readHosts(f.hostsFile)
+		if err != nil {
+			return err
+		}
+		target.Params[collector.ParamHosts] = strings.Join(hosts, ",")
+	}
+
+	fsys := data.FS(gen.DataDir)
+	reg, err := classify.Load(fsys, log)
+	if err != nil {
+		return err
+	}
+	engine, err := pipeline.New(fsys, reg)
+	if err != nil {
+		return err
+	}
+	fail, err := parseFailOn(f.failOn, engine.RuleIDs())
+	if err != nil {
+		return err
+	}
+	collectors, err := collector.For(target.Kind, collector.Deps{Scan: scan, Algorithms: reg, Logger: log})
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	svc := service.NewScan(collectors, engine, log,
+		service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}, time.Now)
+	res, err := svc.Run(ctx, target)
+	if err != nil {
+		return err
+	}
+
+	rep := export.NewReport(res)
+	if err := writeReport(cmd.OutOrStdout(), f, rep); err != nil {
+		return err
+	}
+	if err := res.Checked(); err != nil {
+		return err
+	}
+	if matched := fail.matches(rep); len(matched) > 0 {
+		return &exitCodeError{code: exitFindings, err: fmt.Errorf("%d finding(s) match --fail-on %s; the worst: %s on %s (%s, risk %.1f)",
+			len(matched), strings.Join(f.failOn, ","), matched[0].RuleID, matched[0].Asset.Natural, matched[0].Severity, matched[0].RiskScore)}
+	}
+	return nil
+}
+
+// readHosts reads a --hosts file. The entries are validated by the collector.
+func readHosts(path string) ([]string, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, fmt.Errorf("--hosts: %w", err)
+	}
+	var hosts []string
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for line := 1; sc.Scan(); line++ {
+		text := strings.TrimSpace(sc.Text())
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		if strings.ContainsAny(text, " \t,") {
+			return nil, fmt.Errorf("--hosts: %s line %d: want one host or host:port, got %q", path, line, text)
+		}
+		hosts = append(hosts, text)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("--hosts: read %s: %w", path, err)
+	}
+	if len(hosts) == 0 {
+		return nil, fmt.Errorf("--hosts: %s lists no host", path)
+	}
+	return hosts, nil
+}
+
+// writeReport renders the report and writes it to --out or to stdout. The
+// file is written only once the report rendered completely.
+func writeReport(stdout io.Writer, f scanFlags, rep export.Report) error {
+	var buf bytes.Buffer
+	render := export.WriteTable
+	if f.format == formatJSON {
+		render = export.WriteJSON
+	}
+	if err := render(&buf, rep); err != nil {
+		return err
+	}
+	if f.out == "" {
+		if _, err := stdout.Write(buf.Bytes()); err != nil {
+			return fmt.Errorf("write report: %w", err)
+		}
+		return nil
+	}
+	if err := replaceFile(f.out, buf.Bytes()); err != nil {
+		return fmt.Errorf("--out: %w", err)
+	}
+	return nil
+}
+
+// replaceFile writes data to path through a temporary file in the same
+// directory. The result is readable by the owner only, whatever the mode of a
+// file it replaces, and a failed write leaves the previous file untouched. A
+// symbolic link is followed, so the file it points to is the one replaced.
+func replaceFile(path string, data []byte) (err error) {
+	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return err
+		}
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*") // created with mode 0600
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// failOn is the parsed --fail-on: the severities and rule ids that fail the scan.
+type failOn struct {
+	severities []model.Severity
+	rules      []string
+}
+
+func parseFailOn(values, ruleIDs []string) (failOn, error) {
+	var (
+		f    failOn
+		errs []error
+	)
+	all := export.Severities() // most severe first
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if i := slices.Index(all, model.Severity(v)); i >= 0 {
+			for _, s := range all[:i+1] {
+				if !slices.Contains(f.severities, s) {
+					f.severities = append(f.severities, s)
+				}
+			}
+			continue
+		}
+		if slices.Contains(ruleIDs, v) {
+			f.rules = append(f.rules, v)
+			continue
+		}
+		errs = append(errs, fmt.Errorf("--fail-on %q is neither a severity (critical, high, medium, low, info) nor a rule id (%s)",
+			v, strings.Join(ruleIDs, ", ")))
+	}
+	return f, errors.Join(errs...)
+}
+
+// matches returns the findings that fail the scan, in report order (highest
+// risk first).
+func (f failOn) matches(rep export.Report) []export.Finding {
+	var out []export.Finding
+	for _, finding := range rep.Findings {
+		if slices.Contains(f.severities, finding.Severity) || slices.Contains(f.rules, finding.RuleID) {
+			out = append(out, finding)
+		}
+	}
+	return out
+}

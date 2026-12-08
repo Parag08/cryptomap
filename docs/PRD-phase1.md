@@ -102,7 +102,7 @@ In under one hour of setup, give a security lead:
 ### 5.6 CLI
 
 ```
-cryptomap scan domain <root> [--hosts file] [--i-own-this] [--out file] [--format json|cbom|csv|table]
+cryptomap scan domain <root> [--hosts file] [--ports list] [--i-own-this] [--out file] [--format json|cbom|csv|table] [--fail-on severity|rule]
 cryptomap scan aws [--profile p | --role-arn arn --external-id id] [--regions ...]
 cryptomap scan repo <path|github-url>
 cryptomap serve
@@ -111,7 +111,7 @@ cryptomap admin create-user | reset-password
 cryptomap version
 ```
 
-`--fail-on vulnerable-exposed` makes the CLI exit non-zero if any exposed vulnerable finding exists (for CI).
+`--fail-on <severity|rule id>` makes the CLI exit with code 2 if any finding has that severity or worse, or that rule (for CI). Exposure is already part of the risk score behind the severity. The JSON output is specified in [output-schema.md](output-schema.md).
 
 ## 6. Non-functional requirements
 

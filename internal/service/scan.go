@@ -1,0 +1,121 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/Parag08/cryptomap/internal/collector"
+	"github.com/Parag08/cryptomap/internal/core/findings"
+	"github.com/Parag08/cryptomap/internal/core/inventory"
+	"github.com/Parag08/cryptomap/internal/model"
+)
+
+// SourceNormalize is the source of a scan error raised by the core, for an
+// observation it could not read.
+const SourceNormalize = "core.normalize"
+
+// Builder turns observations into a scored inventory (pipeline.Engine).
+type Builder interface {
+	Build(observations []model.Observation, o findings.Options) (inventory.Inventory, []error)
+}
+
+// ScanConfig is the configuration a scan needs beyond its collectors.
+type ScanConfig struct {
+	CertExpiryWarnDays  int // CRYPTOMAP_CERT_EXPIRY_WARN_DAYS
+	DefaultSecrecyYears int // CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
+}
+
+// Scan runs collectors against one target and scores what they find.
+type Scan struct {
+	collectors []collector.Collector
+	builder    Builder
+	log        *slog.Logger
+	cfg        ScanConfig
+	now        func() time.Time
+}
+
+// NewScan builds the scan use case.
+func NewScan(collectors []collector.Collector, b Builder, log *slog.Logger, cfg ScanConfig, now func() time.Time) *Scan {
+	return &Scan{collectors: collectors, builder: b, log: log, cfg: cfg, now: now}
+}
+
+// ScanResult is one finished scan.
+type ScanResult struct {
+	Target       collector.Target
+	StartedAt    time.Time
+	FinishedAt   time.Time
+	Collectors   []string
+	Observations []model.Observation
+	Inventory    inventory.Inventory
+	Errors       []model.ScanError
+}
+
+type recorder struct {
+	mu           sync.Mutex
+	observations []model.Observation
+	errors       []model.ScanError
+}
+
+func (r *recorder) Observation(o model.Observation) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.observations = append(r.observations, o)
+}
+
+func (r *recorder) Error(e model.ScanError) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.errors = append(r.errors, e)
+}
+
+// Run scans the target. A host that fails is listed in the result's Errors;
+// Run itself fails only when the target as a whole could not be scanned:
+// ownership not proven, a bad target, or a cancelled context.
+func (s *Scan) Run(ctx context.Context, t collector.Target) (ScanResult, error) {
+	if len(s.collectors) == 0 {
+		return ScanResult{}, fmt.Errorf("no collector handles a %s target", t.Kind)
+	}
+	// Checked here as well as in each collector, so a scan is refused before
+	// any collector starts.
+	if !t.OwnershipProven {
+		return ScanResult{}, collector.ErrOwnershipNotProven
+	}
+	res := ScanResult{Target: t, StartedAt: s.now()}
+	var rec recorder
+	for _, c := range s.collectors {
+		res.Collectors = append(res.Collectors, c.Name())
+		s.log.DebugContext(ctx, "collector started", "collector", c.Name(), "target", t.Ref)
+		if err := c.Collect(ctx, t, &rec); err != nil {
+			return ScanResult{}, fmt.Errorf("%s: %w", c.Name(), err)
+		}
+	}
+	res.Observations, res.Errors = rec.observations, rec.errors
+
+	inv, errs := s.builder.Build(res.Observations, findings.Options{
+		Now: s.now(), CertExpiryWarnDays: s.cfg.CertExpiryWarnDays, DefaultSecrecyYears: s.cfg.DefaultSecrecyYears,
+	})
+	for _, err := range errs {
+		res.Errors = append(res.Errors, model.ScanError{Source: SourceNormalize, At: s.now(), Message: err.Error()})
+	}
+	res.Inventory = inv
+	res.FinishedAt = s.now()
+	s.log.DebugContext(ctx, "scan finished", "target", t.Ref, "observations", len(res.Observations),
+		"findings", len(inv.Findings), "errors", len(res.Errors))
+	return res, nil
+}
+
+// ErrNothingScanned is returned by Checked when a scan saw nothing at all.
+var ErrNothingScanned = errors.New("no endpoint could be scanned")
+
+// Checked returns ErrNothingScanned for a scan that produced errors and no
+// observation: every host was down or spoke no protocol a collector knows.
+func (r ScanResult) Checked() error {
+	if len(r.Observations) == 0 && len(r.Errors) > 0 {
+		return fmt.Errorf("%w: %d error(s), the first: %s", ErrNothingScanned, len(r.Errors), r.Errors[0].Message)
+	}
+	return nil
+}

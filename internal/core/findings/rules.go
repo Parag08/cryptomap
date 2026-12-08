@@ -187,3 +187,12 @@ func (e *Engine) score(f *inventory.Finding, v view, r Rule, triggers []*invento
 	}
 	return f.RiskScore > 0
 }
+
+// RuleIDs returns the id of every loaded rule, in file order.
+func (e *Engine) RuleIDs() []string {
+	ids := make([]string, len(e.rules))
+	for i, r := range e.rules {
+		ids[i] = r.ID
+	}
+	return ids
+}

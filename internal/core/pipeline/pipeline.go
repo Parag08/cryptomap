@@ -151,3 +151,6 @@ func Persist(ctx context.Context, st Store, run Run, observations []model.Observ
 	}
 	return nil
 }
+
+// RuleIDs returns the id of every finding rule.
+func (e *Engine) RuleIDs() []string { return e.rules.RuleIDs() }
