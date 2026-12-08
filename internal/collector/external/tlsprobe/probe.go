@@ -8,6 +8,7 @@
 package tlsprobe
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -426,6 +427,7 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 		case a.outcome == accepted && a.state.CurveID == g.id:
 			out.GroupsSupported = append(out.GroupsSupported, g.name)
 		case a.outcome == inconclusive && ctx.Err() == nil:
+			out.GroupsUnanswered = append(out.GroupsUnanswered, g.name)
 			errs = append(errs, fail("group %s: no answer: %v", g.name, a.err)...)
 		}
 	}
@@ -437,7 +439,11 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 		switch {
 		case a.outcome == accepted:
 			out.VersionsSupported = append(out.VersionsSupported, v.name)
+			out.VersionNegotiations = append(out.VersionNegotiations, payload.Negotiation{
+				Version: v.name, Cipher: tls.CipherSuiteName(a.state.CipherSuite), Group: p.groupName(a.state.CurveID),
+			})
 		case a.outcome == inconclusive && ctx.Err() == nil:
+			out.VersionsUnanswered = append(out.VersionsUnanswered, v.name)
 			errs = append(errs, fail("%s: no answer: %v", v.name, a.err)...)
 		}
 	}
@@ -456,7 +462,11 @@ func (p *Prober) probe(ctx context.Context, e endpoint) ([]model.Observation, []
 	at := p.now()
 	observations := []model.Observation{p.observation(e, at, model.ObsTLSHandshake, payload.TLSHandshakeVersion, out)}
 	for i, cert := range chain {
-		observations = append(observations, p.observation(e, at, model.ObsCertificate, payload.CertificateVersion, certificate(cert, i)))
+		body := certificate(cert, i)
+		if issuer := issuerOf(cert, chain); issuer != nil {
+			body.IssuerSHA256Cert = fingerprint(issuer.Raw)
+		}
+		observations = append(observations, p.observation(e, at, model.ObsCertificate, payload.CertificateVersion, body))
 	}
 	return observations, errs
 }
@@ -501,6 +511,39 @@ func (p *Prober) verifyChain(chain []*x509.Certificate, sni, host string) string
 	return ""
 }
 
+// keyIDsDiffer reports whether the authority key identifier of c names a key
+// other than the one in candidate. Unknown (either identifier absent) is not
+// a difference.
+func keyIDsDiffer(c, candidate *x509.Certificate) bool {
+	return len(c.AuthorityKeyId) > 0 && len(candidate.SubjectKeyId) > 0 && !bytes.Equal(c.AuthorityKeyId, candidate.SubjectKeyId)
+}
+
+// selfIssued reports whether c names itself as its issuer: the same name, and
+// key identifiers that do not point at another key. A leaf issued by a CA
+// that shares its name is not self-issued.
+func selfIssued(c *x509.Certificate) bool {
+	return bytes.Equal(c.RawSubject, c.RawIssuer) && !keyIDsDiffer(c, c)
+}
+
+// issuerOf finds the certificate of the presented chain that issued c, or nil.
+// Servers do not always send the chain in order, so every certificate is a
+// candidate. Names and key identifiers are compared; signatures are not
+// checked, because crypto/x509 refuses the SHA-1 and MD5 signatures this
+// probe must still describe.
+func issuerOf(c *x509.Certificate, chain []*x509.Certificate) *x509.Certificate {
+	if selfIssued(c) {
+		// Its issuer is itself. A same-named CA in the chain (a key rollover)
+		// would otherwise be linked both ways.
+		return nil
+	}
+	for _, candidate := range chain {
+		if candidate != c && bytes.Equal(candidate.RawSubject, c.RawIssuer) && !keyIDsDiffer(c, candidate) {
+			return candidate
+		}
+	}
+	return nil
+}
+
 // certificate describes one certificate of the chain. Public data only.
 func certificate(c *x509.Certificate, index int) payload.Certificate {
 	out := payload.Certificate{
@@ -515,6 +558,8 @@ func certificate(c *x509.Certificate, index int) payload.Certificate {
 		SigAlg:     c.SignatureAlgorithm.String(),
 		SHA256Cert: fingerprint(c.Raw),
 		SHA256SPKI: fingerprint(c.RawSubjectPublicKeyInfo),
+		IsCA:       c.IsCA,
+		SelfIssued: selfIssued(c),
 	}
 	switch {
 	case index == 0:

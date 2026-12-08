@@ -1,0 +1,681 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Parag08/cryptomap/data"
+	"github.com/Parag08/cryptomap/internal/core/classify"
+	"github.com/Parag08/cryptomap/internal/core/findings"
+	"github.com/Parag08/cryptomap/internal/core/inventory"
+	"github.com/Parag08/cryptomap/internal/model"
+	"github.com/Parag08/cryptomap/internal/model/payload"
+	"github.com/Parag08/cryptomap/internal/store/memory"
+)
+
+var now = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+
+func engine(t *testing.T) *Engine {
+	t.Helper()
+	reg, err := classify.Load(data.FS(""), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(data.FS(""), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func options() findings.Options {
+	return findings.Options{Now: now, CertExpiryWarnDays: 30, DefaultSecrecyYears: 10}
+}
+
+func observation(t *testing.T, host string, kind model.ObsKind, body any) model.Observation {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return model.Observation{
+		Source: "external.tls", ObservedAt: now, Subject: model.SubjectRef{Host: host, Port: 443},
+		Kind: kind, PayloadVersion: 1, Payload: raw,
+	}
+}
+
+// handshake is an endpoint that accepts the given groups over TLS 1.2 and 1.3.
+func handshake(t *testing.T, host string, groups ...string) model.Observation {
+	t.Helper()
+	return observation(t, host, model.ObsTLSHandshake, payload.TLSHandshake{
+		Host: host, Port: 443, VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: groups,
+		DefaultNegotiation: &payload.Negotiation{Version: "TLS1.3", Cipher: "TLS_AES_128_GCM_SHA256", Group: groups[0]},
+	})
+}
+
+func fingerprint(name string) string {
+	return fmt.Sprintf("%064x", []byte(name))[:64]
+}
+
+// cert is a valid, CA-issued ECDSA leaf certificate; change it per test.
+func cert(name string, change func(*payload.Certificate)) payload.Certificate {
+	c := payload.Certificate{
+		Position: payload.PositionLeaf, Subject: "CN=" + name, Issuer: "CN=Some CA", SANs: []string{name},
+		NotBefore: now.AddDate(0, -1, 0), NotAfter: now.AddDate(0, 2, 0),
+		PubkeyAlg: "ECDSA", PubkeyBits: 256, Curve: "P-256", SigAlg: "ECDSA-SHA256",
+		SHA256Cert: fingerprint("cert " + name), SHA256SPKI: fingerprint("key " + name),
+	}
+	if change != nil {
+		change(&c)
+	}
+	return c
+}
+
+func rules(inv inventory.Inventory, asset string) []string {
+	var out []string
+	for _, f := range inv.Findings {
+		if f.Asset.Natural == asset {
+			out = append(out, f.RuleID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func finding(t *testing.T, inv inventory.Inventory, rule string) inventory.Finding {
+	t.Helper()
+	for _, f := range inv.Findings {
+		if f.RuleID == rule {
+			return f
+		}
+	}
+	t.Fatalf("no %s finding among %d", rule, len(inv.Findings))
+	return inventory.Finding{}
+}
+
+func build(t *testing.T, o findings.Options, observations ...model.Observation) inventory.Inventory {
+	t.Helper()
+	inv, errs := engine(t).Build(observations, o)
+	if len(errs) != 0 {
+		t.Fatalf("normalize errors: %v", errs)
+	}
+	return inv
+}
+
+// docs/RISK_MODEL.md §6: the key-exchange rows.
+func TestClassicalKeyExchange(t *testing.T) {
+	const host = "shop.example.com:443"
+	classical := handshake(t, "shop.example.com", "X25519", "P-256")
+
+	t.Run("default secrecy", func(t *testing.T) {
+		inv := build(t, options(), classical)
+		f := finding(t, inv, "pq.kex.classical-only")
+		want := model.RiskFactors{Urgency: 0.65, Exposure: 1, Doability: 1, Confidence: 1, SecrecyYears: 10, MigrationYears: 3, HorizonYears: 10}
+		if f.RiskScore != 65 || f.Severity != model.SeverityHigh || f.Wave != model.WaveNow || f.RiskFactors != want || f.Kind != "pq" {
+			t.Errorf("%+v", f)
+		}
+		if f.Asset != (inventory.Ref{Type: model.AssetEndpoint, Natural: host}) || f.Title == "" || !strings.Contains(f.Recommendation, "X25519MLKEM768") {
+			t.Errorf("%+v", f)
+		}
+		// The finding points at the uses that triggered it: two supported groups and the negotiated one.
+		var got []string
+		for _, u := range f.Uses {
+			got = append(got, u.Context+" "+u.Algorithm)
+		}
+		if want := []string{"negotiated ecdhe-x25519", "supported ecdhe-p256", "supported ecdhe-x25519"}; !slices.Equal(got, want) {
+			t.Errorf("uses %v, want %v", got, want)
+		}
+	})
+	for name, tc := range map[string]struct {
+		secrecy  int
+		score    float64
+		severity model.Severity
+	}{
+		"asset secrecy 25 years": {25, 100, model.SeverityCritical},
+		"asset secrecy 1 year":   {1, 30, model.SeverityMedium},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := engine(t)
+			inv, _ := e.Build([]model.Observation{classical}, options())
+			// A user set the secrecy lifetime on the asset; re-evaluate with it.
+			inv.Assets[0].SecrecyYears = &tc.secrecy
+			f := finding(t, inventory.Inventory{Findings: e.rules.Evaluate(inv.Assets, inv.Uses, options())}, "pq.kex.classical-only")
+			if f.RiskScore != tc.score || f.Severity != tc.severity || f.Wave != model.WaveNow || f.RiskFactors.SecrecyYears != tc.secrecy {
+				t.Errorf("%+v", f)
+			}
+		})
+	}
+	t.Run("the default secrecy comes from configuration", func(t *testing.T) {
+		o := options()
+		o.DefaultSecrecyYears = 25
+		if f := finding(t, build(t, o, classical), "pq.kex.classical-only"); f.RiskScore != 100 {
+			t.Errorf("%+v", f)
+		}
+	})
+	t.Run("also supports X25519MLKEM768", func(t *testing.T) {
+		inv := build(t, options(), handshake(t, "shop.example.com", "X25519MLKEM768", "X25519", "P-256"))
+		if got := rules(inv, host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+		if inv.Readiness == nil || inv.Readiness.Readiness != 100 || inv.Readiness.Achievable != 100 {
+			t.Errorf("readiness %+v", inv.Readiness)
+		}
+		statuses := map[string]model.QuantumStatus{}
+		for _, u := range inv.Uses {
+			statuses[u.Context+" "+u.Algorithm] = u.Status
+		}
+		if statuses["supported x25519mlkem768"] != model.StatusHybrid || statuses["negotiated x25519mlkem768"] != model.StatusHybrid ||
+			statuses["supported ecdhe-x25519"] != model.StatusVulnerable {
+			t.Errorf("statuses %v", statuses)
+		}
+	})
+	t.Run("hybrid offered but classical negotiated", func(t *testing.T) {
+		// Supported is what counts (CLASSIFICATION, "Context").
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.3"}, GroupsSupported: []string{"X25519", "SecP256r1MLKEM768"},
+			DefaultNegotiation: &payload.Negotiation{Version: "TLS1.3", Group: "X25519"},
+		})
+		if got := rules(build(t, options(), o), host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+	})
+	t.Run("static RSA key transport", func(t *testing.T) {
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported:  []string{"TLS1.2"},
+			DefaultNegotiation: &payload.Negotiation{Version: "TLS1.2", Cipher: "TLS_RSA_WITH_AES_128_GCM_SHA256"},
+		})
+		inv := build(t, options(), o)
+		if got, want := rules(inv, host), []string{"hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+		if len(inv.Uses) != 1 || inv.Uses[0].Algorithm != "rsa-kex" || inv.Uses[0].Context != model.ContextNegotiated {
+			t.Errorf("uses %+v", inv.Uses)
+		}
+	})
+	t.Run("static RSA the default handshake cannot reach", func(t *testing.T) {
+		// Go's default client offers no static RSA: only the version probe gets through.
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2"}, GroupsSupported: []string{},
+			VersionNegotiations: []payload.Negotiation{{Version: "TLS1.2", Cipher: "TLS_RSA_WITH_AES_128_GCM_SHA256"}},
+		})
+		inv := build(t, options(), o)
+		if got, want := rules(inv, host), []string{"hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+		if inv.Readiness == nil || inv.Readiness.Readiness != 35 {
+			t.Errorf("readiness %+v, want 35", inv.Readiness)
+		}
+	})
+	t.Run("TLS 1.0 only, ECDHE", func(t *testing.T) {
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.0"}, GroupsSupported: []string{},
+			VersionNegotiations: []payload.Negotiation{{Version: "TLS1.0", Cipher: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", Group: "P-256"}},
+		})
+		got := rules(build(t, options(), o), host)
+		if want := []string{"hygiene.tls.legacy-version", "hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+	})
+	t.Run("a hybrid probe that got no answer proves nothing", func(t *testing.T) {
+		o := observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"X25519MLKEM768"},
+		})
+		if got := rules(build(t, options(), o), host); len(got) != 0 {
+			t.Errorf("findings %v, want none", got)
+		}
+		// A server that refused TLS 1.3 cannot do hybrid key exchange, answered or not.
+		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"X25519MLKEM768"},
+		})
+		if got, want := rules(build(t, options(), o), host), []string{"hygiene.tls.no-tls13", "pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("TLS 1.3 refused: findings %v, want %v", got, want)
+		}
+		// With the TLS 1.3 probe unanswered as well, nothing is proven.
+		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2"}, VersionsUnanswered: []string{"TLS1.3"},
+			GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"X25519MLKEM768"},
+		})
+		if got := rules(build(t, options(), o), host); len(got) != 0 {
+			t.Errorf("TLS 1.3 unanswered: findings %v, want none", got)
+		}
+		// An unanswered classical probe changes nothing.
+		o = observation(t, "shop.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.2", "TLS1.3"}, GroupsSupported: []string{"X25519"}, GroupsUnanswered: []string{"P-384"},
+		})
+		if got, want := rules(build(t, options(), o), host), []string{"pq.kex.classical-only"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+	})
+	t.Run("only draft Kyber besides classical", func(t *testing.T) {
+		inv := build(t, options(), handshake(t, "shop.example.com", "0x6399", "X25519"))
+		if got, want := rules(inv, host), []string{"pq.kex.draft-kyber"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+		if f := finding(t, inv, "pq.kex.draft-kyber"); f.RiskScore != 65 || f.Wave != model.WaveNow {
+			t.Errorf("%+v", f)
+		}
+		both := build(t, options(), handshake(t, "shop.example.com", "0x6399", "X25519MLKEM768", "X25519"))
+		if got := rules(both, host); len(got) != 0 {
+			t.Errorf("with the standard group too: %v", got)
+		}
+	})
+	t.Run("a group the registry does not know", func(t *testing.T) {
+		inv := build(t, options(), handshake(t, "shop.example.com", "Curve9000", "X25519"))
+		if got, want := rules(inv, host), []string{"pq.kex.classical-only", "pq.unknown"}; !slices.Equal(got, want) {
+			t.Errorf("findings %v, want %v", got, want)
+		}
+		if f := finding(t, inv, "pq.unknown"); f.RiskScore != 51 || f.Wave != model.WaveNext || len(f.Uses) != 2 {
+			t.Errorf("%+v", f)
+		}
+	})
+}
+
+func TestTLSVersionHygiene(t *testing.T) {
+	for name, tc := range map[string]struct {
+		versions []string
+		want     []string
+	}{
+		"TLS 1.2 and 1.3":  {[]string{"TLS1.2", "TLS1.3"}, nil},
+		"TLS 1.3 only":     {[]string{"TLS1.3"}, nil},
+		"TLS 1.0 to 1.3":   {[]string{"TLS1.0", "TLS1.1", "TLS1.2", "TLS1.3"}, []string{"hygiene.tls.legacy-version"}},
+		"TLS 1.1 and 1.2":  {[]string{"TLS1.1", "TLS1.2"}, []string{"hygiene.tls.legacy-version", "hygiene.tls.no-tls13"}},
+		"TLS 1.2 only":     {[]string{"TLS1.2"}, []string{"hygiene.tls.no-tls13"}},
+		"no version known": {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := observation(t, "a.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+				VersionsSupported: tc.versions, GroupsSupported: []string{"X25519MLKEM768"},
+			})
+			inv := build(t, options(), o)
+			if got := rules(inv, "a.example.com:443"); !slices.Equal(got, tc.want) {
+				t.Errorf("findings %v, want %v", got, tc.want)
+			}
+			for _, f := range inv.Findings {
+				if f.Kind != "hygiene" || f.Wave != model.WaveNow || f.RiskFactors != (model.RiskFactors{}) {
+					t.Errorf("%+v", f)
+				}
+			}
+		})
+	}
+	for name, h := range map[string]payload.TLSHandshake{
+		"the TLS 1.3 probe got no answer": {VersionsSupported: []string{"TLS1.2"}, VersionsUnanswered: []string{"TLS1.3"}},
+		"the TLS 1.3 probe got no answer, but the default handshake used it": {
+			VersionsSupported: []string{"TLS1.2"}, VersionsUnanswered: []string{"TLS1.3"},
+			DefaultNegotiation: &payload.Negotiation{Version: "TLS1.3", Group: "X25519MLKEM768"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h.GroupsSupported = []string{"X25519MLKEM768"}
+			if got := rules(build(t, options(), observation(t, "a.example.com", model.ObsTLSHandshake, h)), "a.example.com:443"); len(got) != 0 {
+				t.Errorf("findings %v, want none", got)
+			}
+		})
+	}
+	inv := build(t, options(), observation(t, "a.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+		VersionsSupported: []string{"TLS1.0"}, GroupsSupported: []string{"X25519MLKEM768"},
+	}))
+	if f := finding(t, inv, "hygiene.tls.legacy-version"); f.Severity != model.SeverityHigh || f.RiskScore != 60 {
+		t.Errorf("%+v", f)
+	}
+	if f := finding(t, inv, "hygiene.tls.no-tls13"); f.Severity != model.SeverityMedium || f.RiskScore != 40 {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestCertificateFindings(t *testing.T) {
+	days := func(n int) time.Time { return now.AddDate(0, 0, n) }
+	for name, tc := range map[string]struct {
+		change func(*payload.Certificate)
+		want   []string // besides pq.cert.classical, which every classical certificate has
+	}{
+		"healthy":                         {nil, nil},
+		"expires in 10 days, warn 30":     {func(c *payload.Certificate) { c.NotAfter = days(10) }, []string{"hygiene.cert.expiring"}},
+		"expires in exactly 30 days":      {func(c *payload.Certificate) { c.NotAfter = days(30) }, []string{"hygiene.cert.expiring"}},
+		"expires in 31 days":              {func(c *payload.Certificate) { c.NotAfter = days(31) }, nil},
+		"expired yesterday":               {func(c *payload.Certificate) { c.NotAfter = days(-1) }, []string{"hygiene.cert.expired"}},
+		"expires this instant":            {func(c *payload.Certificate) { c.NotAfter = now }, []string{"hygiene.cert.expired"}},
+		"RSA 1024":                        {func(c *payload.Certificate) { c.PubkeyAlg, c.PubkeyBits, c.Curve = "RSA", 1024, "" }, []string{"hygiene.cert.weak-key"}},
+		"RSA 2048":                        {func(c *payload.Certificate) { c.PubkeyAlg, c.PubkeyBits, c.Curve = "RSA", 2048, "" }, nil},
+		"ECDSA P-256 is not a short key":  {func(c *payload.Certificate) { c.PubkeyBits = 256 }, nil},
+		"SHA-1 signature":                 {func(c *payload.Certificate) { c.SigAlg = "SHA1-RSA" }, []string{"hygiene.cert.sha1-sig"}},
+		"SHA-1 with ECDSA":                {func(c *payload.Certificate) { c.SigAlg = "ECDSA-SHA1" }, []string{"hygiene.cert.sha1-sig"}},
+		"SHA-1, OpenSSL spelling":         {func(c *payload.Certificate) { c.SigAlg = "sha1WithRSAEncryption" }, []string{"hygiene.cert.sha1-sig"}},
+		"MD5 signature":                   {func(c *payload.Certificate) { c.SigAlg = "MD5-RSA" }, []string{"hygiene.cert.sha1-sig"}},
+		"SHA-1 on a root is not reported": {func(c *payload.Certificate) { c.SigAlg, c.Position = "SHA1-RSA", payload.PositionRoot }, nil},
+		"self-signed leaf":                {func(c *payload.Certificate) { c.SelfIssued = true }, []string{"hygiene.cert.self-signed-public"}},
+		"self-signed root in the chain":   {func(c *payload.Certificate) { c.SelfIssued, c.Position = true, payload.PositionRoot }, nil},
+		"everything at once": {
+			func(c *payload.Certificate) {
+				c.PubkeyAlg, c.PubkeyBits, c.Curve, c.SigAlg, c.SelfIssued, c.NotAfter = "RSA", 1024, "", "SHA1-RSA", true, days(5)
+			},
+			[]string{"hygiene.cert.expiring", "hygiene.cert.self-signed-public", "hygiene.cert.sha1-sig", "hygiene.cert.weak-key"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := cert("a.example.com", tc.change)
+			inv := build(t, options(), handshake(t, "a.example.com", "X25519MLKEM768"),
+				observation(t, "a.example.com", model.ObsCertificate, c))
+			got := rules(inv, c.SHA256Cert)
+			if want := append(slices.Clone(tc.want), "pq.cert.classical"); !slices.Equal(got, want) {
+				t.Errorf("findings %v, want %v", got, want)
+			}
+		})
+	}
+
+	t.Run("severities", func(t *testing.T) {
+		expiring := build(t, options(), observation(t, "a.example.com", model.ObsCertificate,
+			cert("a.example.com", func(c *payload.Certificate) { c.NotAfter = days(10) })))
+		if f := finding(t, expiring, "hygiene.cert.expiring"); f.Severity != model.SeverityHigh {
+			t.Errorf("%+v", f)
+		}
+		expired := build(t, options(), observation(t, "a.example.com", model.ObsCertificate,
+			cert("a.example.com", func(c *payload.Certificate) { c.NotAfter = days(-1) })))
+		if f := finding(t, expired, "hygiene.cert.expired"); f.Severity != model.SeverityCritical {
+			t.Errorf("%+v", f)
+		}
+	})
+	t.Run("the warning window comes from configuration", func(t *testing.T) {
+		o := options()
+		o.CertExpiryWarnDays = 5
+		inv := build(t, o, observation(t, "a.example.com", model.ObsCertificate,
+			cert("a.example.com", func(c *payload.Certificate) { c.NotAfter = days(10) })))
+		if got := rules(inv, fingerprint("cert a.example.com")); !slices.Equal(got, []string{"pq.cert.classical"}) {
+			t.Errorf("findings %v", got)
+		}
+	})
+	t.Run("pq.cert.classical", func(t *testing.T) {
+		inv := build(t, options(), handshake(t, "a.example.com", "X25519MLKEM768"),
+			observation(t, "a.example.com", model.ObsCertificate, cert("a.example.com", nil)))
+		f := finding(t, inv, "pq.cert.classical")
+		want := model.RiskFactors{Urgency: 0.5, Exposure: 1, Doability: 0.6, Confidence: 1, SecrecyYears: 10, MigrationYears: 3, HorizonYears: 10}
+		if f.RiskScore != 30 || f.Severity != model.SeverityMedium || f.Wave != model.WaveBlocked || f.RiskFactors != want || len(f.Uses) != 2 {
+			t.Errorf("%+v", f)
+		}
+	})
+	t.Run("a long-lived CA certificate is more urgent", func(t *testing.T) {
+		ca := cert("Some CA", func(c *payload.Certificate) {
+			c.Position, c.IsCA, c.SelfIssued, c.NotAfter = payload.PositionRoot, true, true, now.AddDate(9, 0, 0)
+		})
+		shortLived := cert("Other CA", func(c *payload.Certificate) {
+			c.Position, c.IsCA, c.NotAfter = payload.PositionIntermediate, true, now.AddDate(2, 0, 0)
+		})
+		inv := build(t, options(), observation(t, "a.example.com", model.ObsCertificate, ca),
+			observation(t, "a.example.com", model.ObsCertificate, shortLived))
+		for _, f := range inv.Findings {
+			want := 0.5
+			if f.Asset.Natural == ca.SHA256Cert {
+				want = 0.8
+			}
+			if f.RuleID != "pq.cert.classical" || f.RiskFactors.Urgency != want {
+				t.Errorf("%s on %s: U=%v, want %v", f.RuleID, f.Asset.Natural, f.RiskFactors.Urgency, want)
+			}
+		}
+	})
+	t.Run("a post-quantum certificate has no finding", func(t *testing.T) {
+		c := cert("a.example.com", func(c *payload.Certificate) {
+			c.PubkeyAlg, c.PubkeyBits, c.Curve, c.SigAlg = "ML-DSA-65", 0, "", "ML-DSA-65"
+		})
+		inv := build(t, options(), observation(t, "a.example.com", model.ObsCertificate, c))
+		if len(inv.Findings) != 0 {
+			t.Errorf("findings %+v", inv.Findings)
+		}
+	})
+}
+
+func TestCorrelation(t *testing.T) {
+	ca := cert("Some CA", func(c *payload.Certificate) { c.Position, c.IsCA, c.SelfIssued = payload.PositionRoot, true, true })
+	leafA := cert("a.example.com", func(c *payload.Certificate) { c.IssuerSHA256Cert = ca.SHA256Cert })
+	// b.example.com serves a renewed certificate that kept a.example.com's key.
+	leafB := cert("b.example.com", func(c *payload.Certificate) {
+		c.SHA256SPKI, c.IssuerSHA256Cert = leafA.SHA256SPKI, fingerprint("a CA the server did not send")
+	})
+	inv := build(t, options(),
+		handshake(t, "a.example.com", "X25519"), observation(t, "a.example.com", model.ObsCertificate, leafA),
+		observation(t, "a.example.com", model.ObsCertificate, ca),
+		handshake(t, "b.example.com", "X25519"), observation(t, "b.example.com", model.ObsCertificate, leafB),
+		// The same wildcard leaf and CA seen again on a second endpoint.
+		handshake(t, "c.example.com", "X25519"), observation(t, "c.example.com", model.ObsCertificate, leafA),
+		observation(t, "c.example.com", model.ObsCertificate, ca),
+	)
+	count := map[model.AssetType]int{}
+	for _, a := range inv.Assets {
+		count[a.Type]++
+		if a.Exposure != model.ExposureInternet {
+			t.Errorf("%s %s exposure %s, want internet (reached by the external scanner)", a.Type, a.Name, a.Exposure)
+		}
+	}
+	if count[model.AssetEndpoint] != 3 || count[model.AssetCertificate] != 3 || count[model.AssetKey] != 2 {
+		t.Errorf("assets by type: %v", count)
+	}
+	var links []string
+	short := func(r inventory.Ref) string {
+		for name, fp := range map[string]string{"leafA": leafA.SHA256Cert, "leafB": leafB.SHA256Cert, "ca": ca.SHA256Cert, "keyA": leafA.SHA256SPKI, "keyCA": ca.SHA256SPKI} {
+			if r.Natural == fp {
+				return name
+			}
+		}
+		return r.Natural
+	}
+	for _, l := range inv.Links {
+		links = append(links, short(l.From)+" "+l.Relation+" "+short(l.To))
+	}
+	slices.Sort(links)
+	want := []string{
+		"a.example.com:443 presents leafA", "b.example.com:443 presents leafB", "c.example.com:443 presents leafA",
+		"ca uses-key keyCA", "leafA issued-by ca", "leafA uses-key keyA", "leafB uses-key keyA",
+	}
+	if !slices.Equal(links, want) {
+		t.Errorf("links:\n got %v\nwant %v", links, want)
+	}
+	// Seen on two endpoints, still one use per (asset, algorithm, purpose, context).
+	seen := map[inventory.UseKey]bool{}
+	for _, u := range inv.Uses {
+		if seen[u.UseKey] {
+			t.Errorf("duplicate use %+v", u.UseKey)
+		}
+		seen[u.UseKey] = true
+		if len(u.Evidence) != 1 || u.Confidence != 1 || u.RegistryVersion < 1 {
+			t.Errorf("use %+v", u)
+		}
+	}
+	// A certificate without crypto of its own would dilute the score: keys carry no uses.
+	if inv.Readiness == nil || inv.Readiness.Assets != 6 {
+		t.Errorf("readiness %+v, want 6 assets with crypto (3 endpoints, 3 certificates)", inv.Readiness)
+	}
+}
+
+// docs/RISK_MODEL.md §5 and §6: readiness.
+func TestReadiness(t *testing.T) {
+	t.Run("no assets, no score", func(t *testing.T) {
+		if inv := build(t, options()); inv.Readiness != nil {
+			t.Errorf("readiness %+v, want none", inv.Readiness)
+		}
+	})
+	t.Run("only blocked findings", func(t *testing.T) {
+		inv := build(t, options(), handshake(t, "a.example.com", "X25519MLKEM768"),
+			observation(t, "a.example.com", model.ObsCertificate, cert("a.example.com", nil)))
+		// Endpoint: no finding. Certificate: pq.cert.classical, risk 30, blocked.
+		want := inventory.Readiness{Readiness: 85, Achievable: 100, Assets: 2, Blocked: 1}
+		if inv.Readiness == nil || *inv.Readiness != want {
+			t.Errorf("readiness %+v, want %+v", inv.Readiness, want)
+		}
+	})
+	t.Run("a classical endpoint", func(t *testing.T) {
+		inv := build(t, options(), handshake(t, "a.example.com", "X25519"),
+			observation(t, "a.example.com", model.ObsCertificate, cert("a.example.com", nil)))
+		// 100 × (1 − (65 + 30) / 200) and 100 × (1 − 65 / 200).
+		want := inventory.Readiness{Readiness: 52.5, Achievable: 67.5, Assets: 2, Blocked: 1}
+		if inv.Readiness == nil || *inv.Readiness != want {
+			t.Errorf("readiness %+v, want %+v", inv.Readiness, want)
+		}
+	})
+	t.Run("hygiene findings do not count", func(t *testing.T) {
+		inv := build(t, options(), observation(t, "a.example.com", model.ObsTLSHandshake, payload.TLSHandshake{
+			VersionsSupported: []string{"TLS1.0"}, GroupsSupported: []string{"X25519MLKEM768"},
+		}))
+		if len(inv.Findings) != 2 || inv.Readiness == nil || inv.Readiness.Readiness != 100 {
+			t.Errorf("findings %d, readiness %+v", len(inv.Findings), inv.Readiness)
+		}
+	})
+}
+
+func TestBadObservationsAreSkipped(t *testing.T) {
+	good := handshake(t, "a.example.com", "X25519")
+	bad := map[string]model.Observation{
+		"unknown kind":        {Kind: "Telepathy", PayloadVersion: 1, Payload: []byte("{}")},
+		"newer payload":       {Kind: model.ObsTLSHandshake, PayloadVersion: 2, Subject: good.Subject, Payload: good.Payload},
+		"version zero":        {Kind: model.ObsTLSHandshake, Subject: good.Subject, Payload: good.Payload},
+		"not JSON":            {Kind: model.ObsTLSHandshake, PayloadVersion: 1, Subject: good.Subject, Payload: []byte("{")},
+		"no host":             {Kind: model.ObsTLSHandshake, PayloadVersion: 1, Payload: good.Payload},
+		"bad port":            {Kind: model.ObsTLSHandshake, PayloadVersion: 1, Subject: model.SubjectRef{Host: "a", Port: 70000}, Payload: good.Payload},
+		"cert without hashes": {Kind: model.ObsCertificate, PayloadVersion: 1, Subject: good.Subject, Payload: []byte(`{"subject":"CN=x"}`)},
+		"cert with bad hash":  {Kind: model.ObsCertificate, PayloadVersion: 1, Subject: good.Subject, Payload: []byte(`{"sha256_cert":"` + strings.Repeat("z", 64) + `","sha256_spki":"` + strings.Repeat("a", 64) + `"}`)},
+		"cert not JSON":       {Kind: model.ObsCertificate, PayloadVersion: 1, Subject: good.Subject, Payload: []byte("nope")},
+	}
+	for name, o := range bad {
+		t.Run(name, func(t *testing.T) {
+			inv, errs := engine(t).Build([]model.Observation{o, good}, options())
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), "observation 0") {
+				t.Errorf("errors %v, want one naming observation 0", errs)
+			}
+			if len(inv.Assets) != 1 || len(inv.Findings) != 1 {
+				t.Errorf("the good observation was lost: %d assets, %d findings", len(inv.Assets), len(inv.Findings))
+			}
+		})
+	}
+}
+
+func TestStableOrder(t *testing.T) {
+	var obs []model.Observation
+	for _, host := range []string{"c.example.com", "a.example.com", "b.example.com"} {
+		obs = append(obs, handshake(t, host, "X25519", "P-256"), observation(t, host, model.ObsCertificate, cert(host, nil)))
+	}
+	first, err := json.Marshal(build(t, options(), obs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(obs)
+	second, _ := json.Marshal(build(t, options(), obs...))
+	if string(first) != string(second) {
+		t.Error("the inventory depends on the order observations arrive in")
+	}
+	inv := build(t, options(), obs...)
+	if !slices.IsSortedFunc(inv.Findings, func(a, b inventory.Finding) int { return int(b.RiskScore - a.RiskScore) }) {
+		t.Error("findings are not sorted by risk, highest first")
+	}
+}
+
+// docs/RISK_MODEL.md §6: "Same scan run twice on an unchanged target".
+func TestPersistIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	st := memory.New()
+	org := uuid.New()
+	obs := []model.Observation{
+		handshake(t, "a.example.com", "X25519", "P-256"),
+		observation(t, "a.example.com", model.ObsCertificate, cert("a.example.com", func(c *payload.Certificate) { c.NotAfter = now.AddDate(0, 0, 3) })),
+	}
+	inv := build(t, options(), obs...)
+
+	first := Run{OrgID: org, ScanRunID: uuid.New(), SourceID: uuid.New(), SeenAt: now}
+	if err := Persist(ctx, st, first, obs, inv); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := st.Findings(ctx, org)
+	second := Run{OrgID: org, ScanRunID: uuid.New(), SourceID: first.SourceID, SeenAt: now.Add(time.Hour)}
+	if err := Persist(ctx, st, second, obs, inv); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := st.Findings(ctx, org)
+
+	if len(before) != 3 || len(after) != 3 {
+		t.Fatalf("%d findings, then %d; want 3 both times", len(before), len(after))
+	}
+	for i := range after {
+		b, a := before[i], after[i]
+		if a.ID != b.ID || !a.FirstSeen.Equal(now) || !a.LastSeen.Equal(now.Add(time.Hour)) || a.LastScanRunID != second.ScanRunID || a.Status != model.FindingOpen {
+			t.Errorf("finding %s: %+v", a.RuleID, a)
+		}
+		if len(a.CryptoUseIDs) != len(inv.Findings[i].Uses) && a.RuleID == inv.Findings[i].RuleID {
+			t.Errorf("finding %s links %d uses", a.RuleID, len(a.CryptoUseIDs))
+		}
+	}
+	assets, _ := st.Assets(ctx, org, "")
+	uses, _ := st.CryptoUses(ctx, org, uuid.Nil)
+	links, _ := st.AssetLinks(ctx, org)
+	if len(assets) != 3 || len(uses) != 5 || len(links) != 2 {
+		t.Errorf("%d assets, %d uses, %d links; want 3, 5, 2", len(assets), len(uses), len(links))
+	}
+	for _, u := range uses {
+		evidence, _ := st.Evidence(ctx, org, u.ID)
+		if len(evidence) != 1 || evidence[0].ObservationID == uuid.Nil || evidence[0].Source != "external.tls" {
+			t.Errorf("evidence for %s: %+v", u.Algorithm, evidence)
+		}
+	}
+	for _, a := range assets {
+		sources, _ := st.AssetSources(ctx, org, a.ID)
+		if len(sources) != 1 || sources[0].FirstScanRunID != first.ScanRunID || sources[0].LastScanRunID != second.ScanRunID {
+			t.Errorf("sources of %s: %+v", a.Name, sources)
+		}
+	}
+	// Another organization sees none of it.
+	if other, _ := st.Findings(ctx, uuid.New()); len(other) != 0 {
+		t.Errorf("another organization sees %d findings", len(other))
+	}
+}
+
+func TestPersistFailures(t *testing.T) {
+	obs := []model.Observation{handshake(t, "a.example.com", "X25519")}
+	inv := build(t, options(), obs...)
+	run := Run{OrgID: uuid.New(), ScanRunID: uuid.New(), SeenAt: now}
+	for name, tc := range map[string]struct {
+		change func(*Run, *inventory.Inventory)
+		want   string
+	}{
+		"no scan run":  {func(r *Run, _ *inventory.Inventory) { r.ScanRunID = uuid.Nil }, "store observation 0"},
+		"no seen time": {func(r *Run, _ *inventory.Inventory) { r.SeenAt = time.Time{} }, "store asset endpoint a.example.com:443"},
+		"a link to an asset that is not in the inventory": {func(_ *Run, inv *inventory.Inventory) {
+			inv.Links = append(inv.Links, inventory.Link{From: inv.Assets[0].Ref, To: inventory.Ref{Type: model.AssetKey, Natural: "x"}, Relation: model.RelationUsesKey})
+		}, "store link"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, i := run, inv
+			tc.change(&r, &i)
+			err := Persist(context.Background(), memory.New(), r, obs, i)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want an error containing %q", err, tc.want)
+			}
+		})
+	}
+	// Without a stored source (a CLI scan) nothing is recorded as its origin, and that is fine.
+	if err := Persist(context.Background(), memory.New(), run, obs, inv); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestNewRejectsBadData(t *testing.T) {
+	reg, err := classify.Load(data.FS(""), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		b, err := data.FS("").(interface{ ReadFile(string) ([]byte, error) }).ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if _, err := New(fstest.MapFS{"rules.yaml": {Data: read("rules.yaml")}}, reg); err == nil || !strings.Contains(err.Error(), "risk.yaml") {
+		t.Errorf("no risk.yaml: %v", err)
+	}
+	if _, err := New(fstest.MapFS{"risk.yaml": {Data: read("risk.yaml")}}, reg); err == nil || !strings.Contains(err.Error(), "rules.yaml") {
+		t.Errorf("no rules.yaml: %v", err)
+	}
+}

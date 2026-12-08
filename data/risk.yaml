@@ -1,0 +1,41 @@
+# Risk model constants. docs/RISK_MODEL.md explains each one.
+version: 1
+
+# Urgency (RISK_MODEL §1a).
+horizon_years: 10        # years until a cryptographically relevant quantum computer
+saturation_ratio: 2.0    # mosca ratio at which urgency reaches 1.0
+urgency_floor: 0.3
+migration_years:         # per purpose; "default" covers the rest
+  default: 3
+urgency:
+  signature_long_lived: 0.8   # CA certificate valid longer than long_lived_root_years
+  signature: 0.5
+  unknown_purpose: 0.5
+  weakened: 0.25
+  unknown_status: 0.6
+long_lived_root_years: 5
+
+# Exposure (E), doability (D) and confidence (C).
+exposure: {internet: 1.0, unknown: 0.7, internal: 0.5}
+difficulty: {config: 1.0, code: 0.85, vendor: 0.6}
+confidence:
+  live: 1.0
+  config-file: 0.8
+  code-recent: 0.7
+  code-old: 0.5
+  code-low: 0.2
+agreement_bonus: 0.1     # several independent sources agree
+
+# Severity bands (RISK_MODEL §1c): the first band whose min the score reaches.
+severity_bands:
+  - {min: 70, severity: critical}
+  - {min: 50, severity: high}
+  - {min: 30, severity: medium}
+  - {min: 10, severity: low}
+  - {min: 0, severity: info}
+
+# Hygiene findings have a fixed severity; this is the score they sort by.
+hygiene_scores: {critical: 85, high: 60, medium: 40, low: 20, info: 5}
+
+# Readiness (RISK_MODEL §5).
+readiness_weights: {internet: 1.0, unknown: 0.6, internal: 0.4}

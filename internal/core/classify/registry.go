@@ -57,6 +57,18 @@ type Algorithm struct {
 	Raw   string // the spelling that was resolved
 }
 
+// Qualified is the id with its key size or curve, as stored on a crypto use:
+// "rsa-2048", "ecdsa-p256", "x25519mlkem768".
+func (a Algorithm) Qualified() string {
+	switch {
+	case a.Bits > 0:
+		return a.ID + "-" + strconv.Itoa(a.Bits)
+	case a.Curve != "":
+		return a.ID + "-" + strings.ToLower(strings.ReplaceAll(a.Curve, "-", ""))
+	}
+	return a.ID
+}
+
 // Hints is what a collector knows about an algorithm besides its name.
 type Hints struct {
 	Bits  int    // public key size

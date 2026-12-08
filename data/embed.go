@@ -1,5 +1,6 @@
 // Package data holds the tunable data files embedded in the binary:
-// the algorithm registry now, finding rules and crypto libraries later.
+// the algorithm registry, the risk model and the finding rules; crypto
+// libraries later.
 package data
 
 import (

@@ -28,7 +28,16 @@ type TLSHandshake struct {
 	VersionsSupported  []string     `json:"versions_supported"`
 	DefaultNegotiation *Negotiation `json:"default_negotiation,omitempty"`
 	GroupsSupported    []string     `json:"groups_supported"` // from per-group probes
-	ALPN               string       `json:"alpn,omitempty"`
+	// VersionNegotiations is what each accepted version probe negotiated. A
+	// server the default handshake cannot reach (static RSA only, TLS 1.0
+	// only) shows its key exchange here and nowhere else.
+	VersionNegotiations []Negotiation `json:"version_negotiations,omitempty"`
+	// GroupsUnanswered and VersionsUnanswered are the probes that got no
+	// answer (timeout, connection lost): support for them is not known,
+	// which is different from refused.
+	GroupsUnanswered   []string `json:"groups_unanswered,omitempty"`
+	VersionsUnanswered []string `json:"versions_unanswered,omitempty"`
+	ALPN               string   `json:"alpn,omitempty"`
 	// ChainError is why the presented chain does not verify for this host
 	// against the system roots; empty when it does. The chain is recorded
 	// either way.
@@ -61,6 +70,14 @@ type Certificate struct {
 	SigAlg     string    `json:"sig_alg"`
 	SHA256Cert string    `json:"sha256_cert"`
 	SHA256SPKI string    `json:"sha256_spki"`
+	IsCA       bool      `json:"is_ca,omitempty"`
+	// SelfIssued says issuer and subject are the same name and the authority
+	// key identifier, when present, is the certificate's own key: how a
+	// self-signed certificate looks without checking its signature.
+	SelfIssued bool `json:"self_issued,omitempty"`
+	// IssuerSHA256Cert is the next certificate of the presented chain, when
+	// its subject is this certificate's issuer.
+	IssuerSHA256Cert string `json:"issuer_sha256_cert,omitempty"`
 }
 
 // SSHKexInit is the algorithm lists a server sent in SSH_MSG_KEXINIT.

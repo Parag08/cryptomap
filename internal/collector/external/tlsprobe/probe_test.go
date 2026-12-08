@@ -385,6 +385,11 @@ func TestStaticRSAKeyExchange(t *testing.T) {
 	if h.DefaultNegotiation != nil || !slices.Equal(h.VersionsSupported, []string{"TLS1.2"}) || len(h.GroupsSupported) != 0 {
 		t.Errorf("%+v", h)
 	}
+	// What that probe negotiated is the only record of the server's key exchange.
+	want := []payload.Negotiation{{Version: "TLS1.2", Cipher: "TLS_RSA_WITH_AES_128_GCM_SHA256"}}
+	if !slices.Equal(h.VersionNegotiations, want) {
+		t.Errorf("version negotiations %+v, want %+v", h.VersionNegotiations, want)
+	}
 }
 
 func TestCertificateChain(t *testing.T) {
@@ -809,5 +814,96 @@ func TestServerRefusingHTTPALPN(t *testing.T) {
 	}
 	if n := srv.connections.Load(); n != 12 { // one refused attempt with ALPN, then the usual 11
 		t.Errorf("%d handshakes, want 12", n)
+	}
+}
+
+// A probe that gets no answer is recorded as unanswered, not as refused: the
+// core must not conclude "unsupported" from it.
+func TestUnansweredProbesAreRecorded(t *testing.T) {
+	ca := newPKI(t)
+	cfg := &tls.Config{Certificates: []tls.Certificate{ca.leaf(ecKey(t), time.Now().Add(time.Hour))}}
+	var s *server
+	s = serve(t, func(c net.Conn) {
+		if s.connections.Load() > 2 { // the default handshake and the first group probe get through
+			_, _ = c.Read(make([]byte, 1<<16))
+			time.Sleep(time.Second)
+			return
+		}
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = tls.Server(c, cfg).Handshake()
+	})
+	d := deps(t, "X25519", "X25519MLKEM768")
+	d.Scan.Timeout = 200 * time.Millisecond
+	p, err := New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := collect(t, p, s.target("localhost"))
+	h := r.handshake(t)
+	if !slices.Equal(h.GroupsSupported, []string{"X25519"}) || !slices.Equal(h.GroupsUnanswered, []string{"X25519MLKEM768"}) {
+		t.Errorf("groups %v, unanswered %v", h.GroupsSupported, h.GroupsUnanswered)
+	}
+	if len(h.VersionsSupported) != 0 || !slices.Equal(h.VersionsUnanswered, []string{"TLS1.0", "TLS1.1", "TLS1.2", "TLS1.3"}) {
+		t.Errorf("versions %v, unanswered %v", h.VersionsSupported, h.VersionsUnanswered)
+	}
+	if len(r.errors) != 5 {
+		t.Errorf("%d scan errors, want one per unanswered probe: %+v", len(r.errors), r.errors)
+	}
+}
+
+func TestIssuerOf(t *testing.T) {
+	cert := func(subject, issuer string, ski, aki []byte) *x509.Certificate {
+		return &x509.Certificate{RawSubject: []byte(subject), RawIssuer: []byte(issuer), SubjectKeyId: ski, AuthorityKeyId: aki}
+	}
+	root := cert("root", "root", []byte{1}, []byte{1})
+	inter := cert("inter", "root", []byte{2}, []byte{1})
+	leaf := cert("leaf", "inter", []byte{3}, []byte{2})
+	// A second CA with the intermediate's name but another key.
+	twin := cert("inter", "root", []byte{9}, []byte{1})
+	noIDs := cert("leaf", "inter", nil, nil)
+
+	for name, tc := range map[string]struct {
+		c     *x509.Certificate
+		chain []*x509.Certificate
+		want  *x509.Certificate
+	}{
+		"in order":                        {leaf, []*x509.Certificate{leaf, inter, root}, inter},
+		"leaf, root, intermediate":        {leaf, []*x509.Certificate{leaf, root, inter}, inter},
+		"intermediate in a shuffled list": {inter, []*x509.Certificate{leaf, root, inter}, root},
+		"a root has no issuer but itself": {root, []*x509.Certificate{leaf, inter, root}, nil},
+		"issuer not sent":                 {leaf, []*x509.Certificate{leaf, root}, nil},
+		"same name, other key":            {leaf, []*x509.Certificate{leaf, twin, inter}, inter},
+		"only the wrong key was sent":     {leaf, []*x509.Certificate{leaf, twin}, nil},
+		"no key identifiers: name only":   {noIDs, []*x509.Certificate{noIDs, root, twin}, twin},
+		// Key rollover: the old root and the cross-signed new CA share a name.
+		"root without key ids, same-named CA": {cert("ca", "ca", nil, nil), []*x509.Certificate{leaf, cert("ca", "ca", []byte{7}, []byte{8})}, nil},
+	} {
+		if got := issuerOf(tc.c, tc.chain); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestSelfIssued(t *testing.T) {
+	cert := func(subject, issuer string, ski, aki []byte) *x509.Certificate {
+		return &x509.Certificate{RawSubject: []byte(subject), RawIssuer: []byte(issuer), SubjectKeyId: ski, AuthorityKeyId: aki}
+	}
+	for name, tc := range map[string]struct {
+		c    *x509.Certificate
+		want bool
+	}{
+		"self-signed":                        {cert("a", "a", []byte{1}, []byte{1}), true},
+		"self-signed, no key identifiers":    {cert("a", "a", nil, nil), true},
+		"self-signed, no authority key id":   {cert("a", "a", []byte{1}, nil), true},
+		"issued by a CA":                     {cert("a", "ca", []byte{1}, []byte{2}), false},
+		"issued by a CA with the same name":  {cert("a", "a", []byte{1}, []byte{2}), false},
+		"issued by a CA, no key identifiers": {cert("a", "ca", nil, nil), false},
+	} {
+		if got := selfIssued(tc.c); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+	if got := certificate(cert("a", "a", []byte{1}, []byte{2}), 0); got.SelfIssued {
+		t.Error("a leaf issued by a same-named CA is recorded as self-issued")
 	}
 }
