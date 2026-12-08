@@ -138,7 +138,7 @@ func toSource(s sqlcgen.Source) model.Source {
 	return model.Source{
 		ID: s.ID, OrgID: s.OrgID, Kind: s.Kind, Ref: s.Ref, DisplayName: s.DisplayName,
 		DefaultSecrecyYears: intPtr(s.DefaultSecrecyYears), VerifyToken: s.VerifyToken,
-		VerifiedAt: utcPtr(s.VerifiedAt), CreatedAt: utc(s.CreatedAt),
+		VerifiedAt: utcPtr(s.VerifiedAt), VerifiedBy: s.VerifiedBy, CreatedAt: utc(s.CreatedAt),
 	}
 }
 
@@ -201,7 +201,7 @@ func (s *Store) CreateSource(ctx context.Context, orgID uuid.UUID, src model.Sou
 	}
 	row, err := s.q.CreateSource(ctx, sqlcgen.CreateSourceParams{
 		OrgID: orgID, Kind: src.Kind, Ref: src.Ref, DisplayName: src.DisplayName, DefaultSecrecyYears: years,
-		VerifyToken: src.VerifyToken, VerifiedAt: src.VerifiedAt, CreatedAt: at,
+		VerifyToken: src.VerifyToken, VerifiedAt: src.VerifiedAt, VerifiedBy: src.VerifiedBy, CreatedAt: at,
 	})
 	if err != nil {
 		return model.Source{}, wrap(err, fmt.Sprintf("create source %s %s", src.Kind, src.Ref), "organization")
@@ -219,11 +219,14 @@ func (s *Store) Source(ctx context.Context, orgID, id uuid.UUID) (model.Source, 
 }
 
 // VerifySource implements store.Store.
-func (s *Store) VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error) {
+func (s *Store) VerifySource(ctx context.Context, orgID, id uuid.UUID, by string, at time.Time) (model.Source, error) {
 	if at.IsZero() {
 		return model.Source{}, fmt.Errorf("%w: verification time is zero", store.ErrInvalid)
 	}
-	row, err := s.q.VerifySource(ctx, sqlcgen.VerifySourceParams{OrgID: orgID, ID: id, At: at})
+	if by != model.VerifiedByDNS && by != model.VerifiedByFile {
+		return model.Source{}, fmt.Errorf("%w: verification method %q", store.ErrInvalid, by)
+	}
+	row, err := s.q.VerifySource(ctx, sqlcgen.VerifySourceParams{OrgID: orgID, ID: id, VerifiedBy: by, At: at})
 	if err != nil {
 		return model.Source{}, wrap(err, "verify source", "source "+id.String())
 	}

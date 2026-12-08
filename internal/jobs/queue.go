@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -241,11 +242,21 @@ func (w *scanDomainWorker) Work(ctx context.Context, job *river.Job[ScanDomainAr
 			return service.ScanResult{}, fmt.Errorf("source %s is a %s, not a domain", src.ID, src.Kind)
 		}
 		// In server mode the proof of ownership is the source's verification.
-		return w.scanner.RunWith(ctx, collector.Target{
-			Kind: collector.TargetDomain, Ref: src.Ref, OwnershipProven: src.VerifiedAt != nil,
-			Params: map[string]string{collector.ParamPorts: w.ports, collector.ParamDiscover: "true"},
-		}, ov)
+		return w.scanner.RunWith(ctx, domainTarget(src, w.ports), ov)
 	})
+}
+
+// domainTarget is what a scan of a domain source covers. A TXT record proves
+// the whole domain, so its subdomains are looked for; a file proves the host
+// that serves it and nothing under it.
+func domainTarget(src model.Source, ports string) collector.Target {
+	return collector.Target{
+		Kind: collector.TargetDomain, Ref: src.Ref, OwnershipProven: src.VerifiedAt != nil,
+		Params: map[string]string{
+			collector.ParamPorts:    ports,
+			collector.ParamDiscover: strconv.FormatBool(src.VerifiedBy != model.VerifiedByFile),
+		},
+	}
 }
 
 // execute runs one attempt of a scan job and maps its outcome to river's.

@@ -120,10 +120,13 @@ type SourceRow struct {
 type SourceView struct {
 	Shell  ShellView
 	Source model.Source
-	Record string // the TXT record that proves ownership
-	Runs   []model.ScanRun
-	Error  string
-	Notice string
+	Record string // the TXT record, or the file's content, that proves ownership
+	// FileURL is where the host can serve Record instead; "" when the server
+	// accepts the TXT record only.
+	FileURL string
+	Runs    []model.ScanRun
+	Error   string
+	Notice  string
 }
 
 // FindingsView is the Findings page.

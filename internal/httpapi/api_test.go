@@ -54,12 +54,24 @@ func (d fakeDNS) TXT(_ context.Context, name string) ([]string, error) {
 	return records, nil
 }
 
+// fakeFiles serves ownership files from a map; a host not in it has none.
+type fakeFiles map[string]string
+
+func (f fakeFiles) OwnershipFile(_ context.Context, host string) (string, error) {
+	body, ok := f[host]
+	if !ok {
+		return "", errors.New("answered 404")
+	}
+	return body, nil
+}
+
 // api is the real router, use cases and memory store, with every response
 // under /api/ checked against api/openapi.yaml.
 type api struct {
 	*app
 	store   *memory.Store
 	dns     fakeDNS
+	files   fakeFiles
 	spec    routers.Router
 	session *http.Cookie
 	org     uuid.UUID
@@ -91,7 +103,8 @@ func newAPI(t *testing.T, mods ...func(*httpapi.Options)) *api {
 	t.Helper()
 	st := memory.New()
 	dns := fakeDNS{}
-	a := &api{store: st, dns: dns, seen: map[string]bool{}}
+	files := fakeFiles{}
+	a := &api{store: st, dns: dns, files: files, seen: map[string]bool{}}
 	a.app = newApp(t, func(o *httpapi.Options) {
 		now := func() time.Time { return time.Now() }
 		inv, err := service.NewInventory(st, service.PageConfig{DefaultSize: 2, MaxSize: 5}, now)
@@ -106,7 +119,7 @@ func newAPI(t *testing.T, mods ...func(*httpapi.Options)) *api {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sources := service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now).WithConnectors(connectors)
+		sources := service.NewSources(st, fakeQueue{st, now}, dns, o.Logger, now).WithConnectors(connectors).WithFileCheck(files)
 		scores, err := service.NewReadiness(st, testScoring{}, service.ReadinessConfig{TopFindings: 2, TrendRuns: 3}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -347,6 +360,32 @@ func (a *api) seed(org uuid.UUID, domain string) seed {
 	return s
 }
 
+// A host whose DNS its owner does not control is verified by the file it serves.
+func TestAPIVerifyByFile(t *testing.T) {
+	a := newAPI(t)
+	src := a.want(201, "")(a.call("POST", "/api/v1/sources", map[string]any{"kind": "domain", "ref": "shop.vercel.app"}))
+	id := src["id"].(string)
+	verification := src["verification"].(map[string]any)
+	record := verification["value"].(string)
+	if verification["file_url"] != "https://shop.vercel.app/.well-known/cryptomap-verify.txt" || src["verified_by"] != nil {
+		t.Fatalf("new source: %v", src)
+	}
+	body := a.want(403, "not_verified")(a.call("POST", "/api/v1/sources/"+id+"/verify", nil))
+	if msg := errMessage(body); !strings.Contains(msg, "/.well-known/cryptomap-verify.txt") {
+		t.Errorf("the message does not name the file: %q", msg)
+	}
+	a.files["shop.vercel.app"] = "cryptomap-verify=someone-else"
+	a.want(403, "not_verified")(a.call("POST", "/api/v1/sources/"+id+"/verify", nil))
+	a.want(403, "not_verified")(a.call("POST", "/api/v1/sources/"+id+"/scans", nil))
+
+	a.files["shop.vercel.app"] = record + "\n"
+	got := a.want(200, "")(a.call("POST", "/api/v1/sources/"+id+"/verify", nil))
+	if got["verified"] != true || got["verified_by"] != "file" {
+		t.Fatalf("verified source: %v", got)
+	}
+	a.want(202, "")(a.call("POST", "/api/v1/sources/"+id+"/scans", nil))
+}
+
 func TestAPISourcesAndScans(t *testing.T) {
 	a := newAPI(t)
 
@@ -405,7 +444,7 @@ func TestAPISourcesAndScans(t *testing.T) {
 	}
 	a.dns["example.com"] = []string{"v=spf1 -all", record}
 	got := a.want(200, "")(a.call("POST", "/api/v1/sources/"+id+"/verify", nil))
-	if got["verified"] != true || got["verified_at"] == nil {
+	if got["verified"] != true || got["verified_at"] == nil || got["verified_by"] != "dns" {
 		t.Fatalf("verified source: %v", got)
 	}
 	// Once verified it stays verified without the record.
