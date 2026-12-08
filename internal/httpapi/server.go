@@ -37,6 +37,10 @@ type Options struct {
 	Auth           Authenticator
 	TrustedProxies []netip.Prefix // reverse proxies whose X-Forwarded-For is believed
 
+	// ScansDone, when set, is the number the public homepage shows: the
+	// scans finished on this server.
+	ScansDone func(ctx context.Context) (int64, error)
+
 	// Home is the page at "/" for a signed-in user. Without it the page
 	// shows its empty state.
 	Home http.HandlerFunc
@@ -91,7 +95,7 @@ func New(o Options) http.Handler {
 			if o.Home != nil {
 				overview = o.Home
 			}
-			r.Get(homePath, a.home(o.Static, csrf(a.requireSession(overview))))
+			r.Get(homePath, a.home(o.Static, o.ScansDone, csrf(a.requireSession(overview))))
 		}
 	}
 	r.Group(func(r chi.Router) {

@@ -63,7 +63,7 @@ func newApp(t *testing.T, mod func(*httpapi.Options)) *app {
 		Logger: log, Ready: ready{}, Auth: svc,
 		Static: fstest.MapFS{
 			"css/app.css": {Data: []byte("body{}")},
-			"home.html":   {Data: []byte("<title>public homepage</title>")},
+			"home.html":   {Data: []byte("<title>public homepage</title><!-- cryptomap:scans-done -->")},
 		},
 		SecretKey: bytes.Repeat([]byte{7}, 32), RequestTimeout: 5 * time.Second, MaxBodyBytes: 4096,
 	}
@@ -101,6 +101,15 @@ func (a *app) form() (string, *http.Cookie) {
 		a.t.Fatalf("login form: status %d, token %v, cookie %v", res.StatusCode, m, ck)
 	}
 	return m[1], ck
+}
+
+// The sign-in page links back to the public homepage.
+func TestLoginLinksHome(t *testing.T) {
+	a := newApp(t, nil)
+	page := body(t, a.do(httptest.NewRequest(http.MethodGet, "/login", nil)))
+	if !strings.Contains(page, `<a id="home-link" href="/">`) {
+		t.Errorf("no link to the homepage on the sign-in page: %q", page)
+	}
 }
 
 // post submits a form with a valid CSRF token, plus any extra cookies.
@@ -263,6 +272,47 @@ func TestLoginRateLimit(t *testing.T) {
 	*a.now = a.now.Add(61 * time.Second)
 	if res := a.login(testEmail, testPassword, "203.0.113.5:999"); res.StatusCode != http.StatusSeeOther {
 		t.Errorf("after a minute: %d", res.StatusCode)
+	}
+}
+
+// The homepage shows how many scans this server has finished, and nothing
+// else about them.
+func TestHomepageScanCount(t *testing.T) {
+	var n int64
+	var fail error
+	a := newApp(t, func(o *httpapi.Options) {
+		o.ScansDone = func(context.Context) (int64, error) { return n, fail }
+	})
+	for count, want := range map[int64]string{
+		0:       "",
+		1:       "<strong>1</strong> scan completed on this server",
+		999:     "<strong>999</strong> scans completed on this server",
+		1000:    "<strong>1,000</strong> scans completed on this server",
+		1234567: "<strong>1,234,567</strong> scans completed on this server",
+	} {
+		n = count
+		res := a.get("/", true)
+		page := body(t, res)
+		if res.StatusCode != http.StatusOK || !strings.Contains(page, "public homepage") || strings.Contains(page, "cryptomap:scans-done") {
+			t.Fatalf("%d scans: %d %q", count, res.StatusCode, page)
+		}
+		if strings.Contains(page, "completed") != (want != "") || !strings.Contains(page, want) {
+			t.Errorf("%d scans: %q", count, page)
+		}
+		if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("content type %q", ct)
+		}
+	}
+	// A count that cannot be read costs the line, not the page.
+	n, fail = 5, errors.New("database down")
+	res := a.get("/", true)
+	if page := body(t, res); res.StatusCode != http.StatusOK || strings.Contains(page, "completed") || strings.Contains(page, "database down") || strings.Contains(page, "cryptomap:scans-done") {
+		t.Errorf("failed count: %d %q", res.StatusCode, page)
+	}
+	// Without a counter the marker is removed too.
+	plain := newApp(t, nil)
+	if page := body(t, plain.get("/", true)); strings.Contains(page, "cryptomap:scans-done") || strings.Contains(page, "completed") {
+		t.Errorf("no counter: %q", page)
 	}
 }
 

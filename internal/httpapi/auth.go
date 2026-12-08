@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -187,7 +189,12 @@ func (a *authHandlers) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // home serves "/": the public homepage without a session, the Overview with one.
-func (a *authHandlers) home(static fs.FS, overview http.Handler) http.HandlerFunc {
+//
+// The homepage is a static file in which scansMarker is replaced by the
+// number of scans finished on this server, the one figure shown to a visitor.
+// Without the number (no counter, or the count failed) the marker is removed
+// and the page is served as it is.
+func (a *authHandlers) home(static fs.FS, scans func(context.Context) (int64, error), overview http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, err := a.auth.Authenticate(r.Context(), sessionToken(r))
 		switch {
@@ -196,7 +203,22 @@ func (a *authHandlers) home(static fs.FS, overview http.Handler) http.HandlerFun
 		case errors.Is(err, service.ErrNoSession):
 			// The same URL shows two different pages, so it must not be cached.
 			w.Header().Set("Cache-Control", "no-store")
-			http.ServeFileFS(w, r, static, "home.html")
+			page, err := fs.ReadFile(static, "home.html")
+			if err != nil {
+				a.serverError(w, r, "read the homepage", err)
+				return
+			}
+			var count string
+			if scans != nil {
+				n, err := scans(r.Context())
+				if err != nil {
+					a.log.WarnContext(r.Context(), "homepage scan count", "error", err)
+				} else {
+					count = scansLine(n)
+				}
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(bytes.Replace(page, []byte(scansMarker), []byte(count), 1))
 		default:
 			a.serverError(w, r, "authenticate", err)
 		}
@@ -269,4 +291,28 @@ func ParseTrustedProxies(items []string) ([]netip.Prefix, error) {
 		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
 	}
 	return out, nil
+}
+
+// scansMarker is where home.html shows the number of finished scans.
+const scansMarker = "<!-- cryptomap:scans-done -->"
+
+// scansLine is the homepage's line for n finished scans; nothing before the
+// first one.
+func scansLine(n int64) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n == 1:
+		return `<p class="done"><strong>1</strong> scan completed on this server</p>`
+	}
+	return `<p class="done"><strong>` + groupThousands(n) + `</strong> scans completed on this server</p>`
+}
+
+// groupThousands writes n with a comma between each group of three digits.
+func groupThousands(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

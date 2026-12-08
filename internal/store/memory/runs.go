@@ -374,3 +374,18 @@ func (s *Store) PruneObservations(_ context.Context, before time.Time) (int, err
 	}
 	return len(months), nil
 }
+
+// CountFinishedScans implements store.Store.
+func (s *Store) CountFinishedScans(context.Context) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, o := range s.orgs {
+		for _, r := range o.runs {
+			if r.Status == model.ScanSucceeded || r.Status == model.ScanPartial {
+				n++
+			}
+		}
+	}
+	return n, nil
+}

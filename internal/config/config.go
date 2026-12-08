@@ -62,6 +62,7 @@ type Server struct {
 	LoginRatePerMinute       int       `env:"CRYPTOMAP_LOGIN_RATE_PER_MINUTE" min:"1"`
 	ObservationRetentionDays int       `env:"CRYPTOMAP_OBSERVATION_RETENTION_DAYS" min:"1"`
 	APIPageSize              int       `env:"CRYPTOMAP_API_PAGE_SIZE" min:"1"`
+	HomeScanCountTTL         Duration  `env:"CRYPTOMAP_HOME_SCAN_COUNT_TTL" min:"1"`
 	VerifyFileTimeout        Duration  `env:"CRYPTOMAP_VERIFY_FILE_TIMEOUT" min:"1"`
 	VerifyFileMaxBytes       int       `env:"CRYPTOMAP_VERIFY_FILE_MAX_BYTES" min:"1"`
 	APIMaxPageSize           int       `env:"CRYPTOMAP_API_MAX_PAGE_SIZE" min:"1"`

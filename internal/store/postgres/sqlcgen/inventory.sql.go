@@ -48,6 +48,19 @@ func (q *Queries) AddObservation(ctx context.Context, arg AddObservationParams) 
 	return id, err
 }
 
+const countFinishedScans = `-- name: CountFinishedScans :one
+SELECT count(*) FROM scan_runs WHERE status IN ('succeeded', 'partial')
+`
+
+// The one query without an org_id filter: a single number for the public
+// homepage, which names no organization (docs/decisions/0008).
+func (q *Queries) CountFinishedScans(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countFinishedScans)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createScanRun = `-- name: CreateScanRun :one
 INSERT INTO scan_runs (org_id, source_id, status, created_at, registry_version, rules_version)
 SELECT s.org_id, s.id, 'queued', $1::timestamptz, $2::int, $3::int
