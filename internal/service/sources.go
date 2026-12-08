@@ -28,13 +28,19 @@ var ErrLookup = errors.New("DNS lookup failed")
 // KindDomain is the source kind of a DNS domain.
 const KindDomain = "domain"
 
-// VerifyPrefix starts the DNS TXT record that proves ownership of a domain.
+// VerifyPrefix starts the DNS TXT record, and the file, that prove ownership
+// of a domain.
 const VerifyPrefix = "cryptomap-verify="
+
+// VerifyFilePath is where a host serves the file that proves its ownership,
+// for an owner who cannot publish DNS records on the name (a host name lent
+// by a hosting provider, such as one under vercel.app).
+const VerifyFilePath = "/.well-known/cryptomap-verify.txt"
 
 // SourceStore is the persistence Sources needs.
 type SourceStore interface {
 	CreateSource(ctx context.Context, orgID uuid.UUID, s model.Source, at time.Time) (model.Source, error)
-	VerifySource(ctx context.Context, orgID, id uuid.UUID, at time.Time) (model.Source, error)
+	VerifySource(ctx context.Context, orgID, id uuid.UUID, by string, at time.Time) (model.Source, error)
 	Source(ctx context.Context, orgID, id uuid.UUID) (model.Source, error)
 	Sources(ctx context.Context, orgID uuid.UUID) ([]model.Source, error)
 	ScanRun(ctx context.Context, orgID, id uuid.UUID) (model.ScanRun, error)
@@ -53,12 +59,21 @@ type TXTResolver interface {
 	TXT(ctx context.Context, name string) ([]string, error)
 }
 
+// FileFetcher reads the ownership file of a host: the body served at
+// VerifyFilePath over HTTPS. It must not follow redirects or connect to a
+// private address, since the host name comes from a user.
+type FileFetcher interface {
+	OwnershipFile(ctx context.Context, host string) (string, error)
+}
+
 // Sources is the use case behind the Sources page and API: what to scan,
 // proof that the organization owns it, and starting scans.
 type Sources struct {
 	store SourceStore
 	queue ScanQueue
 	dns   TXTResolver
+	// files is nil on a server that accepts the TXT record only.
+	files FileFetcher
 	log   *slog.Logger
 	now   func() time.Time
 	// connectors is nil on a server without AWS and GitHub sources.
@@ -70,8 +85,22 @@ func NewSources(st SourceStore, queue ScanQueue, dns TXTResolver, log *slog.Logg
 	return &Sources{store: st, queue: queue, dns: dns, log: log, now: now}
 }
 
+// WithFileCheck lets a domain be verified by the file its host serves as well
+// as by its TXT record. It returns s.
+func (s *Sources) WithFileCheck(f FileFetcher) *Sources {
+	s.files = f
+	return s
+}
+
+// FileCheck reports whether a domain can be verified by a file.
+func (s *Sources) FileCheck() bool { return s.files != nil }
+
+// VerifyFileURL is where the host of a domain source must serve VerifyRecord
+// to be verified by file.
+func VerifyFileURL(s model.Source) string { return "https://" + s.Ref + VerifyFilePath }
+
 // VerifyRecord is the TXT record the owner of a domain source must publish
-// on the domain itself.
+// on the domain itself, or the content of the file its host must serve.
 func VerifyRecord(s model.Source) string { return VerifyPrefix + s.VerifyToken }
 
 // normalizeDomain lower-cases a domain name and checks it is one.
@@ -138,9 +167,11 @@ func (s *Sources) Get(ctx context.Context, orgID, id uuid.UUID) (model.Source, e
 	return s.store.Source(ctx, orgID, id)
 }
 
-// Verify checks the domain's TXT records for the source's token and marks
-// the source verified. A missing record is ErrNotVerified, as is a source
-// that has no token.
+// Verify proves ownership of a domain and marks the source verified. The
+// TXT record on the domain is looked for first: it proves the whole domain.
+// Without it, the file the host serves at VerifyFilePath proves that one
+// host, so its scans do not look for subdomains. Neither found is
+// ErrNotVerified, as is a source that has no token.
 func (s *Sources) Verify(ctx context.Context, orgID, id uuid.UUID) (model.Source, error) {
 	src, err := s.store.Source(ctx, orgID, id)
 	if err != nil {
@@ -155,21 +186,46 @@ func (s *Sources) Verify(ctx context.Context, orgID, id uuid.UUID) (model.Source
 	if src.VerifyToken == "" {
 		return model.Source{}, fmt.Errorf("%w: %s has no verification token; add the domain again", ErrNotVerified, src.Ref)
 	}
-	records, err := s.dns.TXT(ctx, src.Ref)
-	if err != nil {
-		return model.Source{}, fmt.Errorf("%w: TXT records of %s: %w", ErrLookup, src.Ref, err)
-	}
 	want := VerifyRecord(src)
-	if !slices.ContainsFunc(records, func(r string) bool { return strings.TrimSpace(r) == want }) {
-		return model.Source{}, fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear)",
-			ErrNotVerified, want, src.Ref)
-	}
-	src, err = s.store.VerifySource(ctx, orgID, id, s.now())
+	by, err := s.proof(ctx, src, want)
 	if err != nil {
 		return model.Source{}, err
 	}
-	s.log.InfoContext(ctx, "source verified", "org", orgID, "source", src.ID, "ref", src.Ref)
+	src, err = s.store.VerifySource(ctx, orgID, id, by, s.now())
+	if err != nil {
+		return model.Source{}, err
+	}
+	s.log.InfoContext(ctx, "source verified", "org", orgID, "source", src.ID, "ref", src.Ref, "by", by)
 	return src, nil
+}
+
+// proof looks for want in the domain's TXT records, then in the file its
+// host serves, and returns how ownership was proven.
+func (s *Sources) proof(ctx context.Context, src model.Source, want string) (string, error) {
+	records, dnsErr := s.dns.TXT(ctx, src.Ref)
+	if dnsErr == nil && slices.ContainsFunc(records, func(r string) bool { return strings.TrimSpace(r) == want }) {
+		return model.VerifiedByDNS, nil
+	}
+	if s.files == nil {
+		if dnsErr != nil {
+			return "", fmt.Errorf("%w: TXT records of %s: %w", ErrLookup, src.Ref, dnsErr)
+		}
+		return "", fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear)",
+			ErrNotVerified, want, src.Ref)
+	}
+	body, fileErr := s.files.OwnershipFile(ctx, src.Ref)
+	switch {
+	case fileErr == nil && strings.TrimSpace(body) == want:
+		return model.VerifiedByFile, nil
+	case dnsErr != nil:
+		// The record may be there: the owner can try again.
+		return "", fmt.Errorf("%w: TXT records of %s: %w", ErrLookup, src.Ref, dnsErr)
+	case fileErr != nil:
+		return "", fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear), and no file at %s: %w",
+			ErrNotVerified, want, src.Ref, VerifyFileURL(src), fileErr)
+	}
+	return "", fmt.Errorf("%w: no TXT record %q on %s (a new record can take a few minutes to appear), and the file at %s holds something else",
+		ErrNotVerified, want, src.Ref, VerifyFileURL(src))
 }
 
 // StartScan queues a scan of a source. An unverified domain is
@@ -184,7 +240,7 @@ func (s *Sources) StartScan(ctx context.Context, orgID, id uuid.UUID) (model.Sca
 	switch src.Kind {
 	case KindDomain:
 		if src.VerifiedAt == nil {
-			return model.ScanRun{}, fmt.Errorf("%w: prove ownership of %s first by publishing its TXT record, then verify the source",
+			return model.ScanRun{}, fmt.Errorf("%w: prove ownership of %s first by publishing its TXT record or its file, then verify the source",
 				ErrNotVerified, src.Ref)
 		}
 	case KindAWS, KindRepo:

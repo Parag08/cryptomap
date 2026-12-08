@@ -275,6 +275,14 @@ type Finding struct {
 	AcceptedUntil  *time.Time // set while Status is accepted
 }
 
+// How ownership of a domain source was proven.
+const (
+	// VerifiedByDNS is a TXT record on the domain: it proves the whole domain.
+	VerifiedByDNS = "dns"
+	// VerifiedByFile is a file served by the host: it proves that host only.
+	VerifiedByFile = "file"
+)
+
 // Source is something an organization has asked to be scanned: a domain, a
 // cloud account or a repository.
 type Source struct {
@@ -286,6 +294,7 @@ type Source struct {
 	DefaultSecrecyYears *int // nil = the organization's default (docs/RISK_MODEL.md §1a)
 	VerifyToken         string
 	VerifiedAt          *time.Time // nil until ownership is proven
+	VerifiedBy          string     // VerifiedByDNS or VerifiedByFile; "" until then
 	CreatedAt           time.Time
 }
 

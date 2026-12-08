@@ -228,10 +228,13 @@ paths:
     post:
       tags: [sources]
       operationId: verifySource
-      summary: Check the DNS TXT record that proves ownership
+      summary: Check the DNS TXT record or the file that proves ownership
       description: |
-        Looks for the TXT record `cryptomap-verify=<token>` on the domain.
-        Answers 403 while the record is missing.
+        Looks for the TXT record `cryptomap-verify=<token>` on the domain, then
+        for the same value served by the host at
+        `https://<domain>/.well-known/cryptomap-verify.txt`. The record proves
+        the whole domain; the file proves the one host, so its scans do not
+        look for subdomains. Answers 403 while both are missing.
       responses:
         "200":
           description: Ownership is proven; the source can be scanned.
@@ -609,10 +612,16 @@ components:
         display_name: { type: string }
         verified: { type: boolean }
         verified_at: { type: string, format: date-time }
+        verified_by:
+          description: How ownership of a domain was proven. A file proves the one host, so its scans do not look for subdomains.
+          type: string
+          enum: [dns, file]
         default_secrecy_years: { type: integer, minimum: 0 }
         created_at: { type: string, format: date-time }
         verification:
-          description: The DNS record that proves ownership of a domain. Absent when the source has no token.
+          description: >-
+            What proves ownership of a domain: the TXT record, or the same value served as a file by the host itself
+            for an owner who cannot publish DNS records on the name. Absent when the source has no token.
           type: object
           required: [type, name, value]
           additionalProperties: false
@@ -620,6 +629,7 @@ components:
             type: { type: string, enum: [TXT] }
             name: { type: string, description: Where to publish it. }
             value: { type: string, example: cryptomap-verify=0123456789abcdef0123456789abcdef }
+            file_url: { type: string, description: Where the host can serve the value as a file instead., example: "https://example.com/.well-known/cryptomap-verify.txt" }
     Subject:
       type: object
       description: What an observation or error is about; only the fields that apply.

@@ -17,7 +17,7 @@ This file is for AI coding agents (Devin, Claude Code, Codex, etc.) and human co
 - **Never collect private keys or secret values.** Collectors emit metadata only. Redact secrets in code snippets. Never log credentials.
 - **No custom cryptography.** Use the Go standard library and vetted packages only.
 - **Read-only access** to every customer system. Any write call to AWS/GitHub is a bug.
-- **Active scans only with ownership proof** (`--i-own-this` in CLI, DNS TXT verification in server mode).
+- **Active scans only with ownership proof** (`--i-own-this` in CLI; in server mode a DNS TXT record on the domain, or a file served by the host, which proves that one host only).
 - **Collectors emit observations; core classifies.** Keep that boundary.
 - **Every table and query is organization-scoped.** No query without an `org_id` filter.
 - **Scans are idempotent.** Writes are upserts on the unique keys in ARCHITECTURE §5.2; re-running a scan must not duplicate rows.

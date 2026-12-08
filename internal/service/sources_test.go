@@ -27,6 +27,17 @@ func (d *stubDNS) TXT(_ context.Context, name string) ([]string, error) {
 	return d.records, d.err
 }
 
+type stubFiles struct {
+	body  string
+	err   error
+	asked []string
+}
+
+func (f *stubFiles) OwnershipFile(_ context.Context, host string) (string, error) {
+	f.asked = append(f.asked, host)
+	return f.body, f.err
+}
+
 type stubQueue struct{ queued []uuid.UUID }
 
 func (q *stubQueue) EnqueueScan(_ context.Context, _, sourceID uuid.UUID, _ string) (model.ScanRun, error) {
@@ -112,7 +123,7 @@ func TestSources(t *testing.T) {
 	}
 	dns.asked = nil
 	got, err := svc.Verify(ctx, org, src.ID)
-	if err != nil || got.VerifiedAt == nil || !got.VerifiedAt.Equal(now) || len(dns.asked) != 1 || dns.asked[0] != "example.com" {
+	if err != nil || got.VerifiedAt == nil || !got.VerifiedAt.Equal(now) || got.VerifiedBy != model.VerifiedByDNS || len(dns.asked) != 1 || dns.asked[0] != "example.com" {
 		t.Fatalf("verify: %+v, %v, asked %v", got, err, dns.asked)
 	}
 	// Verified stays verified, without another lookup.
@@ -146,5 +157,88 @@ func TestSources(t *testing.T) {
 	}
 	if len(queue.queued) != 1 {
 		t.Errorf("queued %d scans, want 1", len(queue.queued))
+	}
+}
+
+// A host whose owner cannot publish DNS records is verified by the file it
+// serves, and only when the file holds exactly this source's record.
+func TestSourcesVerifyByFile(t *testing.T) {
+	ctx := context.Background()
+	org, other := uuid.New(), uuid.New()
+	now := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	st := memory.New()
+	dns, files, queue := &stubDNS{}, &stubFiles{}, &stubQueue{}
+	svc := NewSources(st, queue, dns, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	if svc.FileCheck() {
+		t.Fatal("file check is on before WithFileCheck")
+	}
+	svc = svc.WithFileCheck(files)
+	if !svc.FileCheck() {
+		t.Fatal("file check is off after WithFileCheck")
+	}
+
+	src, err := svc.CreateDomain(ctx, org, "app.example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := svc.CreateDomain(ctx, other, "app.example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := VerifyFileURL(src); got != "https://app.example.com/.well-known/cryptomap-verify.txt" {
+		t.Errorf("file URL %q", got)
+	}
+
+	for name, c := range map[string]struct {
+		body    string
+		fileErr error
+		dnsErr  error
+		want    error
+	}{
+		"no file":                  {"", errors.New("answered 404"), nil, ErrNotVerified},
+		"empty file":               {"", nil, nil, ErrNotVerified},
+		"another token":            {VerifyPrefix + "0000", nil, nil, ErrNotVerified},
+		"another organization's":   {VerifyRecord(theirs), nil, nil, ErrNotVerified},
+		"token inside a page":      {"<html>" + VerifyRecord(src) + "</html>", nil, nil, ErrNotVerified},
+		"token without the prefix": {src.VerifyToken, nil, nil, ErrNotVerified},
+		"two lines":                {VerifyRecord(src) + "\n" + VerifyRecord(theirs), nil, nil, ErrNotVerified},
+		"no file and no DNS":       {"", errors.New("answered 404"), errors.New("timeout"), ErrLookup},
+	} {
+		files.body, files.err, dns.err = c.body, c.fileErr, c.dnsErr
+		if _, err := svc.Verify(ctx, org, src.ID); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+		if got, _ := svc.Get(ctx, org, src.ID); got.VerifiedAt != nil || got.VerifiedBy != "" {
+			t.Fatalf("%s verified the source", name)
+		}
+	}
+	if _, err := svc.StartScan(ctx, org, src.ID); !errors.Is(err, ErrNotVerified) || len(queue.queued) != 0 {
+		t.Fatalf("scan of an unverified source: %v, queued %v", err, queue.queued)
+	}
+
+	// The file is enough even when DNS does not answer.
+	files.asked = nil
+	files.body, files.err, dns.err = VerifyRecord(src)+"\n", nil, errors.New("timeout")
+	got, err := svc.Verify(ctx, org, src.ID)
+	if err != nil || got.VerifiedAt == nil || got.VerifiedBy != model.VerifiedByFile || len(files.asked) != 1 || files.asked[0] != "app.example.com" {
+		t.Fatalf("verify by file: %+v, %v, asked %v", got, err, files.asked)
+	}
+	// The other organization's source is not verified by this one's file.
+	if _, err := svc.Verify(ctx, other, theirs.ID); !errors.Is(err, ErrLookup) {
+		t.Errorf("verify of the other organization's source: %v", err)
+	}
+	if _, err := svc.StartScan(ctx, org, src.ID); err != nil || len(queue.queued) != 1 {
+		t.Errorf("scan: %v, queued %v", err, queue.queued)
+	}
+
+	// A TXT record wins over the file: it proves the whole domain.
+	whole, err := svc.CreateDomain(ctx, org, "example.org", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files.asked = nil
+	dns.records, dns.err, files.body = []string{VerifyRecord(whole)}, nil, VerifyRecord(whole)
+	if got, err := svc.Verify(ctx, org, whole.ID); err != nil || got.VerifiedBy != model.VerifiedByDNS || len(files.asked) != 0 {
+		t.Errorf("verify with both: %+v, %v, file asked %v", got, err, files.asked)
 	}
 }

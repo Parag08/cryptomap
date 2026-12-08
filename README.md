@@ -124,7 +124,7 @@ docker compose exec cryptomap cryptomap admin create-user --email you@example.co
 docker compose exec cryptomap cryptomap scan domain example.com --i-own-this        # stored for the dashboard
 ```
 
-Open <https://localhost> (the certificate comes from the proxy's own local CA, so the browser warns once) and sign in. Overview, Findings, Assets and Roadmap now show that scan. To have the server run scans itself, add the domain on the Sources page and publish the TXT record it shows.
+Open <https://localhost> (the certificate comes from the proxy's own local CA, so the browser warns once) and sign in. Overview, Findings, Assets and Roadmap now show that scan. To have the server run scans itself, add the domain on the Sources page and publish the TXT record it shows, or, for a host name your hosting provider gave you, serve the file it shows.
 
 If port 5432 is taken, set `POSTGRES_HOST_PORT` in `.env`. A server with a real hostname: [docs/deploy.md](docs/deploy.md).
 
@@ -150,4 +150,4 @@ With `CRYPTOMAP_DATABASE_URL` set (or `--db`), `scan domain` also stores the sca
 
 ## Responsible use
 
-Only scan domains, accounts and repositories you own or are authorized to assess. The hosted service requires DNS TXT ownership verification before active scanning of a domain. Probes are rate-limited and identify themselves with a configurable User-Agent.
+Only scan domains, accounts and repositories you own or are authorized to assess. The hosted service requires proof of ownership before active scanning of a domain: a DNS TXT record, or a file served by the host itself, which covers that one host only. Probes are rate-limited and identify themselves with a configurable User-Agent.

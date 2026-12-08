@@ -32,6 +32,8 @@ type verificationJSON struct {
 	Type  string `json:"type"`
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// FileURL is where the host can serve Value instead of publishing the record.
+	FileURL string `json:"file_url,omitempty"`
 }
 
 type sourceJSON struct {
@@ -41,6 +43,7 @@ type sourceJSON struct {
 	DisplayName         string            `json:"display_name"`
 	Verified            bool              `json:"verified"`
 	VerifiedAt          *time.Time        `json:"verified_at,omitempty"`
+	VerifiedBy          string            `json:"verified_by,omitempty"`
 	DefaultSecrecyYears *int              `json:"default_secrecy_years,omitempty"`
 	CreatedAt           time.Time         `json:"created_at"`
 	Verification        *verificationJSON `json:"verification,omitempty"`
@@ -49,10 +52,10 @@ type sourceJSON struct {
 func toSourceJSON(s model.Source) sourceJSON {
 	out := sourceJSON{
 		ID: s.ID, Kind: s.Kind, Ref: s.Ref, DisplayName: s.DisplayName, Verified: s.VerifiedAt != nil,
-		VerifiedAt: utc(s.VerifiedAt), DefaultSecrecyYears: s.DefaultSecrecyYears, CreatedAt: s.CreatedAt.UTC(),
+		VerifiedAt: utc(s.VerifiedAt), VerifiedBy: s.VerifiedBy, DefaultSecrecyYears: s.DefaultSecrecyYears, CreatedAt: s.CreatedAt.UTC(),
 	}
 	if s.Kind == service.KindDomain && s.VerifyToken != "" {
-		out.Verification = &verificationJSON{Type: "TXT", Name: s.Ref, Value: service.VerifyRecord(s)}
+		out.Verification = &verificationJSON{Type: "TXT", Name: s.Ref, Value: service.VerifyRecord(s), FileURL: service.VerifyFileURL(s)}
 	}
 	return out
 }

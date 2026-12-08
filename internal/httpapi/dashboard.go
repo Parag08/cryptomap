@@ -30,6 +30,8 @@ import (
 type DashboardSources interface {
 	SourceService
 	LastScan(ctx context.Context, orgID uuid.UUID) (model.ScanRun, bool, error)
+	// FileCheck reports whether a domain can be verified by a file.
+	FileCheck() bool
 }
 
 // DashboardInventory is what the pages need from service.Inventory.
@@ -284,6 +286,9 @@ func (d *Dashboard) sourcePage(w http.ResponseWriter, r *http.Request, sourceID 
 	}
 	shell, _ := d.shell(r, sourcesPath, src.DisplayName)
 	v := web.SourceView{Shell: shell, Source: src, Record: service.VerifyRecord(src), Runs: runs, Error: errText}
+	if d.Sources.FileCheck() {
+		v.FileURL = service.VerifyFileURL(src)
+	}
 	if errText == "" {
 		v.Notice = notice(r)
 	}

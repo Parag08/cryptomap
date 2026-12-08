@@ -196,6 +196,7 @@ type Source struct {
 	VerifiedAt          *time.Time
 	CreatedAt           time.Time
 	Seq                 *int64
+	VerifiedBy          string
 }
 
 type User struct {

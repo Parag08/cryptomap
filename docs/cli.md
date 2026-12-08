@@ -156,7 +156,7 @@ cryptomap scan repo . --push --fail-on high
 
 - Create the token on the server's **Settings** page with the `push` scope. It is shown once. Keep it in the CI system's secret store, not in a file in the repository.
 - The server classifies and scores the observations with its own rules and stores them as a scan run of the source (created when it is new) in the token's organization. The report printed locally is scored by the CLI's rules, so the two can differ when the versions do.
-- A domain created by a push is not verified: the server shows its results but does not scan it itself until the TXT record is verified.
+- A domain created by a push is not verified: the server shows its results but does not scan it itself until the TXT record or the file is verified.
 - The server must be reached over `https`. Plain `http` is accepted only for `localhost` and loopback addresses. A redirect is not followed.
 - When the push fails the report is still written and the command exits 1. `CRYPTOMAP_PUSH_TIMEOUT` (2m) bounds the request; the server refuses a scan larger than its `CRYPTOMAP_HTTP_MAX_PUSH_BYTES`.
 - The server refuses (409) a scan that started before one it already holds for the same source, so a late upload cannot close findings a newer scan reported. Re-run the scan.
@@ -166,7 +166,7 @@ cryptomap scan repo . --push --fail-on high
 
 `cryptomap serve` runs these scans as background jobs. On the Sources page:
 
-- **Domain:** add it, publish the TXT record shown, verify, scan.
+- **Domain:** add it, publish the TXT record shown, verify, scan. Without access to the DNS settings (a host name from a hosting provider, for example `myapp.vercel.app`), serve the file shown at `/.well-known/cryptomap-verify.txt` instead; such a source is scanned as that one host, without subdomain discovery.
 - **AWS account:** give the account id, the ARN of a role Cryptomap can assume and its external id. The page links the policy JSON to attach to that role. The server never uses its own AWS identity's permissions on your account: it only assumes the role you name.
 - **GitHub organization or repository:** give `github.com/<org>` or `github.com/<org>/<repo>` and, for private repositories, a read-only token.
 
