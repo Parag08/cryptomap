@@ -239,8 +239,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setClearColor(0, 0);
 const scene = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
-scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
-const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+scene.add(new THREE.AmbientLight(0xffffff, 1.05));
+const sun = new THREE.DirectionalLight(0xffffff, 1.35);
 sun.position.set(-6, 10, 5);
 scene.add(sun);
 
@@ -255,10 +255,10 @@ const X = F(), Z = F(), HA = F(), HF = F(), E = F(), rip = F(), lift = F(), hNow
 const own = new Int16Array(N).fill(-1), mark = new Int8Array(N).fill(-1), seen = new Int8Array(N);
 
 const deep = new THREE.Color(css('--deep'));
-const lo = new THREE.Color('#07172c');
-const hi = new THREE.Color('#1d4ed8');
+const lo = new THREE.Color('#eceef2');
+const hi = new THREE.Color('#c2c9d6');
 const hot = new THREE.Color(css('--vulnerable'));
-const glow = new THREE.Color('#7dd3fc');
+const glow = new THREE.Color(css('--accent'));
 const ST = Object.keys(NAME);
 const SC = ST.map(s => new THREE.Color(css('--' + s)));
 const SAFE = SC[2];

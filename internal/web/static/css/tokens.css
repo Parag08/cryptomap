@@ -1,20 +1,21 @@
-/* Design tokens from docs/DESIGN.md. Templates and app.css use these
-   variables only, so the theme changes here and nowhere else. */
+/* Design tokens from docs/DESIGN.md (Swiss Vault Light — Crimson & White).
+   Templates and app.css use these variables only, so the theme changes here
+   and nowhere else. */
 :root {
-  --bg: #F7F7F5;
+  --bg: #FAFAFB;
   --surface: #FFFFFF;
-  --surface-2: #EFEFEC;
-  --border: #DEDED9;
-  --text: #16181D;
-  --text-muted: #5E636E;
-  --accent: #3B5BDB;
+  --surface-2: #F2F4F7;
+  --border: #E2E5EB;
+  --text: #0D1117;
+  --text-muted: #525866;
+  --accent: #C81E2B;
   --on-accent: #FFFFFF;
 
-  --st-vulnerable: #BB2727;
+  --st-vulnerable: #B91C1C;
   --st-weakened: #9A4F00;
-  --st-unknown: #5F636B;
-  --st-hybrid: #1663AB;
-  --st-safe: #237133;
+  --st-unknown: #5A6270;
+  --st-hybrid: #1659A8;
+  --st-safe: #176B3A;
 
   --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -44,14 +45,14 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0F1115;
-    --surface: #171A21;
-    --surface-2: #1F232C;
-    --border: #2A2F3A;
-    --text: #E6E8EC;
-    --text-muted: #9097A3;
-    --accent: #7C93F0;
-    --on-accent: #0F1115;
+    --bg: #0D1016;
+    --surface: #151922;
+    --surface-2: #1E2430;
+    --border: #2C3444;
+    --text: #ECEFF4;
+    --text-muted: #98A2B3;
+    --accent: #FF6B74;
+    --on-accent: #0D1016;
 
     --st-vulnerable: #FF6B6B;
     --st-weakened: #FFA94D;

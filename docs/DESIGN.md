@@ -4,7 +4,7 @@ Update this file with every UI or theme change.
 
 ## Direction
 
-**"Instrument panel, not marketing site."** Users are security engineers and auditors reading dense tables and evidence. The UI should feel precise, calm and trustworthy: dark-on-light by default, dark mode supported, monospace for anything technical (algorithms, hosts, ARNs, fingerprints), color used only to carry status.
+**"Swiss Vault Light — instrument panel, not dark cyber cliché."** Users are security engineers, CISOs and auditors reading dense tables, reports and evidence. Both the public homepage (`internal/web/static/home.html`) and the signed-in dashboard use a pure white and Swiss crimson identity by default, with dark mode supported on the dashboard, monospace for technical values (algorithms, hosts, ARNs, fingerprints), and status colors always paired with shape and text. See [decision 0009](decisions/0009-swiss-vault-crimson-white-theme.md).
 
 ## Tokens (CSS custom properties in `internal/web/static/css/tokens.css`)
 
@@ -12,23 +12,24 @@ Update this file with every UI or theme change.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg` | `#F7F7F5` | `#0F1115` | Page |
-| `--surface` | `#FFFFFF` | `#171A21` | Cards, tables |
-| `--surface-2` | `#EFEFEC` | `#1F232C` | Table header, hover |
-| `--border` | `#DEDED9` | `#2A2F3A` | Hairlines |
-| `--text` | `#16181D` | `#E6E8EC` | Body |
-| `--text-muted` | `#5E636E` | `#9097A3` | Secondary |
-| `--accent` | `#3B5BDB` | `#7C93F0` | Links, primary buttons, focus ring |
+| `--bg` | `#FAFAFB` | `#0D1016` | Page |
+| `--surface` | `#FFFFFF` | `#151922` | Cards, tables |
+| `--surface-2` | `#F2F4F7` | `#1E2430` | Table header, hover |
+| `--border` | `#E2E5EB` | `#2C3444` | Hairlines |
+| `--text` | `#0D1117` | `#ECEFF4` | Body |
+| `--text-muted` | `#525866` | `#98A2B3` | Secondary |
+| `--accent` | `#C81E2B` | `#FF6B74` | Links, primary buttons, focus ring |
+| `--on-accent` | `#FFFFFF` | `#0D1016` | Text on accent buttons |
 
 Quantum status colors (also always paired with a text label and icon shape, never color alone):
 
 | Status | Token | Light | Dark | Shape |
 |---|---|---|---|---|
-| vulnerable | `--st-vulnerable` | `#BB2727` | `#FF6B6B` | ● filled circle |
+| vulnerable | `--st-vulnerable` | `#B91C1C` | `#FF6B6B` | ● filled circle |
 | weakened | `--st-weakened` | `#9A4F00` | `#FFA94D` | ◐ half circle |
-| unknown | `--st-unknown` | `#5F636B` | `#A0A6B1` | ? |
-| hybrid | `--st-hybrid` | `#1663AB` | `#74C0FC` | ◆ diamond |
-| safe | `--st-safe` | `#237133` | `#69DB7C` | ✓ check |
+| unknown | `--st-unknown` | `#5A6270` | `#A0A6B1` | ? |
+| hybrid | `--st-hybrid` | `#1659A8` | `#74C0FC` | ◆ diamond |
+| safe | `--st-safe` | `#176B3A` | `#69DB7C` | ✓ check |
 
 Severity uses the same scale: Critical/High → vulnerable red, Medium → weakened amber, Low/Info → muted.
 

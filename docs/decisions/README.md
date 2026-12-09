@@ -10,10 +10,12 @@ One short record per design decision: what was decided, why, and what it costs. 
 | [0004](0004-idempotent-scans-and-finding-history.md) | Idempotent scans, source provenance, self-contained evidence, finding history | Accepted |
 | [0005](0005-urgency-scaling-and-achievable-readiness.md) | Urgency saturates at twice the Mosca threshold; second "achievable" readiness score | Accepted, constants to be tuned on real scans |
 | [0006](0006-vertical-slices-login-first.md) | Build in vertical slices, login first | Accepted |
+| [0007](0007-ownership-by-file.md) | Ownership verification by host file | Accepted |
+| [0008](0008-public-scan-count.md) | Public homepage shows total finished scan count | Accepted |
+| [0009](0009-swiss-vault-crimson-white-theme.md) | Swiss Vault Light (Crimson & White) as the unified design theme | Accepted |
 
 ## Open questions
 
 | Question | Options | Blocks |
 |---|---|---|
 | **Free public scanner vs ownership proof.** The positioning calls for a no-login scanner ("SSL Labs for the quantum era"), but active scans currently require proof of ownership. | (a) Keep ownership proof everywhere; no public scanner. (b) Public scanner limited to one standard handshake set per host on 443, rate-limited per requester and per target, with an opt-out list. (c) Public page that only shows results for domains whose owner has verified. | Nothing in Phase 1; must be settled before the public scanner is scheduled. |
-| **Theme colours.** A homepage exists in `internal/web/static/` (dark, cube terrain in three.js, Archivo and Spline Sans Mono). Its dark palette and pink accent are provisional. | Keep; or move to a dark blue / royal blue palette without pink. Then write the result into [DESIGN.md](../DESIGN.md) and restyle the dashboard to match. | Visual polish only. Colours are CSS variables in `css/home.css`. The WebGL scene means the "no browser tests" rule in the plan needs revisiting. |

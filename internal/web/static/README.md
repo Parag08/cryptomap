@@ -5,7 +5,7 @@
 | File | What it is |
 |---|---|
 | `home.html` | Six full-viewport scroll-snapping sections: hero + security trust strip, how a scan works, interactive final report preview, website & enterprise coverage, enterprise roadmap, and CLI/sign-in CTA |
-| `css/home.css` | All homepage styling. Obsidian-navy and royal/cyan security palette defined as CSS custom properties at the top of the file |
+| `css/home.css` | All homepage styling. Swiss Vault Light (pure white & Swiss crimson) security palette defined as CSS custom properties at the top of the file |
 | `js/home.js` | The cube terrain (three.js), section tracking, four-step sequence, report preview tabs, and CLI copy button |
 | `css/tokens.css` | Dashboard design tokens from `docs/DESIGN.md`, light and dark. The only place dashboard colours, type and spacing are set |
 | `css/app.css` | Sign-in page, app shell and dashboard pages (tables, filters, pills, evidence blocks, roadmap). Uses the tokens only |
