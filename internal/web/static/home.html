@@ -117,8 +117,8 @@
             <span class="no">01</span>
             <div class="card">
               <div class="il" aria-hidden="true">
-                <span class="ln">_cryptomap.example.com</span>
-                <span class="ln">TXT &nbsp;"cm-verify=8f3a…"</span>
+                <span class="ln">example.com</span>
+                <span class="ln">TXT &nbsp;"cryptomap-verify=8f3a…"</span>
                 <span class="ln s"><i></i>ownership verified</span>
               </div>
               <h3>Prove ownership</h3>
@@ -414,97 +414,33 @@
     </div>
   </section>
 
-  <!-- 04: ENTERPRISE ROADMAP -->
+  <!-- 04: ENTERPRISE ROADMAP — HORIZONTAL CHRONOLOGICAL TIMELINE -->
   <section class="pg" id="p4">
     <div class="wrap">
       <div class="wide">
-        <div class="head">
-          <p class="tag">04 · Enterprise roadmap</p>
-          <h2>From external visibility to closed-loop quantum defense</h2>
-          <p class="sub">Expand coverage across internal PKI, identity providers, and multi-cloud — then automate remediation and drift detection.</p>
+        <div class="head head-split">
+          <div>
+            <p class="tag">04 · Product roadmap</p>
+            <h2>Chronological path to self-hosted defense</h2>
+            <p class="sub">Hover, click, or focus any milestone along the spine to inspect scope and delivery details.</p>
+          </div>
+          <div class="vtl-controls">
+            <span class="rm-leg ph-1"><i></i>Phase 1</span>
+            <span class="rm-leg ph-2"><i></i>Phase 2</span>
+            <span class="rm-leg ph-3"><i></i>Phase 3</span>
+            <button class="vtl-dir-btn" type="button" id="vtl-dir-toggle">Order: Left → Right</button>
+          </div>
         </div>
 
-        <div class="roadmap-split">
-          <div class="phase-panel">
-            <div class="phase-head">
-              <span class="phase-badge">Phase 2</span>
-              <h3>Inside the enterprise</h3>
+        <div class="vtl-shell">
+          <div class="htl-stage" id="vtl-stage" aria-label="Chronological product roadmap"></div>
+          <div class="tz-detail ph-2" id="vtl-detail" aria-live="polite">
+            <div class="tz-detail-top">
+              <span class="tz-detail-badge" id="vtl-d-phase">Phase 2A · Next up</span>
+              <span class="tz-detail-size" id="vtl-d-kind">Major milestone</span>
+              <strong class="tz-detail-title" id="vtl-d-title">Self-Hosted Enterprise VM &amp; Local Dirs</strong>
             </div>
-            <div class="grid g2">
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln v"><i></i>SAML signing cert<em>RSA</em></span>
-                  <span class="ln v"><i></i>OIDC tokens<em>RS256</em></span>
-                </div>
-                <h4>Identity &amp; SSO</h4>
-                <p>Okta and Microsoft Entra signing keys and federation certs.</p>
-              </div>
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln v"><i></i>Root CA</span>
-                  <span class="ln">&nbsp;└ Issuing CA · 214 certs</span>
-                </div>
-                <h4>Internal PKI</h4>
-                <p>AD CS, HashiCorp Vault, and EJBCA trust chains.</p>
-              </div>
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln v"><i></i>db-01 keystore.jks</span>
-                  <span class="ln w"><i></i>web-03 nginx.conf</span>
-                </div>
-                <h4>Host inventory</h4>
-                <p>Lightweight read-only inspection for keystores and configs.</p>
-              </div>
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln"><i></i>Azure Key Vault<em>12 keys</em></span>
-                  <span class="ln"><i></i>Google Cloud KMS<em>7 keys</em></span>
-                </div>
-                <h4>Multi-cloud</h4>
-                <p>Unified inventory across AWS, Azure, and Google Cloud.</p>
-              </div>
-            </div>
-          </div>
-
-          <div class="phase-panel">
-            <div class="phase-head">
-              <span class="phase-badge phase-badge-alt">Phase 3</span>
-              <h3>Automated remediation</h3>
-            </div>
-            <div class="grid g2">
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln del">- ssl_ecdh_curve X25519;</span>
-                  <span class="ln add">+ X25519MLKEM768:X25519;</span>
-                </div>
-                <h4>Fix pull requests</h4>
-                <p>Automated config and library upgrades for PQ hybrids.</p>
-              </div>
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln v"><i></i>New RSA-1024 in prod</span>
-                  <span class="ln w"><i></i>api lost hybrid support</span>
-                </div>
-                <h4>Drift alerts</h4>
-                <p>Instant alerts when posture regresses on any endpoint.</p>
-              </div>
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln v"><i></i>payroll provider</span>
-                  <span class="ln h"><i></i>card processor<em>hybrid</em></span>
-                </div>
-                <h4>Vendor posture</h4>
-                <p>Track third-party TLS readiness across integrations.</p>
-              </div>
-              <div class="card card-compact">
-                <div class="il" aria-hidden="true">
-                  <span class="ln v">ECDHE<u class="w70"></u></span>
-                  <span class="ln h">Hybrid<u class="w22"></u></span>
-                </div>
-                <h4>Passive network</h4>
-                <p>Verify what internal traffic negotiates in reality.</p>
-              </div>
-            </div>
+            <p class="tz-detail-desc" id="vtl-d-desc">Deploy on your own GCP, AWS, or on-prem VM in self-hosted mode. Scan mounted local directories read-only and inspect internal VPC hosts without data leaving your network.</p>
           </div>
         </div>
       </div>

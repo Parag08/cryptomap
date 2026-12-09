@@ -23,6 +23,7 @@ import (
 type Store struct {
 	pool *pgxpool.Pool
 	q    *sqlcgen.Queries
+	tx   pgx.Tx // non-nil inside WithTx
 }
 
 var _ store.Store = (*Store)(nil)
@@ -118,8 +119,61 @@ func jsonOrNil(raw json.RawMessage) []byte {
 	return raw
 }
 
-// inTx runs fn in a Read Committed transaction.
+// EnsureObservationPartitions pre-creates the monthly observation partitions
+// for all timestamps outside any transaction so bulk inserts inside WithTx
+// never trigger in-transaction DDL locks or per-row savepoints.
+func (s *Store) EnsureObservationPartitions(ctx context.Context, times []time.Time) error {
+	if len(times) == 0 {
+		return nil
+	}
+	type ym struct {
+		y int
+		m time.Month
+	}
+	seen := make(map[ym]struct{}, 2)
+	poolQ := sqlcgen.New(s.pool)
+	for _, t := range times {
+		u := t.UTC()
+		k := ym{y: u.Year(), m: u.Month()}
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		if err := poolQ.EnsureObservationPartition(ctx, u); err != nil {
+			return wrap(err, "ensure observation partition", u.Format("2006-01"))
+		}
+	}
+	return nil
+}
+
+// WithTx runs fn inside a single Read Committed Postgres transaction using a
+// transaction-scoped Store. If fn returns an error the transaction is rolled
+// back, leaving no partial writes or duplicated observations on job retry.
+func (s *Store) WithTx(ctx context.Context, fn func(store.Store) error) error {
+	if s.tx != nil {
+		return fn(s)
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // no-op after Commit
+	txStore := &Store{pool: s.pool, q: s.q.WithTx(tx), tx: tx}
+	if err := fn(txStore); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit tx: %w", err)
+	}
+	return nil
+}
+
+// inTx runs fn in a Read Committed transaction, reusing the outer transaction
+// when already inside WithTx.
 func (s *Store) inTx(ctx context.Context, op string, fn func(q *sqlcgen.Queries) error) error {
+	if s.tx != nil {
+		return fn(s.q)
+	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("%s: begin: %w", op, err)
@@ -609,12 +663,14 @@ func (s *Store) AddObservation(ctx context.Context, orgID, scanRunID uuid.UUID, 
 		Subject: subject, Payload: jsonOrNil(o.Payload), ObservedAt: o.ObservedAt,
 	}
 	id, err := s.q.AddObservation(ctx, arg)
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == noPartition && pg.ConstraintName == "" {
-		if err := s.q.EnsureObservationPartition(ctx, o.ObservedAt); err != nil {
-			return uuid.Nil, wrap(err, "create observation partition", "")
+	if s.tx == nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == noPartition && pg.ConstraintName == "" {
+			if err := s.q.EnsureObservationPartition(ctx, o.ObservedAt); err != nil {
+				return uuid.Nil, wrap(err, "create observation partition", "")
+			}
+			id, err = s.q.AddObservation(ctx, arg)
 		}
-		id, err = s.q.AddObservation(ctx, arg)
 	}
 	if err != nil {
 		return uuid.Nil, wrap(err, "store observation", "scan run "+scanRunID.String())

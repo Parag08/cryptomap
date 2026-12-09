@@ -133,7 +133,7 @@ Rules the loader (`internal/core/classify`) applies:
 | KMS `HMAC_*` | hmac-sha*, safe |
 | ACM `RSA_1024/2048/3072/4096` | rsa (+bits), vulnerable |
 | ACM `EC_prime256v1/secp384r1/secp521r1` | ecdsa (+curve), vulnerable |
-| ELBv2 policy containing PQ (e.g. names with `-PQ-`) | key exchange hybrid; confirm via `DescribeSSLPolicies` and the external TLS probe |
+| ELBv2 policy containing PQ (e.g. names with `-PQ-`) | key exchange hybrid (AWS `DescribeSSLPolicies` does not expose key-exchange groups; confirm negotiated groups via the external TLS probe) |
 
 These are every value of the SDK's `kms` `KeySpec` and `acm` `KeyAlgorithm` enums. A test in `internal/collector/aws` resolves each one, so an SDK upgrade that adds a value fails until it has an alias here.
 

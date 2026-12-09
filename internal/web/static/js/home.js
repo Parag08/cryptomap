@@ -195,6 +195,176 @@ if (simToggle && reportShell) {
   });
 }
 
+// ---------- horizontal chronological roadmap (JSON config driven) ----------
+const ROADMAP_CONFIG = {
+  direction: 'left-to-right', // 'left-to-right' | 'right-to-left'
+  zones: [
+    {
+      ph: 'ph-1', cls: 'htl-z1', label: 'Phase 1 · Shipped',
+      items: [
+        {
+          id: 'p1-core', ph: 'ph-1', phase: 'Phase 1 · Shipped', date: 'P1 · Live',
+          style: 'compact', pos: 'top', delivered: true,
+          title: 'External, AWS & Code',
+          short: 'TLS/SSH/SMTP probes, AWS & Semgrep.',
+          desc: 'Agentless TLS/SSH/SMTP probing with hybrid ML-KEM detection, read-only AWS KMS/ACM/ELBv2/CloudFront/APIGW/IAM connectors, and Semgrep + lockfile scanning.'
+        },
+        {
+          id: 'p1-cbom', ph: 'ph-1', phase: 'Phase 1 · Shipped', date: 'P1 · Live',
+          style: 'compact', pos: 'bottom', delivered: true,
+          title: 'Reports & CBOM 1.6',
+          short: 'Mosca risk score & CycloneDX 1.6 export.',
+          desc: 'Mosca risk scoring, prioritized Now/Next/Blocked roadmap, executive readiness dashboard, and CycloneDX 1.6 CBOM, JSON, and CSV exports.'
+        }
+      ]
+    },
+    {
+      ph: 'ph-2', cls: 'htl-z2', label: 'Phase 2 · Self-Hosted & Enterprise',
+      items: [
+        {
+          id: 'p2-scale', ph: 'ph-2', phase: 'Phase 2A · In progress', date: 'P2A · Small',
+          style: 'compact', pos: 'top',
+          title: 'Core Scale',
+          short: 'Atomic DB persistence & SQL pagination.',
+          desc: 'Atomic transactional scan persistence, SQL filtering and cursor pagination, source edit/delete, and secret-key rotation.'
+        },
+        {
+          id: 'p2-vm', ph: 'ph-2', phase: 'Phase 2A · Next up', date: 'P2A · Major',
+          style: 'card', pos: 'bottom', active: true,
+          title: 'Self-Hosted VM & Local Dirs',
+          short: 'Run inside your VPC; scan local directories & private IPs.',
+          desc: 'Deploy on your own GCP, AWS, or on-prem VM in self-hosted mode. Scan mounted local directories read-only and inspect internal VPC hosts without data leaving your network.'
+        },
+        {
+          id: 'p2-gcp', ph: 'ph-2', phase: 'Phase 2A · Planned', date: 'P2A · Medium',
+          style: 'compact', pos: 'top',
+          title: 'GCP & Azure',
+          short: 'Cloud KMS, Cert Manager & native VM identity.',
+          desc: 'Read-only Google Cloud KMS, Certificate Manager, and HTTPS LB policies using native VM Service Account identity, plus Azure Key Vault and App Gateway.'
+        },
+        {
+          id: 'p2-pki', ph: 'ph-2', phase: 'Phase 2B · Planned', date: 'P2B · Major',
+          style: 'card', pos: 'bottom',
+          title: 'Identity & Internal PKI',
+          short: 'Okta/Entra certs, AD CS, Vault PKI & host inventory.',
+          desc: 'Okta and Microsoft Entra signing certs, AD CS / HashiCorp Vault / EJBCA trust chains, host keystore inventory, and owner attestation workflows.'
+        }
+      ]
+    },
+    {
+      ph: 'ph-3', cls: 'htl-z3', label: 'Phase 3 · Autonomous Defense',
+      items: [
+        {
+          id: 'p3-runner', ph: 'ph-3', phase: 'Phase 3 · Planned', date: 'P3 · Medium',
+          style: 'compact', pos: 'top',
+          title: 'Connected Runner',
+          short: 'Trigger internal VM scans over outbound HTTPS.',
+          desc: 'Trigger internal VPC scans directly from the hosted control plane over outbound-only HTTPS—no inbound firewall ports required.'
+        },
+        {
+          id: 'p3-autofix', ph: 'ph-3', phase: 'Phase 3 · Planned', date: 'P3 · Major',
+          style: 'card', pos: 'bottom',
+          title: 'Auto-Fix PRs & Network',
+          short: 'PQ hybrid PRs, drift alerts & passive Zeek/eBPF.',
+          desc: 'Automated pull requests for nginx, OpenSSH, and dependency upgrades, instant posture drift alerts, and passive Zeek/eBPF telemetry for internal east-west traffic.'
+        }
+      ]
+    }
+  ]
+};
+
+const vtlStage = document.getElementById('vtl-stage');
+const vtlDetail = document.getElementById('vtl-detail');
+const vtlPhase = document.getElementById('vtl-d-phase');
+const vtlKind = document.getElementById('vtl-d-kind');
+const vtlTitle = document.getElementById('vtl-d-title');
+const vtlDesc = document.getElementById('vtl-d-desc');
+const vtlDirBtn = document.getElementById('vtl-dir-toggle');
+
+let activeVtlId = 'p2-vm';
+
+function showVtlDetail(item) {
+  activeVtlId = item.id;
+  vtlStage?.querySelectorAll('.htl-col').forEach(c => c.classList.toggle('on', c.dataset.id === item.id));
+  if (!vtlDetail) return;
+  vtlDetail.className = 'tz-detail ' + item.ph;
+  if (vtlPhase) vtlPhase.textContent = (item.delivered ? '✓ ' : '') + item.phase;
+  if (vtlKind) vtlKind.textContent = item.style === 'card' ? 'Major milestone' : 'Compact milestone';
+  if (vtlTitle) vtlTitle.textContent = item.title;
+  if (vtlDesc) vtlDesc.textContent = item.desc;
+}
+
+function renderHorizontalTimeline() {
+  if (!vtlStage) return;
+  const rev = ROADMAP_CONFIG.direction === 'right-to-left';
+  const zones = rev ? [...ROADMAP_CONFIG.zones].reverse() : ROADMAP_CONFIG.zones;
+
+  vtlStage.innerHTML = '<span class="htl-spine" aria-hidden="true"></span>'
+    + '<span class="htl-base" aria-hidden="true"></span>'
+    + '<span class="htl-cap" aria-hidden="true"></span>';
+
+  const svgNS = 'http://www.w3.org/2000/svg';
+  zones.forEach(z => {
+    const zoneEl = document.createElement('div');
+    zoneEl.className = `htl-zone ${z.ph} ${z.cls}`;
+    const lbl = document.createElement('span');
+    lbl.className = 'htl-zone-lbl';
+    lbl.textContent = z.label;
+    zoneEl.appendChild(lbl);
+
+    const items = rev ? [...z.items].reverse() : z.items;
+    items.forEach(item => {
+      const col = document.createElement('div');
+      col.className = `htl-col ${item.ph} htl-${item.pos}` + (item.style === 'card' ? ' is-card' : '') + (item.id === activeVtlId ? ' on' : '');
+      col.dataset.id = item.id;
+
+      // Uniform parallel forward-leaning angle (/) for BOTH top and bottom stems:
+      // top: (20,26) -> (32,6)  [dx=+12, dy=-20]
+      // bot: (28,26) -> (16,46) [dx=-12, dy=+20] — exact same parallel slope!
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('class', 'htl-stem');
+      svg.setAttribute('viewBox', '0 0 48 52');
+      svg.setAttribute('aria-hidden', 'true');
+      const line = document.createElementNS(svgNS, 'line');
+      const dot = document.createElementNS(svgNS, 'circle');
+      const isTop = item.pos === 'top';
+      const x1 = isTop ? '20' : '28';
+      const x2 = isTop ? '32' : '16';
+      const y2 = isTop ? '6' : '46';
+      line.setAttribute('x1', x1);
+      line.setAttribute('y1', '26');
+      line.setAttribute('x2', x2);
+      line.setAttribute('y2', y2);
+      dot.setAttribute('cx', x2);
+      dot.setAttribute('cy', y2);
+      dot.setAttribute('r', '4');
+      svg.append(line, dot);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'vtl-node ' + (item.style === 'card' ? 'vtl-chip-major' : 'vtl-chip-minor');
+      const tick = item.delivered ? '<span class="vtl-tick" aria-label="Delivered" title="Delivered">✓</span>' : '';
+      btn.innerHTML = `<span class="vtl-date">${tick}${item.date}</span><strong>${item.title}</strong>`;
+      btn.addEventListener('pointerenter', () => showVtlDetail(item));
+      btn.addEventListener('focus', () => showVtlDetail(item));
+      btn.addEventListener('click', () => showVtlDetail(item));
+
+      col.append(svg, btn);
+      zoneEl.appendChild(col);
+    });
+    vtlStage.appendChild(zoneEl);
+  });
+}
+
+if (vtlDirBtn) {
+  vtlDirBtn.addEventListener('click', () => {
+    ROADMAP_CONFIG.direction = ROADMAP_CONFIG.direction === 'left-to-right' ? 'right-to-left' : 'left-to-right';
+    vtlDirBtn.textContent = ROADMAP_CONFIG.direction === 'left-to-right' ? 'Order: Left → Right' : 'Order: Right → Left';
+    renderHorizontalTimeline();
+  });
+}
+renderHorizontalTimeline();
+
 // ---------- section tracking & four-step sequence ----------
 const pages = [...document.querySelectorAll('.pg')];
 const dots = [...document.querySelectorAll('.dots a')];

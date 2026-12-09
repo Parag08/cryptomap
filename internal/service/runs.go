@@ -121,9 +121,9 @@ type ScanFunc func(ctx context.Context, src model.Source, ov ScanOverrides) (Sca
 // Execute runs a queued run to its end: it scans, stores the results and
 // finishes the run. It can be called again for the same run, which is how a
 // run whose worker died is picked up: a run still running is scanned again
-// (results are upserts, so nothing is duplicated except raw observations),
-// and a finished one is returned as it is, after its readiness scores are
-// stored again.
+// (stores supporting WithTx roll back partial writes and raw observations on
+// failure, and all inventory writes are upserts), and a finished one is
+// returned as it is, after its readiness scores are stored again.
 //
 // The error wraps ErrScanFailed when the scan could not run and the run was
 // finished as failed. Any other error (a cancelled context, a store failure)
@@ -179,14 +179,34 @@ func (r *ScanRuns) Execute(ctx context.Context, orgID, runID uuid.UUID, scan Sca
 		seenAt = *run.StartedAt
 	}
 	p := pipeline.Run{OrgID: orgID, ScanRunID: run.ID, SourceID: src.ID, SeenAt: seenAt}
-	if err := pipeline.Persist(ctx, r.store, p, res.Observations, res.Inventory); err != nil {
-		return run, fmt.Errorf("scan run %s: %w", runID, err)
-	}
 	status := model.ScanSucceeded
 	if len(res.Errors) > 0 || res.Limited {
 		status = model.ScanPartial
 	}
-	done, err := r.finish(ctx, run, store.FinishScan{Status: status, Counts: r.counts(res)})
+	fin := store.FinishScan{Status: status, Counts: r.counts(res)}
+	var done model.ScanRun
+	persistAndFinish := func(st RunStore) error {
+		if err := pipeline.Persist(ctx, st, p, res.Observations, res.Inventory); err != nil {
+			return fmt.Errorf("scan run %s: %w", runID, err)
+		}
+		var err error
+		done, err = finishOn(ctx, st, r.log, run, fin, r.now)
+		return err
+	}
+	if pe, ok := r.store.(partitionEnsurer); ok && len(res.Observations) > 0 {
+		times := make([]time.Time, len(res.Observations))
+		for i, o := range res.Observations {
+			times[i] = o.ObservedAt
+		}
+		if err := pe.EnsureObservationPartitions(ctx, times); err != nil {
+			return run, fmt.Errorf("scan run %s: %w", runID, err)
+		}
+	}
+	if tx, ok := r.store.(txStore); ok {
+		err = tx.WithTx(ctx, func(st store.Store) error { return persistAndFinish(st) })
+	} else {
+		err = persistAndFinish(r.store)
+	}
 	if err != nil {
 		return done, err
 	}
@@ -255,13 +275,27 @@ func (r *ScanRuns) fail(ctx context.Context, run model.ScanRun, res ScanResult, 
 	return run, fmt.Errorf("%w: %w", ErrScanFailed, cause)
 }
 
+// txStore is an optional Store capability that runs a scan's Persist and
+// FinishScanRun atomically inside one database transaction.
+type txStore interface {
+	WithTx(ctx context.Context, fn func(store.Store) error) error
+}
+
+type partitionEnsurer interface {
+	EnsureObservationPartitions(ctx context.Context, times []time.Time) error
+}
+
 func (r *ScanRuns) finish(ctx context.Context, run model.ScanRun, f store.FinishScan) (model.ScanRun, error) {
-	f.At = r.now()
-	done, err := r.store.FinishScanRun(ctx, run.OrgID, run.ID, f)
+	return finishOn(ctx, r.store, r.log, run, f, r.now)
+}
+
+func finishOn(ctx context.Context, st RunStore, log *slog.Logger, run model.ScanRun, f store.FinishScan, now func() time.Time) (model.ScanRun, error) {
+	f.At = now()
+	done, err := st.FinishScanRun(ctx, run.OrgID, run.ID, f)
 	if err != nil {
 		return run, fmt.Errorf("finish scan run %s as %s: %w", run.ID, f.Status, err)
 	}
-	r.log.InfoContext(ctx, "scan run finished", "scan_run", run.ID, "source", run.SourceID, "status", string(f.Status), "error", f.Error)
+	log.InfoContext(ctx, "scan run finished", "scan_run", run.ID, "source", run.SourceID, "status", string(f.Status), "error", f.Error)
 	return done, nil
 }
 

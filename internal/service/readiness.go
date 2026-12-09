@@ -135,8 +135,8 @@ type state struct {
 	sources  []model.Source
 	assets   []model.Asset
 	uses     []model.CryptoUse
-	findings []model.Finding           // open and accepted
-	reported map[uuid.UUID][]uuid.UUID // source -> assets
+	findings []model.Finding                      // open and accepted
+	reported map[uuid.UUID]map[uuid.UUID]struct{} // source -> assets
 }
 
 func (r *Readiness) load(ctx context.Context, orgID uuid.UUID) (state, error) {
@@ -167,9 +167,14 @@ func (r *Readiness) load(ctx context.Context, orgID uuid.UUID) (state, error) {
 	if err != nil {
 		return st, fmt.Errorf("list asset sources: %w", err)
 	}
-	st.reported = map[uuid.UUID][]uuid.UUID{}
+	st.reported = map[uuid.UUID]map[uuid.UUID]struct{}{}
 	for _, l := range links {
-		st.reported[l.SourceID] = append(st.reported[l.SourceID], l.AssetID)
+		set := st.reported[l.SourceID]
+		if set == nil {
+			set = map[uuid.UUID]struct{}{}
+			st.reported[l.SourceID] = set
+		}
+		set[l.AssetID] = struct{}{}
 	}
 	return st, nil
 }
@@ -209,7 +214,7 @@ func all(model.Asset) bool { return true }
 
 func (st state) reportedBy(source uuid.UUID) func(model.Asset) bool {
 	ids := st.reported[source]
-	return func(a model.Asset) bool { return slices.Contains(ids, a.ID) }
+	return func(a model.Asset) bool { _, ok := ids[a.ID]; return ok }
 }
 
 func (r *Readiness) surfaces(st state) []SurfaceScore {

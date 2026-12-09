@@ -75,24 +75,27 @@ Known limitations:
 | Dashboard | Tested through HTTP and HTML assertions; there is no browser test suite. Contrast is checked by a test, keyboard use is not. |
 | Scope | Left to later phases: identity providers, host agent, internal CAs, Azure and GCP, passive network capture, vendors, remediation PRs, graph view, and the public no-login scanner ([open question](decisions/README.md#open-questions)). |
 
-### Phase 2: Identity, internal PKI, hosts (≈ 6 weeks)
+### Phase 2: Self-hosted enterprise VM, multi-cloud & internal estate
 
+Sequenced into two stages:
+
+#### Phase 2A: Core scale, self-hosted VM & multi-cloud
+- **Core scale & stability (Small):** Atomic transactional scan persistence, SQL pagination/filtering in `internal/service`, source edit/delete, and secret-key rotation.
+- **Self-hosted enterprise VM & local directory scanning (Major):** `CRYPTOMAP_MODE=hosted|self-hosted`, `CRYPTOMAP_ALLOW_PRIVATE_PROBES` for internal VPC scanning, `local-dir` UI/API source type constrained by `CRYPTOMAP_LOCAL_SCAN_ROOTS` with read-only bind mounts, and one-command VM bootstrap.
+- **GCP & Azure cloud connectors (Major):** Read-only GCP (Cloud KMS, Certificate Manager, HTTPS LB SSL policies via native VM Service Account / Workload Identity) and Azure (Key Vault, App Gateway, Front Door).
+
+#### Phase 2B: Identity, internal PKI & hosts
 - Okta and Microsoft Entra connectors: token signing algorithms, SAML signing certs, federation trusts; JWKS fetch for any OIDC issuer
-- Host agent (Go, single static binary): Java keystores, PEM/PKCS#12 files, `sshd_config`, nginx/Apache/HAProxy TLS config, OpenSSL/BoringSSL versions, crypto libraries loaded into processes
+- Host inventory (Go, single static binary): Java keystores, PEM/PKCS#12 files, `sshd_config`, nginx/Apache/HAProxy TLS config, OpenSSL/BoringSSL versions
 - Internal CA connectors: AD CS, HashiCorp Vault PKI, EJBCA; existing cert managers (Venafi, Keyfactor) import
-- Azure (Key Vault, App Gateway, Front Door) and GCP (Cloud KMS, Certificate Manager, LB) connectors
 - Owner attestation workflow: ask each asset owner "how long must this data stay secret?" via email/Slack; feed into risk score
-- Hosted service for many organizations (the schema is organization-scoped since Phase 1), self sign-up, email password reset, SSO login, finer-grained RBAC
-- Graph view: blast radius of a CA, key or library
+- Multi-tenant hosted service: self sign-up, email password reset, SSO login, RBAC, and blast-radius graph view
 
-### Phase 3: Full coverage and closing the loop (≈ 8 weeks)
+### Phase 3: Connected runner, drift alerts & automated remediation
 
-- Passive network sensor: Zeek scripts or eBPF probe; reports negotiated TLS groups, SSH KEX, IKE proposals for internal traffic
-- Vendor module: questionnaires, vendor endpoint probing, ingest vendor-supplied SBOM/CBOM
-- Drift detection and alerts ("new RSA-1024 key in prod", "endpoint lost PQ support")
-- Remediation agent: generates PRs for config fixes (nginx, OpenSSH, LB policies, Terraform), library upgrades; flags custom crypto for review
-- CI gate (GitHub Action) that blocks new quantum-vulnerable crypto
-- Compliance packs mapped to NIST IR 8547, CNSA 2.0, EU PQC roadmap, MAS TRM
+- **Connected Runner (Medium):** Outbound-only HTTPS worker (`cryptomap runner`) so enterprises can trigger internal VM scans from the hosted site without opening inbound firewall ports
+- **Drift detection & vendor posture (Small):** Alerts ("new RSA-1024 key in prod", "endpoint lost PQ support") and third-party vendor TLS/CBOM tracking
+- **Automated fix PRs & passive network telemetry (Major):** Remediation PRs for configs and libraries (nginx, OpenSSH, LB policies, Terraform), Zeek/eBPF internal traffic sensor, CI gate, and compliance packs (NIST IR 8547, CNSA 2.0, EU PQC, MAS TRM)
 
 ## Positioning
 
