@@ -10,6 +10,7 @@
 <!-- cryptomap:analytics -->
 </head>
 <body>
+<a class="skip-link visually-hidden" href="#hero-heading">Skip to content</a>
 <canvas id="relief" aria-hidden="true"></canvas>
 <div class="vignette" aria-hidden="true"></div>
 <div class="tip" id="tip" role="status" aria-live="polite"></div>
@@ -51,7 +52,7 @@
   <section class="pg hero on" id="p0">
     <div class="wrap hero-grid">
       <div class="box hero-copy">
-        <h1>Map every cryptographic risk. Deliver an audit-ready report.</h1>
+        <h1 id="hero-heading" tabindex="-1">Map every cryptographic risk. Deliver an audit-ready report.</h1>
         <p class="lead">Agentless cryptographic scanning for public websites, cloud estates, and enterprise codebases. Find quantum-vulnerable keys, rank what breaks first, and export a board-ready report and CBOM the same day.</p>
         <div class="cta-row">
           <a class="btn-primary" href="#p5">Scan a domain</a>
@@ -63,7 +64,8 @@
       <aside class="hero-aside" aria-label="Interactive risk map guide">
         <div class="telemetry-pill">
           <span class="tp-dot" aria-hidden="true"></span>
-          <span>Live 3D Risk Terrain — hover peaks to inspect asset telemetry</span>
+          <span>Live 3D Risk Terrain — hover peaks to inspect</span>
+          <button class="motion-btn" type="button" id="motion-toggle">Pause motion</button>
         </div>
       </aside>
     </div>
@@ -191,13 +193,14 @@
               <button class="sim-btn" type="button" id="sim-toggle" aria-pressed="false">Simulate Wave 1 fix</button>
             </div>
             <div class="report-tabs" role="tablist" aria-label="Report preview views">
-              <button class="rtab on" type="button" role="tab" aria-selected="true" aria-controls="panel-summary" id="tab-summary" data-tab="summary">Executive Summary</button>
-              <button class="rtab" type="button" role="tab" aria-selected="false" aria-controls="panel-findings" id="tab-findings" data-tab="findings">Prioritized Findings</button>
-              <button class="rtab" type="button" role="tab" aria-selected="false" aria-controls="panel-cbom" id="tab-cbom" data-tab="cbom">CycloneDX CBOM</button>
+              <button class="rtab" type="button" role="tab" aria-selected="true" id="tab-summary" data-tab="summary">Executive Summary</button>
+              <button class="rtab" type="button" role="tab" aria-selected="false" tabindex="-1" id="tab-findings" data-tab="findings">Prioritized Findings</button>
+              <button class="rtab" type="button" role="tab" aria-selected="false" tabindex="-1" id="tab-cbom" data-tab="cbom">CycloneDX CBOM</button>
             </div>
           </div>
 
-          <div class="rpanel on" id="panel-summary" role="tabpanel" aria-labelledby="tab-summary">
+          <div class="rpanel" id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">
+            <div class="rpanel-body">
             <div class="summary-grid">
               <div class="score-card">
                 <span class="kicker">Post-Quantum Readiness</span>
@@ -261,18 +264,21 @@
                 </div>
               </div>
             </div>
+            </div>
           </div>
 
-          <div class="rpanel" id="panel-findings" role="tabpanel" aria-labelledby="tab-findings">
+          <div class="rpanel" id="panel-findings" role="tabpanel" aria-labelledby="tab-findings" hidden="until-found">
+            <div class="rpanel-body">
             <div class="table-wrap">
               <table class="ftable">
+                <caption class="visually-hidden">Sample prioritized cryptographic risk findings</caption>
                 <thead>
                   <tr>
-                    <th>Asset</th>
-                    <th>Cryptographic Use</th>
-                    <th>Quantum Status</th>
-                    <th>Risk</th>
-                    <th>Wave</th>
+                    <th scope="col">Asset</th>
+                    <th scope="col">Cryptographic Use</th>
+                    <th scope="col">Quantum Status</th>
+                    <th scope="col">Risk</th>
+                    <th scope="col">Wave</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -314,9 +320,11 @@
                 </tbody>
               </table>
             </div>
+            </div>
           </div>
 
-          <div class="rpanel" id="panel-cbom" role="tabpanel" aria-labelledby="tab-cbom">
+          <div class="rpanel" id="panel-cbom" role="tabpanel" aria-labelledby="tab-cbom" hidden="until-found">
+            <div class="rpanel-body">
             <pre class="cbom-code"><code>{
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
@@ -343,6 +351,7 @@
     }
   ]
 }</code></pre>
+            </div>
           </div>
         </div>
       </div>
@@ -514,9 +523,9 @@
             <div class="cli-box">
               <div class="cli-head">
                 <div class="cli-tabs" role="tablist" aria-label="Scan target">
-                  <button class="ctab on" type="button" role="tab" aria-selected="true" data-cli="domain">Website</button>
-                  <button class="ctab" type="button" role="tab" aria-selected="false" data-cli="aws">AWS</button>
-                  <button class="ctab" type="button" role="tab" aria-selected="false" data-cli="repo">Git Repo</button>
+                  <button class="ctab" type="button" role="tab" aria-selected="true" data-cli="domain">Website</button>
+                  <button class="ctab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="aws">AWS</button>
+                  <button class="ctab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="repo">Git Repo</button>
                 </div>
                 <button class="copy-btn" type="button" id="copy-cli" data-copy="cryptomap scan domain example.com --i-own-this --format cbom --out cbom.cdx.json">Copy command</button>
               </div>
@@ -531,7 +540,7 @@
 
           <div class="sec-card">
             <span class="kicker">Security &amp; Architecture Guarantees</span>
-            <ul class="sec-list">
+            <ul class="sec-list" role="list">
               <li><strong>Single Go binary, no external telemetry.</strong> Deploy inside your own VPC or air-gapped enclave.</li>
               <li><strong>Zero secret collection.</strong> Collectors emit metadata only; private keys are never read or stored.</li>
               <li><strong>Organization-scoped isolation.</strong> Every asset, scan run, and finding is strictly tenant-isolated.</li>

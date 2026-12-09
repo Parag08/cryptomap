@@ -2,6 +2,7 @@
    Templates and app.css use these variables only, so the theme changes here
    and nowhere else. */
 :root {
+  color-scheme: light dark;
   --bg: #FAFAFB;
   --surface: #FFFFFF;
   --surface-2: #F2F4F7;

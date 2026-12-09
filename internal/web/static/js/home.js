@@ -1,5 +1,20 @@
 (() => {
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mediaStill = matchMedia('(prefers-reduced-motion: reduce)');
+let userPaused = false;
+const isStill = () => mediaStill.matches || userPaused;
+
+// ---------- Pause / Play motion control (WCAG 2.2.2) ----------
+const motionBtn = document.getElementById('motion-toggle');
+if (motionBtn) {
+  if (mediaStill.matches) {
+    motionBtn.textContent = 'Play motion';
+    userPaused = true;
+  }
+  motionBtn.addEventListener('click', () => {
+    userPaused = !userPaused;
+    motionBtn.textContent = userPaused ? 'Play motion' : 'Pause motion';
+  });
+}
 
 // ---------- header scroll state ----------
 const mast = document.getElementById('mast');
@@ -7,18 +22,52 @@ const updateMast = () => mast?.classList.toggle('scrolled', scrollY > 18);
 addEventListener('scroll', updateMast, { passive: true });
 updateMast();
 
-// ---------- interactive report tabs ----------
+// ---------- interactive report tabs (WAI-ARIA + hidden=until-found + keyboard nav) ----------
 const tabs = [...document.querySelectorAll('.rtab')];
 const panels = [...document.querySelectorAll('.rpanel')];
-tabs.forEach(tab => {
-  tab.addEventListener('click', () => {
-    const key = tab.dataset.tab;
-    tabs.forEach(t => {
-      const on = t === tab;
-      t.classList.toggle('on', on);
-      t.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    panels.forEach(p => p.classList.toggle('on', p.id === 'panel-' + key));
+
+function selectReportTab(tab, moveFocus) {
+  const key = tab.dataset.tab;
+  tabs.forEach(t => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+    t.tabIndex = on ? 0 : -1;
+  });
+  panels.forEach(p => {
+    const on = p.id === 'panel-' + key;
+    if (on) {
+      p.removeAttribute('hidden');
+      p.tabIndex = 0;
+    } else {
+      p.setAttribute('hidden', 'until-found');
+      p.removeAttribute('tabindex');
+    }
+  });
+  if (moveFocus) tab.focus();
+  tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+tabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => selectReportTab(tab, false));
+  tab.addEventListener('keydown', e => {
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next >= 0) {
+      e.preventDefault();
+      selectReportTab(tabs[next], true);
+    }
+  });
+});
+
+// Sync tab selection when browser find-in-page matches inside a hidden=until-found panel
+panels.forEach(p => {
+  p.addEventListener('beforematch', () => {
+    const key = p.id.replace('panel-', '');
+    const tab = tabs.find(t => t.dataset.tab === key);
+    if (tab) selectReportTab(tab, false);
   });
 });
 
@@ -40,19 +89,33 @@ const CLI_TARGETS = {
 const cliTabs = [...document.querySelectorAll('.ctab')];
 const cliCode = document.getElementById('cli-code');
 const copyBtn = document.getElementById('copy-cli');
-cliTabs.forEach(btn => {
-  btn.addEventListener('click', () => {
-    const spec = CLI_TARGETS[btn.dataset.cli];
-    if (!spec) return;
-    cliTabs.forEach(b => {
-      const on = b === btn;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    if (cliCode) cliCode.textContent = spec.display;
-    if (copyBtn) {
-      copyBtn.dataset.copy = spec.copy;
-      copyBtn.textContent = 'Copy command';
+function selectCliTab(btn, moveFocus) {
+  const spec = CLI_TARGETS[btn.dataset.cli];
+  if (!spec) return;
+  cliTabs.forEach(b => {
+    const on = b === btn;
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+  });
+  if (cliCode) cliCode.textContent = spec.display;
+  if (copyBtn) {
+    copyBtn.dataset.copy = spec.copy;
+    copyBtn.textContent = 'Copy command';
+  }
+  if (moveFocus) btn.focus();
+}
+
+cliTabs.forEach((btn, i) => {
+  btn.addEventListener('click', () => selectCliTab(btn, false));
+  btn.addEventListener('keydown', e => {
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % cliTabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + cliTabs.length) % cliTabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = cliTabs.length - 1;
+    if (next >= 0) {
+      e.preventDefault();
+      selectCliTab(cliTabs[next], true);
     }
   });
 });
@@ -74,7 +137,7 @@ if (copyBtn) {
 // ---------- animated report counters & Before/After remediation toggle ----------
 function animateNum(el, from, to, ms) {
   if (!el) return;
-  if (still) { el.textContent = String(to); return; }
+  if (isStill()) { el.textContent = String(to); return; }
   const start = performance.now();
   const step = now => {
     const u = Math.min(1, (now - start) / ms);
@@ -164,7 +227,7 @@ function setPage(p) {
 }
 
 dots[0]?.classList.add('on');
-stepTo(still ? 4 : 0);
+stepTo(isStill() ? 4 : 0);
 
 function detectPage() {
   const mid = scrollY + innerHeight * 0.45;
@@ -388,21 +451,24 @@ function loop(t) {
   requestAnimationFrame(loop);
   if (document.hidden) return;
   t0 ??= t;
-  if (!still) {
+  const paused = isStill();
+  if (!paused) {
     stepTo(page === 1 ? Math.min(4, 1 + Math.floor((t - tChange - 400) / 1350)) : (page > 1 ? 4 : 0));
+  } else if (page >= 1) {
+    stepTo(4);
   }
   const dt = Math.min(t - (tPrev || t), 100);
   tPrev = t;
-  const ease = r => (still ? 1 : 1 - Math.exp(-dt * r));
+  const ease = r => (paused ? 1 : 1 - Math.exp(-dt * r));
   const sinceLoad = t - t0;
   const since = t - tChange;
   const k = ease(0.006), kc = ease(0.008), kcam = ease(0.003), kup = ease(0.015), kdn = ease(0.0045);
 
-  azNow += (AZ[page] + (still ? 0 : mx * 0.16) - azNow) * kcam;
+  azNow += (AZ[page] + (paused ? 0 : mx * 0.16) - azNow) * kcam;
   rNow += (RAD[page] - rNow) * kcam;
 
   sweepPrev = sweep;
-  if (page === 1 && !still) {
+  if (page === 1 && !paused) {
     const ph = (since % 6000) / 4200;
     sweep = -9 + ph * 20;
     if (sweep < sweepPrev) {
@@ -415,7 +481,7 @@ function loop(t) {
 
   for (let i = 0; i < N; i++) {
     const wait = page === 0 && tChange < 0 ? rip[i] : rip[i] * 0.55;
-    const started = still || (tChange < 0 ? sinceLoad : since) > wait;
+    const started = paused || (tChange < 0 ? sinceLoad : since) > wait;
     const p = started ? page : -1;
     let want = 0;
     if (over) {
@@ -433,7 +499,7 @@ function loop(t) {
       let T = (p === 1 || p === 3) ? HA[i] : HF[i];
       if (fixed) T = Math.max(0.03, Math.round((T * 0.34) / CUBE) * CUBE);
       let band = 0;
-      if (p === 1 && !still) {
+      if (p === 1 && !paused) {
         if (X[i] < sweep) {
           if (!seen[i] || X[i] > sweep - 0.5) band = 1;
           seen[i] = 1;
@@ -444,7 +510,7 @@ function loop(t) {
       hNow[i] += (T - hNow[i]) * (band ? kup : k);
       const r = hNow[i] / HS;
       col.copy(lo).lerp(hi, Math.min(1, r / 72));
-      const hidden = p === 1 && !still && !seen[i];
+      const hidden = p === 1 && !paused && !seen[i];
       if (!fixed && r > 60) col.lerp(hot, Math.min(1, (r - 60) / 60));
       if (own[i] >= 0) col.lerp(fixed ? SAFE : SC[ST.indexOf(A[own[i]].st)], ownK[i]);
       else if (mark[i] >= 0 && (p === 3 || p === 4)) col.lerp(fixed ? SAFE : SC[mark[i]], 0.85);
