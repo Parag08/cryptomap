@@ -65,7 +65,6 @@ cryptomap/
 │   ├── rules.yaml            # finding rules: id, wave, difficulty, severity, texts (see RISK_MODEL.md)
 │   ├── risk.yaml             # scoring weights and thresholds
 │   ├── crypto-libraries.yaml # crypto library -> PQ support and the first version with it
-│   └── aws-ssl-policies.yaml # optional cache of ELB policy -> groups
 ├── rules/semgrep/            # go.yaml, java.yaml, python.yaml, js.yaml, config.yaml
 ├── migrations/               # goose SQL migrations, embedded in the binary
 ├── sqlc.yaml                 # sqlc settings; `make generate`
@@ -102,7 +101,7 @@ Dependency direction: `httpapi` and `web` → `service` → `core`, `store`, `au
 | SSH probing | Raw protocol (KEXINIT is plaintext) | Do **not** use `x/crypto/ssh` client; it negotiates and hides the server lists |
 | DNS | `miekg/dns` | |
 | AWS | `aws-sdk-go-v2` | |
-| GitHub | `google/go-github` | |
+| GitHub | stdlib `net/http` | Minimal REST client in `internal/collector/code/github.go` |
 | CycloneDX | `CycloneDX/cyclonedx-go` | Must support spec 1.6 crypto properties |
 | YAML | `gopkg.in/yaml.v3` | |
 | Logging | `log/slog` | JSON handler |
@@ -297,7 +296,7 @@ Rules the schema must uphold:
 | `SSHKexInit` | host, port, banner, kex[], hostkey[], ciphers_c2s[], macs_c2s[] |
 | `SMTPStartTLS` | host, port, starttls_offered, then embedded TLSHandshake |
 | `DNSResolution` | name, cnames[] (the chain, in order), addresses[]. Yields no asset: a name uses no cryptography |
-| `KMSKey` | arn, region, key_spec, key_usage, state, aliases[], rotation_enabled, tags |
+| `KMSKey` | arn, region, key_spec, key_usage, state, aliases[], rotation_enabled, owner_tag |
 | `ACMCert` | arn, region, key_algorithm, domains[], in_use_by[], not_after, type, sha256_cert, sha256_spki (computed from the public certificate body, `acm:GetCertificate`) |
 | `LBPolicy` | arn, region, listener_port, policy_name, protocols[], ciphers[], pq_hybrid bool |
 | `CloudFrontDist` | id, aliases[], min_protocol, cert_source, acm_arn |
@@ -377,7 +376,7 @@ If the CT log cannot be reached, that is a scan error and the scan continues wit
 - **Run.** `semgrep scan --config <rules> --json --metrics=off` as a subprocess (`CRYPTOMAP_SEMGREP_BIN`) with a timeout per repository (`CRYPTOMAP_SEMGREP_TIMEOUT`) and a reduced environment, so Cryptomap's own secrets are not passed on. Semgrep's ignore files (`.semgrepignore` and its built-in list, which skips `test/`, `vendor/` and the like) are switched off with `--x-ignore-semgrepignore-files`: such paths are scanned and marked low confidence instead. That flag is outside Semgrep's stable interface, so the Semgrep version is pinned and a test fails if the flag stops working. Files git ignores are still skipped.
 - **Output.** One `CodeMatch` per result, with the rule's `metadata.algorithm`, `metadata.purpose` and `metadata.cryptomap_rule` as hints. The snippet is read from the file (at most `CRYPTOMAP_CODE_SNIPPET_MAX_LINES` lines from the match's first line) and redacted. `file_mtime` is the time of the last commit that touched the file (`git log -1 --format=%ct -- <path>`); in a shallow clone that is the time of the head commit for every file, and in a directory that is not a git repository it is the file's modification time. `low_confidence` is set for a path matching `CRYPTOMAP_CODE_LOW_CONFIDENCE_GLOBS`. A file Semgrep could not parse is a scan error and the rest is still reported; a failed or timed-out Semgrep run fails that repository.
 - **Redaction.** In a snippet, a PEM block (also one cut off by the snippet's edge), a run of at least `CRYPTOMAP_CODE_SECRET_MIN_LENGTH` hex characters or mixed-case base64 characters with a digit, and the value assigned to a name containing `password`, `passwd`, `secret`, `token` or `api_key` are replaced by `[redacted]`. An assigned value that is a call or a lookup (`jwt.encode(...)`, `os.environ[...]`) is kept, because it is code, not a value. Lines are redacted before they are cut to length, and the text Semgrep or git print about a failure is redacted the same way before it becomes a scan error.
-- Config-file rules (nginx, sshd, Terraform, JWT) live in `rules/semgrep/config.yaml` where Semgrep supports the format; otherwise small Go parsers in `collector/code/configfiles.go`.
+- Config-file rules (nginx, sshd, Terraform, JWT) live in `rules/semgrep/config.yaml`.
 - Rule metadata: `algorithm` is a name the registry resolves (`unknown` when it depends on a key or value the rule cannot see; a protocol version such as `TLSv1.0` for `hygiene.tls.legacy-version`), `purpose` is a purpose of the model, and `cryptomap_rule` is the finding rule of RISK_MODEL.md the match is evidence for, or `none` for inventory only (safe and hybrid algorithms, and SSH host keys, which have no finding rule). A rule only hints: the core still classifies and decides the finding.
 - Rule tests: annotated cases per rule file in `test/semgrep/testdata/` (`semgrep --test`), and one sample repository per language in `test/repos/` with an `expected.yaml` of exact matches. `make test-rules` runs both; CI pins the Semgrep version.
 - **Dependencies.** Before Semgrep runs, the collector walks the repository (not into `.git`, not through symbolic links) and reads each manifest and lock file up to `CRYPTOMAP_CODE_MANIFEST_MAX_BYTES`: `go.mod`, `package-lock.json` (lockfileVersion 1 to 3), `pnpm-lock.yaml` (5, 6, 9), `yarn.lock` (Yarn 1 and berry), `requirements*.txt`, `poetry.lock`, `pom.xml`, `build.gradle` and `build.gradle.kts`. Nothing is resolved, downloaded or run. It emits one `Dependency` observation, source `code.deps`, per crypto library and version a manifest names; packages that `data/crypto-libraries.yaml` does not list are not reported. A manifest that cannot be read or parsed is a scan error and the others are still read.
@@ -483,13 +482,14 @@ CRYPTOMAP_JOB_RESCUE_AFTER, CRYPTOMAP_RETENTION_INTERVAL, CRYPTOMAP_SCAN_MAX_STO
 CRYPTOMAP_OBSERVATION_RETENTION_DAYS, CRYPTOMAP_API_PAGE_SIZE, CRYPTOMAP_API_MAX_PAGE_SIZE, CRYPTOMAP_HOME_SCAN_COUNT_TTL, CRYPTOMAP_VERIFY_FILE_TIMEOUT, CRYPTOMAP_VERIFY_FILE_MAX_BYTES, CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS
 CRYPTOMAP_OVERVIEW_TOP_FINDINGS, CRYPTOMAP_OVERVIEW_TREND_RUNS
 # optional, no default
-CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES
+CRYPTOMAP_GITHUB_TOKEN, CRYPTOMAP_DATA_DIR, CRYPTOMAP_RULES_DIR, CRYPTOMAP_HTTP_TRUSTED_PROXIES, CRYPTOMAP_HOME_ANALYTICS_ID
 ```
 
 ## 10. Security of Cryptomap itself
 
 Cryptomap holds a map of an organization's cryptographic weaknesses, so it is a target.
 
+- **SSRF & DNS rebinding protection (`internal/netguard`):** In server mode (`cryptomap serve`), both ownership-file fetches (`internal/ownerfile`) and active external probes (`external.tls`, `external.ssh`, `external.smtp`) attach `netguard.PublicControl` to `net.Dialer.Control`, refusing connections to loopback, RFC 1918 private, link-local / cloud IMDS (`169.254.169.254`), ULA, and CGNAT (`100.64.0.0/10`) addresses after DNS resolution. CLI scans leave `PublicOnly` off so operators can scan private networks they own.
 - Metadata only. Never request private keys; never store secret values from code.
 - Connector credentials encrypted at rest with `CRYPTOMAP_SECRET_KEY`; never logged; never returned by the API.
   - `internal/secrets` seals them with AES-256-GCM under a key derived from the server key with HKDF-SHA256, so the encryption key is not the key that signs CSRF tokens. Each value gets a random 96-bit nonce.

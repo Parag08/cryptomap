@@ -62,7 +62,7 @@ func newJobQueue(pool *pgxpool.Pool, log *slog.Logger, workers bool, fsys fs.FS,
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	deps := collector.Deps{Scan: scan, AWS: ac, Code: cc, DataDir: gen.DataDir, RulesDir: gen.RulesDir, Algorithms: reg, Logger: log}
+	deps := collector.Deps{Scan: scan, AWS: ac, Code: cc, DataDir: gen.DataDir, RulesDir: gen.RulesDir, Algorithms: reg, Logger: log, PublicOnly: true}
 	scanCfg := service.ScanConfig{CertExpiryWarnDays: scan.CertExpiryWarnDays, DefaultSecrecyYears: rk.DefaultSecrecyYears}
 	scanOf := func(kind collector.TargetKind) (*service.Scan, error) {
 		cs, err := collector.For(kind, deps)

@@ -34,6 +34,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/model/payload"
+	"github.com/Parag08/cryptomap/internal/netguard"
 )
 
 // Name is the collector's name in the registry and in Observation.Source.
@@ -99,6 +100,7 @@ type Prober struct {
 	concurrency int
 	perHost     rate.Limit
 	roots       *x509.CertPool // nil means the system roots
+	publicOnly  bool
 	now         func() time.Time
 
 	mu       sync.Mutex
@@ -116,6 +118,7 @@ func New(d collector.Deps) (*Prober, error) {
 		timeout:     d.Scan.Timeout,
 		concurrency: d.Scan.Concurrency,
 		perHost:     rate.Limit(d.Scan.RatePerHost),
+		publicOnly:  d.PublicOnly,
 		now:         time.Now,
 		limiters:    map[string]*rate.Limiter{},
 	}
@@ -213,6 +216,9 @@ func (p *Prober) handshake(ctx context.Context, e endpoint, ip string, prepare P
 	defer cancel()
 
 	var d net.Dialer
+	if p.publicOnly {
+		d.Control = netguard.PublicControl
+	}
 	addr := e.Addr()
 	if ip != "" {
 		addr = net.JoinHostPort(ip, strconv.Itoa(e.Port))

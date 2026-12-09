@@ -36,9 +36,10 @@ A ratio of 1.0 is the point where the asset is exactly at risk. Urgency keeps ri
 `secrecy_years` is resolved per asset, first match wins:
 
 1. `assets.secrecy_years`, set by a user on the asset page or through the API
-2. a `data-retention-years` tag on the cloud resource
-3. `sources.default_secrecy_years`
-4. `CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS`
+2. `sources.default_secrecy_years`
+3. `CRYPTOMAP_RISK_DEFAULT_SECRECY_YEARS`
+
+*(A `data-retention-years` cloud resource tag tier is planned for Phase 2 once AWS collectors capture arbitrary tags.)*
 
 | Purpose | Status | U |
 |---|---|---|
@@ -97,7 +98,7 @@ The wave is assigned by the finding rule (each rule declares its wave), not comp
 | Rule ID | Trigger | Wave | Recommendation (template) |
 |---|---|---|---|
 | `pq.kex.classical-only` | Endpoint supports no hybrid/PQ group | Now | Enable X25519MLKEM768 (nginx: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` with OpenSSL ≥ 3.5; AWS ELB: a PQ TLS policy; CDN: enable PQ) |
-| `pq.kex.draft-kyber` | Supports only X25519Kyber768Draft00 | Now | Replace draft Kyber with standardized X25519MLKEM768 |
+| `pq.kex.draft-kyber` | Supports only X25519Kyber768Draft00 *(detected via config rules or pushed observations; Go 1.26 `crypto/tls` does not probe `0x6399`)* | Now | Replace draft Kyber with standardized X25519MLKEM768 |
 | `pq.ssh.classical-kex` | SSH server offers no PQ hybrid KEX | Now | Upgrade OpenSSH ≥ 9.9 and prefer `mlkem768x25519-sha256` |
 | `pq.cert.classical` | Public endpoint cert key/signature vulnerable | Blocked | Track WebPKI PQ certificate availability; ensure automated renewal (crypto agility) |
 | `pq.kms.asym-key` | KMS RSA/ECC key | Next | For signing: plan ML-DSA keys (KMS supports ML_DSA_*); for encryption: use symmetric KMS keys or envelope encryption |

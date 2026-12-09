@@ -80,4 +80,8 @@ type Deps struct {
 	RulesDir   string
 	Algorithms *classify.Registry
 	Logger     *slog.Logger
+	// PublicOnly refuses active probe connections to non-public IP addresses
+	// (loopback, RFC 1918, link-local/IMDS, CGNAT) after DNS resolution.
+	// Set by `cryptomap serve` to prevent SSRF; CLI scans leave it false.
+	PublicOnly bool
 }

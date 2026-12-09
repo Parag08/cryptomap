@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Parag08/cryptomap/internal/netguard"
 )
 
 // ErrRefused is returned for a host the file is not read from, or an answer
@@ -88,19 +90,11 @@ func New(path string, timeout time.Duration, maxBytes int, opts ...Option) (*Fet
 
 // public refuses an address that is not a public unicast one.
 func public(address string) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return fmt.Errorf("%w: address %q: %w", ErrRefused, address, err)
-	}
-	ip := ap.Addr().Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip) {
-		return fmt.Errorf("%w: %s is not a public address", ErrRefused, ip)
+	if err := netguard.PublicAddrPort(address); err != nil {
+		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	return nil
 }
-
-// cgnat is the shared address space of RFC 6598, which is not public either.
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
 // OwnershipFile returns the body of the file host serves. An answer other
 // than 200, a redirect among them, and a body over the size limit are

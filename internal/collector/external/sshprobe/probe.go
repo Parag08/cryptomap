@@ -23,6 +23,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/model/payload"
+	"github.com/Parag08/cryptomap/internal/netguard"
 )
 
 // Name is the collector's name in the registry and in Observation.Source.
@@ -38,10 +39,11 @@ func init() {
 
 // Prober is the external.ssh collector.
 type Prober struct {
-	scan   config.Scan
-	run    *external.Runner
-	banner string
-	now    func() time.Time
+	scan       config.Scan
+	run        *external.Runner
+	banner     string
+	publicOnly bool
+	now        func() time.Time
 }
 
 // New builds the collector from the scan configuration.
@@ -60,7 +62,7 @@ func New(d collector.Deps) (*Prober, error) {
 	if !ok {
 		return nil, errors.New(`CRYPTOMAP_SSH_CLIENT_BANNER must be "SSH-2.0-" and a software version, in printable ASCII`)
 	}
-	return &Prober{scan: d.Scan, run: run, banner: b, now: time.Now}, nil
+	return &Prober{scan: d.Scan, run: run, banner: b, publicOnly: d.PublicOnly, now: time.Now}, nil
 }
 
 // Name implements collector.Collector.
@@ -108,6 +110,9 @@ func (p *Prober) exchange(ctx context.Context, e external.Endpoint) (payload.SSH
 	ctx, cancel := context.WithTimeout(ctx, p.run.Timeout)
 	defer cancel()
 	var d net.Dialer
+	if p.publicOnly {
+		d.Control = netguard.PublicControl
+	}
 	conn, err := d.DialContext(ctx, "tcp", e.Addr())
 	if err != nil {
 		return out, fmt.Errorf("unreachable: %w", err)

@@ -24,6 +24,7 @@ import (
 	"github.com/Parag08/cryptomap/internal/config"
 	"github.com/Parag08/cryptomap/internal/model"
 	"github.com/Parag08/cryptomap/internal/model/payload"
+	"github.com/Parag08/cryptomap/internal/netguard"
 )
 
 // Name is the collector's name in the registry and in Observation.Source.
@@ -47,9 +48,10 @@ type Prober struct {
 	scan config.Scan
 	run  *external.Runner
 	tls  *tlsprobe.Prober
-	mx   mxResolver // nil when no resolver is configured
-	helo string
-	now  func() time.Time
+	mx         mxResolver // nil when no resolver is configured
+	helo       string
+	publicOnly bool
+	now        func() time.Time
 }
 
 // New builds the collector from the scan configuration.
@@ -62,7 +64,7 @@ func New(d collector.Deps) (*Prober, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Prober{scan: d.Scan, run: run, tls: tlsProber, helo: d.Scan.SMTPHeloName, now: time.Now}
+	p := &Prober{scan: d.Scan, run: run, tls: tlsProber, helo: d.Scan.SMTPHeloName, publicOnly: d.PublicOnly, now: time.Now}
 	// The name goes on the wire in a command line.
 	if p.helo == "" || len(p.helo) > 255 || strings.ContainsFunc(p.helo, func(r rune) bool {
 		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("-.:[]", r)
@@ -172,6 +174,9 @@ func (p *Prober) greet(ctx context.Context, e external.Endpoint) (offered bool, 
 	ctx, cancel := context.WithTimeout(ctx, p.run.Timeout)
 	defer cancel()
 	var d net.Dialer
+	if p.publicOnly {
+		d.Control = netguard.PublicControl
+	}
 	conn, err := d.DialContext(ctx, "tcp", e.Addr())
 	if err != nil {
 		return false, "", fmt.Errorf("unreachable: %w", err)
