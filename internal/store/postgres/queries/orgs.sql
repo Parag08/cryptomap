@@ -12,6 +12,3 @@ RETURNING *;
 -- name: ListOrgs :many
 -- Used by bootstrap and admin commands only, which act before any organization is chosen.
 SELECT * FROM orgs ORDER BY created_at, id;
-
--- name: GetOrg :one
-SELECT * FROM orgs WHERE id = $1;
