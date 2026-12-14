@@ -11,9 +11,6 @@ SELECT * FROM users WHERE email = lower(sqlc.arg(email)::text);
 -- name: GetUser :one
 SELECT * FROM users WHERE org_id = $1 AND id = $2;
 
--- name: ListUsers :many
-SELECT * FROM users WHERE org_id = $1 ORDER BY email;
-
 -- name: SetUserPassword :execrows
 UPDATE users SET password_hash = $3 WHERE org_id = $1 AND id = $2;
 

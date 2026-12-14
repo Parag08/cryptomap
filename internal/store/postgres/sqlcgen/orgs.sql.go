@@ -7,8 +7,6 @@ package sqlcgen
 
 import (
 	"context"
-
-	"github.com/google/uuid"
 )
 
 const ensureDefaultOrg = `-- name: EnsureDefaultOrg :one
@@ -21,17 +19,6 @@ RETURNING id, name, created_at
 // Creates the first organization if there is none. Returns no row when one already exists.
 func (q *Queries) EnsureDefaultOrg(ctx context.Context, name string) (Org, error) {
 	row := q.db.QueryRow(ctx, ensureDefaultOrg, name)
-	var i Org
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
-	return i, err
-}
-
-const getOrg = `-- name: GetOrg :one
-SELECT id, name, created_at FROM orgs WHERE id = $1
-`
-
-func (q *Queries) GetOrg(ctx context.Context, id uuid.UUID) (Org, error) {
-	row := q.db.QueryRow(ctx, getOrg, id)
 	var i Org
 	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
 	return i, err

@@ -92,39 +92,6 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 	return i, err
 }
 
-const listUsers = `-- name: ListUsers :many
-SELECT id, org_id, email, password_hash, role, created_at, last_login_at, disabled_at FROM users WHERE org_id = $1 ORDER BY email
-`
-
-func (q *Queries) ListUsers(ctx context.Context, orgID uuid.UUID) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsers, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []User
-	for rows.Next() {
-		var i User
-		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.Email,
-			&i.PasswordHash,
-			&i.Role,
-			&i.CreatedAt,
-			&i.LastLoginAt,
-			&i.DisabledAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const setUserDisabled = `-- name: SetUserDisabled :execrows
 UPDATE users
 SET disabled_at = CASE WHEN $3::boolean THEN now() ELSE NULL END
