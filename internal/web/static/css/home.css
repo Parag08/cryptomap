@@ -26,7 +26,6 @@
   --ink-3: #636b7a;
   --rule: #e4e6ea;
   --rule-strong: #cdd2db;
-  --highlight: #ffffff;
 
   /* Swiss Vault Light — Crimson & White */
   --accent: #d41926;
@@ -565,7 +564,6 @@ h2 {
 
 /* Grids & crisp Swiss cards */
 .grid { display: grid; gap: 1.05rem; }
-.g2 { grid-template-columns: repeat(2, 1fr); }
 .g3 { grid-template-columns: repeat(3, 1fr); }
 .g4 { grid-template-columns: repeat(4, 1fr); }
 
@@ -598,7 +596,6 @@ h2 {
   font-size: 0.72rem;
 }
 
-.card-compact { padding: 0.82rem 0.9rem 0.9rem; }
 
 .il {
   background: var(--surface-2);
@@ -616,16 +613,13 @@ h2 {
   white-space: nowrap;
 }
 
-.card-compact .il { min-height: 3.9rem; padding: 0.48rem 0.62rem; }
 
 .ln { display: flex; align-items: center; gap: 0.5rem; color: var(--ink); }
 .ln i { flex: none; width: 0.48rem; height: 0.48rem; border-radius: 2px; background: var(--c, var(--unknown)); }
 .ln em { font-style: normal; margin-left: auto; color: var(--c, var(--ink-2)); }
 .ln u { text-decoration: none; display: block; height: 0.4rem; border-radius: 2px; background: var(--c, var(--rule-strong)); width: var(--w, 50%); }
-.ln u.w22 { --w: 22%; }
 .ln u.w48 { --w: 48%; }
 .ln u.w66 { --w: 66%; }
-.ln u.w70 { --w: 70%; }
 .ln u.w78 { --w: 78%; }
 .ln.warn { color: var(--weakened); }
 
@@ -1491,7 +1485,7 @@ h2 {
 @media (max-width: 780px) {
   .wrap { padding: 0 1.2rem; }
   .dots { display: none; }
-  .g3, .g4, .g2, .metric-tiles, .trust-strip { grid-template-columns: 1fr; }
+  .g3, .g4, .metric-tiles, .trust-strip { grid-template-columns: 1fr; }
   .wave-item { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
   .cta-panel { padding: 1.35rem; }
 }
